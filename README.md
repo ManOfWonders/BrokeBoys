@@ -91,7 +91,7 @@ The current reference run used about 30 GB of private memory on a 64 GB PC; it i
 For a PC with 16 GB of system RAM, try enabling the existing memory-pressure controls when launching:
 
 ```powershell
-scripts\\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
+scripts\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
 ```
 
 This is a conservative memory-management mode, not a promise that the game will fit in 16 GB. It can release idle caches sooner and limit texture prefetch under pressure; compare stability and frame times with and without it. `VICTORY_RESIDENCY` is off by default.
