@@ -88,13 +88,13 @@ What is known to be wrong:
 
 The current reference run used about 30 GB of private memory on a 64 GB PC; it is not a measured result on a 16 GB system. The memory investigation records 9 GB in command-list allocators, 7 GB in Windows allocations and 4 GB in upload allocations in a separate 40–46 GB run. A host list was measured at about 0.68 MB of private memory in one run, and the title creates roughly 632 lists at startup. The code already creates each list's optional prelude lazily; the remaining allocator cost is largely driver-managed command memory, so changing allocator lifetimes needs runtime validation.
 
-For a PC with 16 GB of system RAM, try enabling the existing memory-pressure controls when launching:
+For a PC with 16 GB of system RAM, use the smaller-PC memory policy when launching:
 
 ```powershell
 scripts\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
 ```
 
-This is a conservative memory-management mode, not a promise that the game will fit in 16 GB. For a system with 32 GB of RAM or less, the existing code caps idle scratch retention at 128 MiB; the staging pool is reduced to one 64 MiB block under pressure and to zero at critical commit pressure. Texture prefetch is also throttled as headroom falls. Compare stability and frame times with and without it. `VICTORY_RESIDENCY` is off by default.
+This is a conservative memory-management mode, not a promise that the game will fit in 16 GB. On systems with 32 GB of RAM or less, it caps idle scratch retention at 128 MiB, reduces the staging pool to one 64 MiB block under pressure (zero at critical commit pressure), and throttles texture prefetch as headroom falls. The updated policy also lets unused system-RAM staging/cache allocations go after 5 seconds on these smaller hosts, and starts reclaiming idle title-filled textures sooner on GPUs with 12 GiB or less. Resources still referenced by a command list or descriptor slot are not reclaimed. Compare stability and frame times with and without it. `VICTORY_RESIDENCY` remains opt-in and is off by default.
 
 For a memory investigation, use a diagnostics build and capture the host-memory
 and texture-copy accounting lines in the log:
@@ -117,10 +117,10 @@ git clone https://github.com/ManOfWonders/BrokeBoys.git
 cd BrokeBoys
 copy victory.example.toml victory.toml      # then set your paths, outside this folder
 cargo build --locked --profile diag -p victory --features diagnostics
-scripts\play.ps1 -Exe <path of your copy's executable>
+scripts\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
 ```
 
-The launcher requests light device removal diagnostics (DRED) by default with
+The launch example enables the smaller-PC memory policy; omit `-More @{VICTORY_RESIDENCY='1'}` on a system where you want the default memory policy. The launcher requests light device removal diagnostics (DRED) by default with
 `-Build diag`. DRED requires `--features diagnostics`. For a release binary
 built with that feature, request DRED with
 `-Build release -More @{VICTORY_D3D12_DRED='light'}`.
