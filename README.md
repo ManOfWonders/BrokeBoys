@@ -96,6 +96,16 @@ scripts\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY
 
 This is a conservative memory-management mode, not a promise that the game will fit in 16 GB. For a system with 32 GB of RAM or less, the existing code caps idle scratch retention at 128 MiB; the staging pool is reduced to one 64 MiB block under pressure and to zero at critical commit pressure. Texture prefetch is also throttled as headroom falls. Compare stability and frame times with and without it. `VICTORY_RESIDENCY` is off by default.
 
+For a memory investigation, use a diagnostics build and capture the host-memory
+and texture-copy accounting lines in the log:
+
+```powershell
+scripts\play.ps1 -Exe <path of your copy's executable> -Build diag -More @{VICTORY_RESIDENCY='1'; VICTORY_MEMORY_MAP='1'; VICTORY_CARD_ACCOUNTING='1'}
+```
+
+The accounting switches can add diagnostic work. Compare the same scene and
+play time between runs; see [the memory root-cause audit](docs/findings.md).
+
 ## How to run it
 
 You need Windows 10/11 x64, a CPU with AVX2, a Direct3D 12 GPU with shader
