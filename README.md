@@ -120,8 +120,10 @@ cargo build --locked --profile diag -p victory --features diagnostics
 scripts\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
 ```
 
-The launch example enables the smaller-PC memory policy; omit `-More @{VICTORY_RESIDENCY='1'}` on a system where you want the default memory policy. The launcher requests light device removal diagnostics (DRED) by default with
-`-Build diag`. DRED requires `--features diagnostics`. For a release binary
+The launch example enables the smaller-PC memory policy; omit
+`-More @{VICTORY_RESIDENCY='1'}` on a system where you want the default memory
+policy. The launcher requests light device removal diagnostics (DRED) by default
+with `-Build diag`. DRED requires `--features diagnostics`. For a release binary
 built with that feature, request DRED with
 `-Build release -More @{VICTORY_D3D12_DRED='light'}`.
 
