@@ -93,14 +93,23 @@ tools, and your own dump of the title.
 git clone https://github.com/avatarmanz/VIctory-7900XTX
 cd VIctory-7900XTX
 copy victory.example.toml victory.toml      # then set your paths, outside this folder
-cargo build --locked --profile diag -p victory --features diagnostics
+cargo build --locked --release -p victory
 scripts\play.ps1 -Exe <path of your copy's executable>
 ```
 
+The launcher uses the optimized `release` build by default. This avoids the
+extra diagnostics instrumentation and the non-LTO `diag` profile during normal
+play. Build it with `cargo build --locked --release -p victory` as shown above.
+
+For troubleshooting, build and select the diagnostics profile explicitly:
+
+```powershell
+cargo build --locked --profile diag -p victory --features diagnostics
+scripts\play.ps1 -Build diag -Exe <path of your copy's executable>
+```
+
 The launcher requests light device removal diagnostics (DRED) by default with
-`-Build diag`. DRED requires `--features diagnostics`. For a release binary
-built with that feature, request DRED with
-`-Build release -More @{VICTORY_D3D12_DRED='light'}`.
+`-Build diag`. DRED requires `--features diagnostics`.
 
 `scripts\play.ps1 -Safe` leaves out the newest, faster ways; try it first when
 something is wrong. `-RayTracing` turns the title's ray-traced indirect light on.
@@ -132,8 +141,8 @@ name to select it explicitly. With the launcher, pass
 Before the first run, ahead of time (both can be stopped and go on later):
 
 ```powershell
-target\diag\victory.exe shaders <the shader archives>   # every shader translated, minutes
-target\diag\victory.exe warm --used                     # pipelines earlier runs drew with, for a new driver or build
+target\release\victory.exe shaders <the shader archives>  # every shader translated, minutes
+target\release\victory.exe warm --used                     # pipelines earlier runs drew with, for a new driver or build
 ```
 
 Commands, debugging switches and upstream's own description:
