@@ -94,7 +94,7 @@ For a PC with 16 GB of system RAM, try enabling the existing memory-pressure con
 scripts\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
 ```
 
-This is a conservative memory-management mode, not a promise that the game will fit in 16 GB. It can release idle caches sooner and limit texture prefetch under pressure; compare stability and frame times with and without it. `VICTORY_RESIDENCY` is off by default.
+This is a conservative memory-management mode, not a promise that the game will fit in 16 GB. For a system with 32 GB of RAM or less, the existing code caps idle scratch retention at 128 MiB; the staging pool is reduced to one 64 MiB block under pressure and to zero at critical commit pressure. Texture prefetch is also throttled as headroom falls. Compare stability and frame times with and without it. `VICTORY_RESIDENCY` is off by default.
 
 ## How to run it
 
