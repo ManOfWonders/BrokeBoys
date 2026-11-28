@@ -123,3 +123,58 @@ each commit naming its source. In short:
 ## Smaller-system-memory testing
 
 `VICTORY_RESIDENCY=1` enables the existing once-per-second system-memory and commit-pressure checks. On machines with 32 GB of RAM or less, this selects the smaller-PC budgets; idle scratch/staging memory is trimmed under pressure and texture prefetch is limited as headroom falls. It is opt-in and should be compared against the default using the same scene, with private bytes, working set, available physical memory, frame time and device-removal logs recorded. For a host with 32 GB RAM or less, the existing scratch-chunk spare cap becomes 128 MiB (instead of 1 GiB); staging-pool retention falls to one 64 MiB block under pressure and zero at critical commit pressure. The normal staging spare cap is eight 64 MiB blocks. It is a mitigation to test, not evidence that the title's peak working set will fit in 16 GB.
+
+## Memory root-cause audit (2026-11-28)
+
+This is a source audit, not a new runtime measurement. It separates allocations that
+live in system RAM from resources that occupy the GPU's local memory.
+
+### System RAM
+
+- **Texture staging** (texture.rs): a staging buffer is kept so an unchanged
+  texture does not need to be detiled and uploaded again. Lists that have recorded
+  its use keep it alive until reset; otherwise the table's idle sweep releases it.
+  A prior run recorded 2,246 idle texture staging buffers holding 2.1 GB. This is
+  a concrete retained-RAM target, not proof that the same amount is live in every run.
+- **Upload pools** (pool.rs): 64 MiB blocks are shared by texture staging. The
+  normal spare cap is eight empty blocks (512 MiB); with
+  VICTORY_RESIDENCY=1, pressure reduces this to one block and critical commit
+  pressure to zero. A block being made over time is not the same as that amount
+  being live now; use the live counters, not cumulative allocation totals.
+- **Command-list allocators** (host.rs): the measured 0.68 MB/list and 431 MB
+  for 632 lists are process-private growth attributed to the driver while lists
+  are created. This remains a separate, potentially expensive category. The
+  optional prelude allocator is already lazy by default; the main allocator is
+  needed for command recording.
+
+### GPU local memory (VRAM)
+
+- **Host copies of title-filled textures** (resource.rs): these are GPU textures
+  created so shaders can sample data the title writes. A prior run recorded
+  18,639 such host copies, about 2.5 GB after nine minutes. Idle copies can be
+  released only when no command list or descriptor slot still holds them. Their
+  next use may require making and uploading the copy again.
+- **Texture allocation pools** (pool.rs): texture allocations are suballocated
+  from 64 MiB blocks. Empty blocks are retained for reuse; the normal cap is two
+  blocks, and the higher cap is allowed only while the adapter has room. This
+  retained pool space must be distinguished from live texture bytes.
+- **Other GPU allocations** include render targets, depth/color twins, indirect
+  buffers, and other resources. The existing texture-copy budget explicitly
+  reserves room for render targets, so the texture-copy counter alone is not total
+  VRAM usage.
+
+### What to capture next
+
+Use a diagnostics build and the same reproducible scene/time window for every
+comparison. Record the adapter's dedicated-memory budget and current use, process
+private bytes, working set, available physical RAM, commit headroom, and the
+runtime's per-category memory line. Enable VICTORY_MEMORY_MAP=1 for the host
+memory breakdown and VICTORY_CARD_ACCOUNTING=1 for the texture-copy/VRAM
+accounting line. Compare a default run with
+VICTORY_RESIDENCY=1; do not change pool sizes or resource lifetimes until the
+counters show which category remains live and whether it is actually idle.
+
+No allocator or texture-lifetime optimization is claimed by this audit. A change
+must be checked for both peak memory and re-upload/recreation cost, and must keep
+resources alive until all recorded GPU work and descriptor references are finished.
+
