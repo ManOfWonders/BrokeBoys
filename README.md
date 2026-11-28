@@ -71,6 +71,7 @@ describe which lighting paths run and the remaining rendering issues.
 | `VICTORY_FRAME_INTERVAL_MS=16.667` | Lets the title go above 30 fps (menus and videos reach 60; the game's clock stays right) |
 | `VICTORY_AMBIENT_SETTLE` | How fast light settles after walking indoors (on by default, `250,3`; `0` turns it off) |
 | `VICTORY_TEXTURE_STORE=1` | Converted textures kept between runs (about 8 ms a frame for now: off) |
+| `VICTORY_RESIDENCY=1` | Enables once-per-second system-RAM/commit-pressure checks; on PCs with 32 GB RAM or less, uses the smaller-PC budgets and releases idle scratch/staging memory under pressure |
 | `VICTORY_KBM_GTA=1` | Optional GTA V PC-style keyboard and mouse mapping on the stand-in pad: `F2` or `` ` `` (`~`) toggles mouse-look and auto-hides the cursor while locked (`Esc`/`P`/focus loss unlocks and restores it), LMB/RMB = RT/LT, MMB/`C` = R3, `Shift` = A, `Space` = X, `R` = B, `F` = Y, `Tab` = LB, `Q` = RB, `Ctrl` = L3, `E` = D-pad Right, `V` = View. Tune with `VICTORY_MOUSE_SENS` (default `1.0`) and `VICTORY_MOUSE_INVERT_Y=1` (or pass via `scripts\play.ps1 -More @{VICTORY_KBM_GTA='1'}`) |
 
 What is known to be wrong:
@@ -83,6 +84,18 @@ What is known to be wrong:
   (`victory warm` makes them ahead).
 - Recording a frame in the world makes the title's own watchdog end it.
 
+## Memory use on smaller-RAM PCs
+
+The current reference run used about 30 GB of private memory on a 64 GB PC; it is not a measured result on a 16 GB system. The memory investigation records 9 GB in command-list allocators, 7 GB in Windows allocations and 4 GB in upload allocations in a separate 40–46 GB run. A host list was measured at about 0.68 MB of private memory in one run, and the title creates roughly 632 lists at startup. The code already creates each list's optional prelude lazily; the remaining allocator cost is largely driver-managed command memory, so changing allocator lifetimes needs runtime validation.
+
+For a PC with 16 GB of system RAM, try enabling the existing memory-pressure controls when launching:
+
+```powershell
+scripts\\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
+```
+
+This is a conservative memory-management mode, not a promise that the game will fit in 16 GB. It can release idle caches sooner and limit texture prefetch under pressure; compare stability and frame times with and without it. `VICTORY_RESIDENCY` is off by default.
+
 ## How to run it
 
 You need Windows 10/11 x64, a CPU with AVX2, a Direct3D 12 GPU with shader
@@ -90,8 +103,8 @@ model 6.6 and mesh shaders, Rust (the toolchain is pinned), the MSVC build
 tools, and your own dump of the title.
 
 ```powershell
-git clone https://github.com/avatarmanz/VIctory-7900XTX
-cd VIctory-7900XTX
+git clone https://github.com/ManOfWonders/BrokeBoys.git
+cd BrokeBoys
 copy victory.example.toml victory.toml      # then set your paths, outside this folder
 cargo build --locked --profile diag -p victory --features diagnostics
 scripts\play.ps1 -Exe <path of your copy's executable>
