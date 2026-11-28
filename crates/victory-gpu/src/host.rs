@@ -166,6 +166,7 @@ pub(crate) fn available_physical_ram() -> Option<u64> {
 /// on: 61,000 of them in the first 300 s of session play-1125-0203, at 78 to
 /// 80 %, of which 13,000 were made and uploaded again.)
 pub(crate) fn vram_keep(budget: u64, used: u64) -> (u64, u64) {
+    const GIB: u64 = 1 << 30;
     const KEPT_MS: u64 = 600_000;
     const IDLE_MS: u64 = 5_000;
     const SHORT_MS: u64 = 3_000;
@@ -173,7 +174,18 @@ pub(crate) fn vram_keep(budget: u64, used: u64) -> (u64, u64) {
         return (IDLE_MS, u64::MAX);
     }
     let share = |percent: u64| budget / 100 * percent;
-    if used < share(85) {
+    // Smaller cards have less room for the title's other render targets and
+    // buffers. Start reclaiming idle title-filled textures sooner on cards
+    // up to 12 GiB, while retaining the same safe ownership checks.
+    if budget <= 12 * GIB {
+        if used < share(75) {
+            (KEPT_MS, u64::MAX)
+        } else if used < share(90) {
+            (IDLE_MS, used - share(70))
+        } else {
+            (SHORT_MS, used - share(80))
+        }
+    } else if used < share(85) {
         (KEPT_MS, u64::MAX)
     } else if used < share(93) {
         (IDLE_MS, used - share(80))
@@ -401,27 +413,32 @@ pub(crate) fn ram_idle_ms(avail_phys: Option<u64>) -> u64 {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
     };
-    ram_idle_for(effective, keep_freed() && !crate::residency::limited_host_ram())
+    let limited = crate::residency::limited_host_ram();
+    ram_idle_for(effective, keep_freed() && !limited, limited)
 }
 
-fn ram_idle_for(avail_phys: Option<u64>, keep: bool) -> u64 {
+fn ram_idle_for(avail_phys: Option<u64>, keep: bool, limited: bool) -> u64 {
     const GIB: u64 = 1024 * 1024 * 1024;
     const KEPT_MS: u64 = 300_000;
     if keep && avail_phys.is_some_and(|avail| avail >= 12 * GIB) {
         return KEPT_MS;
     }
+    // With the opt-in residency policy on a <=32 GiB host, release unused
+    // staging/cache allocations sooner even before the OS reports pressure.
     const NORMAL_MS: u64 = 10_000;
+    const LIMITED_MS: u64 = 5_000;
     const MODERATE_MS: u64 = 5_000;
     const HIGH_MS: u64 = 2_000;
+    let normal = if limited { LIMITED_MS } else { NORMAL_MS };
     let Some(avail) = avail_phys else {
-        return NORMAL_MS;
+        return normal;
     };
     if avail < 2 * GIB {
         HIGH_MS
     } else if avail < 4 * GIB {
         MODERATE_MS
     } else {
-        NORMAL_MS
+        normal
     }
 }
 
@@ -11424,18 +11441,26 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at 
         assert_eq!(vram_keep(100 * gib, 95 * gib), (3_000, 11 * gib));
         assert_eq!(vram_keep(100 * gib, 120 * gib), (3_000, 36 * gib));
         assert_eq!(vram_keep(0, 7).0, 5_000);
+        // 12 GiB card: reclaim idle title-filled textures earlier.
+        let small = 12 * gib;
+        assert_eq!(vram_keep(small, small * 74 / 100), (600_000, u64::MAX));
+        assert_eq!(vram_keep(small, small * 75 / 100), (5_000, small * 5 / 100));
+        assert_eq!(vram_keep(small, small * 90 / 100), (3_000, small * 10 / 100));
     }
 
     #[test]
     fn ram_idle_ms_scales_with_pressure() {
-        let ram_idle_ms = |avail| super::ram_idle_for(avail, false);
-        assert_eq!(super::ram_idle_for(Some(12 << 30), true), 300_000);
-        assert_eq!(super::ram_idle_for(Some((12 << 30) - 1), true), 10_000);
-        assert_eq!(super::ram_idle_for(None, true), 10_000);
+        let ram_idle_ms = |avail| super::ram_idle_for(avail, false, false);
+        let limited_idle_ms = |avail| super::ram_idle_for(avail, false, true);
+        assert_eq!(super::ram_idle_for(Some(12 << 30), true, false), 300_000);
+        assert_eq!(super::ram_idle_for(Some((12 << 30) - 1), true, false), 10_000);
+        assert_eq!(super::ram_idle_for(None, true, false), 10_000);
         let gib = 1024 * 1024 * 1024;
         // Normal (>= 4 GiB)
         assert_eq!(ram_idle_ms(Some(8 * gib)), 10_000);
         assert_eq!(ram_idle_ms(Some(4 * gib)), 10_000);
+        assert_eq!(limited_idle_ms(Some(8 * gib)), 5_000);
+        assert_eq!(limited_idle_ms(None), 5_000);
         // Moderate (2 GiB..4 GiB)
         assert_eq!(ram_idle_ms(Some(4 * gib - 1)), 5_000);
         assert_eq!(ram_idle_ms(Some(2 * gib)), 5_000);
