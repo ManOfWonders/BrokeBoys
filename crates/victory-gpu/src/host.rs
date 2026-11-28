@@ -156,15 +156,13 @@ pub(crate) fn available_physical_ram() -> Option<u64> {
 
 /// How long host copies of textures the title fills must have been idle to
 /// be let go, in milliseconds, and how many bytes of them go at most (the
-/// longest idle first): none but those of ten minutes while what is in use
-/// of the card (`used`: without what our own blocks have free, with what is
-/// kept free for others) is under 88 % of its budget, else enough to come
-/// down to 85 %. `VICTORY_TEXTURE_KEEP=0`: [`vram_idle_ms`]' older rule,
-/// all that are idle; `=1`: that rule with its two longer times.
+/// longest idle first). On cards up to 12 GiB, reclaim idle copies above 75 %
+/// use to 70 %, and above 90 % use to 80 %; larger cards keep the prior 85 %
+/// and 93 % thresholds. `VICTORY_TEXTURE_KEEP=0`: [`vram_idle_ms`]' older
+/// rule, all that are idle; `=1`: that rule with its two longer times.
 ///
-/// (By those times everything idle for 2.5 s went from 75 % of the budget
-/// on: 61,000 of them in the first 300 s of session play-1125-0203, at 78 to
-/// 80 %, of which 13,000 were made and uploaded again.)
+/// The small-card thresholds trade some re-upload work for more VRAM
+/// headroom; only copies not held by a list or descriptor can be released.
 pub(crate) fn vram_keep(budget: u64, used: u64) -> (u64, u64) {
     const GIB: u64 = 1 << 30;
     const KEPT_MS: u64 = 600_000;
@@ -11443,9 +11441,10 @@ mod batch {   // Batch::texture_due lives here; `mod tests` is already taken at 
         assert_eq!(vram_keep(0, 7).0, 5_000);
         // 12 GiB card: reclaim idle title-filled textures earlier.
         let small = 12 * gib;
+        let share = |percent: u64| small / 100 * percent;
         assert_eq!(vram_keep(small, small * 74 / 100), (600_000, u64::MAX));
-        assert_eq!(vram_keep(small, small * 75 / 100), (5_000, small * 5 / 100));
-        assert_eq!(vram_keep(small, small * 90 / 100), (3_000, small * 10 / 100));
+        assert_eq!(vram_keep(small, small * 75 / 100), (5_000, small * 75 / 100 - share(70)));
+        assert_eq!(vram_keep(small, small * 90 / 100), (3_000, small * 90 / 100 - share(80)));
     }
 
     #[test]
