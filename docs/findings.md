@@ -127,7 +127,9 @@ each commit naming its source. In short:
 ## Memory root-cause audit (2026-11-28)
 
 This is a source audit, not a new runtime measurement. It separates allocations that
-live in system RAM from resources that occupy the GPU's local memory.
+live in system RAM from resources that occupy the GPU's local memory. The follow-up
+source changes below are policy changes only; their real-world memory and frame-time
+effects still need a same-scene runtime comparison.
 
 ### System RAM
 
@@ -178,3 +180,26 @@ No allocator or texture-lifetime optimization is claimed by this audit. A change
 must be checked for both peak memory and re-upload/recreation cost, and must keep
 resources alive until all recorded GPU work and descriptor references are finished.
 
+
+
+### Follow-up source changes (2026-11-28)
+
+- On hosts of 32 GiB RAM or less with `VICTORY_RESIDENCY=1`, idle system-RAM
+  staging/cache entries now use a 5-second normal idle timeout instead of 10
+  seconds. Existing 5-second and 2-second pressure bands remain. The sweep still
+  requires the staging entry to be held only by its table; command lists keep
+  their references until reset.
+- On GPUs reporting 12 GiB or less of local-memory budget, the idle host-copy
+  policy starts reclaiming title-filled textures at 75% use (targeting 70%) and
+  uses a shorter 3-second sweep at 90% or more (targeting 80%). Larger GPUs keep
+  the prior 85% / 93% thresholds. The existing list and descriptor reference
+  checks remain unchanged.
+- The measured command-list allocator cost is not changed: the main allocator is
+  still required for recording, and safely reusing it depends on proving that all
+  GPU work using it has completed. The optional prelude allocator is already lazy.
+  Without a runtime fence/lifetime test, pooling or shortening allocator lifetime
+  would risk device loss or corrupted submissions, so that part remains an
+  explicitly unmodified investigation target.
+- These changes add unit coverage for the small-card VRAM thresholds and limited
+  host-RAM idle timeout. A Windows D3D12 build and in-game memory comparison are
+  still required before claiming measured RAM/VRAM reductions.
