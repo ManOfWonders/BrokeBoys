@@ -2946,15 +2946,29 @@ pub(crate) fn window_use() -> [u64; 8] {
     out
 }
 
-/// Resolves the default and explicit cap without consulting process state.
-fn window_budget_for(setting: Option<&str>, residency: bool, total_physical: Option<u64>) -> Option<u64> {
+fn window_budget_for(
+    setting: Option<&str>,
+    residency: bool,
+    total_physical: Option<u64>,
+) -> Option<u64> {
     match setting {
-        Some(value) => value.trim().parse::<u64>().ok().filter(|&v| v > 0).map(|v| v.saturating_mul(1 << 20)),
-        None if residency && total_physical.is_some_and(|bytes| bytes <= 32 * (1 << 30)) => Some(512 << 20),
+        Some(value) => value
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|&v| v > 0)
+            .map(|v| v.saturating_mul(1 << 20)),
+        None if residency && total_physical.is_some_and(|bytes| bytes <= 32 * (1 << 30)) => {
+            Some(512 << 20)
+        }
         None => None,
     }
 }
 
+/// Byte cap for loose title-window copies, in MiB. An explicit positive
+/// `VICTORY_WINDOW_BUDGET_MB` wins; explicit `0` disables the cap. On a
+/// <=32 GiB host with `VICTORY_RESIDENCY=1`, default to 512 MiB. The cap
+/// applies only in the Watch and High RAM bands; Calm is unchanged.
 fn window_budget() -> Option<u64> {
     static MB: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *MB.get_or_init(|| {
@@ -5737,7 +5751,10 @@ mod window_tests {
         assert_eq!(super::window_budget_for(None, true, Some(64 * GIB)), None);
         assert_eq!(super::window_budget_for(None, false, Some(16 * GIB)), None);
         assert_eq!(super::window_budget_for(Some("0"), true, Some(16 * GIB)), None);
-        assert_eq!(super::window_budget_for(Some("1024"), true, Some(16 * GIB)), Some(1024 * MIB));
+        assert_eq!(
+            super::window_budget_for(Some("1024"), true, Some(16 * GIB)),
+            Some(1024 * MIB)
+        );
     }
 
     #[test]
