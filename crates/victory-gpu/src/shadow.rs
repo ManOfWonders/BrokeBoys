@@ -2946,17 +2946,21 @@ pub(crate) fn window_use() -> [u64; 8] {
     out
 }
 
-/// Optional byte cap for loose title-window copies, in MiB. Unset or `0`
-/// keeps today's sweep. A positive value caps the copies only in the Watch
-/// and High RAM bands; Calm is unchanged.
+/// Resolves the default and explicit cap without consulting process state.
+fn window_budget_for(setting: Option<&str>, residency: bool, total_physical: Option<u64>) -> Option<u64> {
+    match setting {
+        Some(value) => value.trim().parse::<u64>().ok().filter(|&v| v > 0).map(|v| v.saturating_mul(1 << 20)),
+        None if residency && total_physical.is_some_and(|bytes| bytes <= 32 * (1 << 30)) => Some(512 << 20),
+        None => None,
+    }
+}
+
 fn window_budget() -> Option<u64> {
     static MB: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     *MB.get_or_init(|| {
-        std::env::var("VICTORY_WINDOW_BUDGET_MB")
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .filter(|&v| v > 0)
-            .map(|v| v.saturating_mul(1 << 20))
+        let setting = std::env::var("VICTORY_WINDOW_BUDGET_MB").ok();
+        let total = crate::host::ram_sample().map(|sample| sample.4);
+        window_budget_for(setting.as_deref(), crate::residency::on(), total)
     })
 }
 
@@ -5724,6 +5728,17 @@ mod window_tests {
         WINDOW, cover, default_card_limits_mb, grid, holder, longest_tail, resolve_card_limits,
         tail_of, window_of, window_victims,
     };
+
+    #[test]
+    fn small_host_window_budget_is_opt_in_and_can_be_overridden() {
+        const GIB: u64 = 1 << 30;
+        const MIB: u64 = 1 << 20;
+        assert_eq!(super::window_budget_for(None, true, Some(16 * GIB)), Some(512 * MIB));
+        assert_eq!(super::window_budget_for(None, true, Some(64 * GIB)), None);
+        assert_eq!(super::window_budget_for(None, false, Some(16 * GIB)), None);
+        assert_eq!(super::window_budget_for(Some("0"), true, Some(16 * GIB)), None);
+        assert_eq!(super::window_budget_for(Some("1024"), true, Some(16 * GIB)), Some(1024 * MIB));
+    }
 
     #[test]
     fn window_budget_evicts_oldest_only_until_it_fits() {
