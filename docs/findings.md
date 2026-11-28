@@ -180,8 +180,6 @@ No allocator or texture-lifetime optimization is claimed by this audit. A change
 must be checked for both peak memory and re-upload/recreation cost, and must keep
 resources alive until all recorded GPU work and descriptor references are finished.
 
-
-
 ### Follow-up source changes (2026-11-28)
 
 - On hosts of 32 GiB RAM or less with `VICTORY_RESIDENCY=1`, idle system-RAM
