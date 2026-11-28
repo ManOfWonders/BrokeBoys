@@ -201,3 +201,12 @@ resources alive until all recorded GPU work and descriptor references are finish
 - These changes add unit coverage for the small-card VRAM thresholds and limited
   host-RAM idle timeout. A Windows D3D12 build and in-game memory comparison are
   still required before claiming measured RAM/VRAM reductions.
+
+
+## Follow-up RAM audit (2026-11-28)
+
+- **Loose title-memory windows:** the source records 648 windows (2.8 GB) at one cutscene and 974 (4.3 GB) eight minutes later in an earlier run. These are 4 MiB host copies for title memory outside buffer objects. The existing sweep already checks that only the table owns a copy and that no descriptor slot or list holds it. With `VICTORY_RESIDENCY=1`, hosts at or below 32 GiB now default to a 512 MiB retention target in the Watch band and 256 MiB in the High band (half the target); Calm is unchanged. `VICTORY_WINDOW_BUDGET_MB` still overrides the default, and an explicit `0` disables the cap. Evicted windows are recreated on later use, so this trades some copying work for lower RAM retention.
+- **Texture staging:** the existing five-second small-host idle sweep and the pool's eight-block (512 MiB) normal empty-block cap already provide bounded reclamation. Staging held by a list is intentionally not released. The remaining 2.1 GB observation cannot be safely reduced further from source inspection alone without knowing how much is actively sampled or held by in-flight lists.
+- **GPU texture copies:** the existing policy reclaims only title-filled host textures that are idle and held by no list or descriptor slot. Render targets and textures the host has written are deliberately excluded because their contents cannot necessarily be reconstructed from title memory. Further changes need per-category runtime accounting and a GPU test.
+- **Command-list allocators:** the main allocator is required by each live host list; the optional prelude allocator/list pair is already lazy. Pooling, resetting, or shortening allocator lifetimes without a proven fence-completion relationship could let the GPU read reused command memory. No allocator-lifetime change was made.
+- **Validation status:** this is a source change and source audit, not a Windows build or runtime measurement. Unit tests were added for the window-budget policy, but have not been run here. Compare default and `VICTORY_RESIDENCY=1` runs on the same scene, recording private bytes, working set, available RAM, GPU memory, frame times and device-removal logs before making further lifetime changes.
