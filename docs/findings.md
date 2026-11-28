@@ -94,7 +94,15 @@ in that order of size:
    budget, so that every later draw of it is empty. The log's frame line counts them;
    `VICTORY_INDIRECT_REST=0` is the experiment.
 5. Memory, 40-46 GB private: lists' allocators 9 GB, windows 7, uploads 4
-   (`VICTORY_MEMORY_MAP=1` lists it).
+   (`VICTORY_MEMORY_MAP=1` lists it). The allocator figure is driver-managed command
+   memory attributed to the host lists, not simply Rust heap capacity. One run measured
+   about 0.68 MB of private-memory growth per host list (431 MB for 632 lists). The
+   optional second allocator/list pair used for a prelude is already created lazily by
+   default (`VICTORY_LAZY_PRELUDE`); making it eager is available only as an explicit
+   experiment (`VICTORY_LAZY_PRELUDE=0`). The remaining main allocator is needed for
+   command recording. Reusing or pooling it across list lifetimes would require proving
+   that every GPU submission has finished before reuse, so do not change that lifetime
+   based on the aggregate 9 GB number alone.
 
 ## The other repositories, compared
 
@@ -110,3 +118,8 @@ each commit naming its source. In short:
 - Belobug: pipeline workers for screen passes, the ambient stand-in's idea, pipeline and
   constant buffer bookkeeping (romainhedouin).
 - ZJOU: render targets not set again; some shader corrections are being looked at.
+
+
+## Smaller-system-memory testing
+
+`VICTORY_RESIDENCY=1` enables the existing once-per-second system-memory and commit-pressure checks. On machines with 32 GB of RAM or less, this selects the smaller-PC budgets; idle scratch/staging memory is trimmed under pressure and texture prefetch is limited as headroom falls. It is opt-in and should be compared against the default using the same scene, with private bytes, working set, available physical memory, frame time and device-removal logs recorded. It is a mitigation to test, not evidence that the title's peak working set will fit in 16 GB.
