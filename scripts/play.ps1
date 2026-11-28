@@ -3,8 +3,8 @@
 # -Safe         without the newer, faster ways (the first thing to try when something is wrong)
 # -RayTracing   the title's own ray-traced indirect light: lit interiors, about a third slower
 # -Fsr4K        PC FidelityFX at 3840x2160 (quality, balanced or performance): FSR 4.1.2 where AMD's SDK offers it for the card, FSR 3.1 otherwise
-# -Build        target\diag (the default, the build all measurements are of) or target\release
-#               Light DRED is requested by default for diag and requires --features diagnostics.
+# -Build        target\release (the default, optimized for play) or target\diag (diagnostics; requires --features diagnostics)
+#               Light DRED is requested by default for diag.
 # -More         other settings: -More @{VICTORY_PANEL='1'}
 # Run it from a normal window, not as administrator: the driver then keeps its shader cache elsewhere.
 param(
@@ -12,7 +12,7 @@ param(
     [switch]$Safe,
     [switch]$RayTracing,
     [ValidateSet('quality', 'balanced', 'performance')][string]$Fsr4K,
-    [ValidateSet('diag', 'release')][string]$Build = 'diag',
+    [ValidateSet('diag', 'release')][string]$Build = 'release',
     [hashtable]$More = @{}
 )
 $settings = @{
