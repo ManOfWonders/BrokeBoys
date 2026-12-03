@@ -1,4 +1,4 @@
-# VIctory on an RX 7900 XTX
+# BrokeBoys, a project that works to make VIctory by marvisak work for lower end computers
 
 A fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer
 that runs an Xbox Series title natively on Windows from files the user supplies.
