@@ -39,6 +39,7 @@ pub(crate) struct LegacyDescriptorAddress {
 pub(crate) struct LegacyDescriptorMap {
     slots: Vec<Option<LegacyDescriptorAddress>>,
     counts: [u32; 4],
+    sources: [Vec<Option<u32>>; 4],
 }
 
 impl LegacyDescriptorMap {
@@ -47,6 +48,7 @@ impl LegacyDescriptorMap {
     /// independently by passing only the kinds valid for that heap.
     pub(crate) fn new(source: &[Option<DescriptorKind>]) -> Self {
         let mut counts = [1; 4];
+        let mut sources: [Vec<Option<u32>>; 4] = std::array::from_fn(|_| vec![None]);
         let slots = source
             .iter()
             .map(|kind| {
@@ -56,12 +58,23 @@ impl LegacyDescriptorMap {
                         kind,
                         index: *count,
                     };
+                    sources[kind.index()].push(Some(
+                        u32::try_from(sources[kind.index()].len()).expect("descriptor map exceeds u32 slots"),
+                    ));
                     *count = count.saturating_add(1);
                     address
                 })
             })
+            .enumerate()
+            .map(|(source_slot, address)| {
+                if let Some(address) = address {
+                    let reverse = &mut sources[address.kind.index()];
+                    reverse[address.index as usize] = Some(source_slot as u32);
+                }
+                address
+            })
             .collect();
-        Self { slots, counts }
+        Self { slots, counts, sources }
     }
 
     /// Resolves a source slot only when its descriptor class matches the
@@ -78,6 +91,11 @@ impl LegacyDescriptorMap {
     /// its reserved null descriptor at index zero.
     pub(crate) fn range_counts(&self) -> [u32; 4] {
         self.counts
+    }
+
+    /// Finds the source slot for a non-null class-local descriptor index.
+    pub(crate) fn source_slot(&self, kind: DescriptorKind, index: u32) -> Option<u32> {
+        self.sources.get(kind.index())?.get(index as usize).copied().flatten()
     }
 
     /// Source heap slot count represented by this mapping.
@@ -107,6 +125,10 @@ mod tests {
         assert_eq!(map.resolve(4, K::Cbv), 2);
         assert_eq!(map.range_counts(), [3, 3, 2, 1]);
         assert_eq!(map.source_count(), 5);
+        assert_eq!(map.source_slot(K::Srv, 1), Some(0));
+        assert_eq!(map.source_slot(K::Srv, 2), Some(3));
+        assert_eq!(map.source_slot(K::Cbv, 2), Some(4));
+        assert_eq!(map.source_slot(K::Uav, 0), None);
     }
 
     #[test]
