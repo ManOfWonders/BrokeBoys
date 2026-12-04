@@ -40,8 +40,8 @@ const RTV_RING: u32 = 1024;
 /// from adapter names: vendor/model strings are not reliable feature tests.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct D3D12Capabilities {
-    pub(crate) shader_model: Option<u32>,
-    pub(crate) mesh_shader_tier: Option<u32>,
+    pub(crate) shader_model: Option<i32>,
+    pub(crate) mesh_shader_tier: Option<i32>,
     pub(crate) wave_lane_min: Option<u32>,
     pub(crate) wave_lane_max: Option<u32>,
 }
