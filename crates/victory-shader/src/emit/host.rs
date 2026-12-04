@@ -130,7 +130,7 @@ fn require_original_binding_model(device: &ID3D12Device) -> windows::core::Resul
                         b.GetBufferPointer().cast::<u8>(),
                         b.GetBufferSize(),
                     );
-                    String::from_utf8_lossy(bytes).trim_end_matches(['\\0', '\\n']).to_owned()
+                    String::from_utf8_lossy(bytes).trim_end_matches(['\0', '\n']).to_owned()
                 });
                 windows::core::Error::new(
                     DXGI_ERROR_UNSUPPORTED,
