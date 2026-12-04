@@ -461,3 +461,8 @@ covered is named in [docs/asset-policy.md](docs/asset-policy.md).
 ### Automatic adapter selection validation (2026-12-04)
 
 The automatic high-performance adapter search now validates the complete original-renderer requirements before accepting a device: Shader Model 6.6 **and** successful serialization of the directly indexed CBV/SRV/UAV and sampler heap root-signature flags. A device/runtime pair that exposes SM 6.6 but rejects those flags is skipped while the search continues to another hardware adapter. Explicit adapter selection still reports the requirement failure directly. This fixes an inconsistency in adapter selection; it does not add the legacy renderer or make older GPUs compatible.
+
+
+### Legacy descriptor-binding architecture checkpoint (2026-12-04)
+
+The descriptor-binding source audit is documented in `docs/findings.md`. The legacy path needs more than replacing `createHandleFromHeap`: the title's mirrored CBV/SRV/UAV heap has mixed descriptor types at arbitrary indices, while D3D12 descriptor-table ranges are typed and only one CBV/SRV/UAV heap can be bound at once. The implementation therefore needs a single compatibility heap with per-class regions, a lifetime-safe title-slot-to-region map, shader-side index remapping for uniform and non-uniform descriptor accesses, and typed root descriptor-table ranges. The current emitter and runtime do not implement that system. Legacy remains disabled and unsupported; Auto/Original continue to use the SM 6.6 path.
