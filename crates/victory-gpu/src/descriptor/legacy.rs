@@ -284,18 +284,18 @@ mod tests {
         assert_eq!(map.resolve(0, K::Cbv), 1);
         assert_eq!(map.resolve(1, K::Srv), 1);
         assert_eq!(map.resolve(2, K::Uav), 1);
-        assert_eq!(map.resolve_raw_twin(0), 1);
-        assert_eq!(map.resolve_raw_twin(1), 2);
-        assert_eq!(map.resolve_raw_twin(2), 3);
+        assert_eq!(map.resolve_raw_twin(0), 2);
+        assert_eq!(map.resolve_raw_twin(1), 3);
+        assert_eq!(map.resolve_raw_twin(2), 4);
         assert_eq!(map.resolve_raw_twin(3), 0);
         assert_eq!(map.resolve_raw_twin(4), 0);
-        assert_eq!(map.range_counts(), [2, 4, 2, 2]);
+        assert_eq!(map.range_counts(), [2, 5, 2, 2]);
         assert_eq!(
             map.mapping_words(),
             vec![
-                1, 0, 0, 0, 1,
-                0, 1, 0, 0, 2,
-                0, 0, 1, 0, 3,
+                1, 0, 0, 0, 2,
+                0, 1, 0, 0, 3,
+                0, 0, 1, 0, 4,
                 0, 0, 0, 1, 0,
                 0, 0, 0, 0, 0,
             ]
