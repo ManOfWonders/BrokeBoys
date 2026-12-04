@@ -579,7 +579,7 @@ mod tests {
         let shapes = [
             Some(super::LegacyDescriptorShape { format: None, dimension: None, buffer: true }),
             Some(super::LegacyDescriptorShape { format: Some(28), dimension: Some(4), buffer: false }),
-            Some(super::LegacyDescriptorShape { format: Some( DXGI_FORMAT_R32_UINT ), dimension: Some(1), buffer: true }),
+            Some(super::LegacyDescriptorShape { format: Some(42), dimension: Some(1), buffer: true }),
         ];
         let raw_shapes = [Some(super::LegacyDescriptorShape::raw_buffer()), None, None];
         let plan = map.checked_resource_shapes(&shapes, &raw_shapes).unwrap();
