@@ -131,11 +131,6 @@ pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
             "VICTORY_D3D12_PATH=legacy was requested, but the legacy shader, descriptor-table, and mesh fallback path is not implemented yet. Use auto or original; legacy support will be enabled only after its pipelines exist.",
         ));
     }
-    if path == D3D12Path::Original {
-        tracing::info!(path = "original", "manual D3D12 path selection");
-    } else {
-        tracing::info!(path = "auto", "D3D12 path selection");
-    }
     let requested = std::env::var("VICTORY_D3D12_ADAPTER").unwrap_or_default();
     let requested = requested.trim();
     // SAFETY: plain adapter queries and device creation.
