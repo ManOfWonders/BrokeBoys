@@ -25,7 +25,6 @@ impl DescriptorKind {
     }
 }
 
-
 /// Classifies the title's logical view record for a typed legacy range.
 /// This is metadata only: it does not infer a class from a host descriptor
 /// byte pattern, and it does not create or copy a D3D12 descriptor.
@@ -36,7 +35,11 @@ pub(crate) fn kind_of_view(view: &super::View) -> DescriptorKind {
         super::View::Unordered(..) => DescriptorKind::Uav,
         super::View::Sampler(_) | super::View::ConsoleSampler(_) => DescriptorKind::Sampler,
         super::View::Placed(unordered, ..) => {
-            if *unordered { DescriptorKind::Uav } else { DescriptorKind::Srv }
+            if *unordered {
+                DescriptorKind::Uav
+            } else {
+                DescriptorKind::Srv
+            }
         }
     }
 }
@@ -83,7 +86,11 @@ impl LegacyDescriptorMap {
                 })
             })
             .collect();
-        Self { slots, counts, sources }
+        Self {
+            slots,
+            counts,
+            sources,
+        }
     }
 
     /// Resolves a source slot only when its descriptor class matches the
@@ -119,7 +126,7 @@ mod tests {
 
     #[test]
     fn classifies_every_title_view_record_by_its_declared_kind() {
-        use super::{kind_of_view, DescriptorKind as K};
+        use super::kind_of_view;
         use crate::descriptor::View;
 
         assert_eq!(kind_of_view(&View::Constant(0, 256)), K::Cbv);
@@ -156,11 +163,7 @@ mod tests {
 
     #[test]
     fn missing_and_wrong_class_slots_resolve_to_typed_null() {
-        let map = LegacyDescriptorMap::new(&[
-            Some(K::Srv),
-            None,
-            Some(K::Uav),
-        ]);
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv), None, Some(K::Uav)]);
 
         assert_eq!(map.resolve(0, K::Srv), 1);
         assert_eq!(map.resolve(0, K::Cbv), 0);
