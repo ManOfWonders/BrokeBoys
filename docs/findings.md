@@ -210,3 +210,25 @@ resources alive until all recorded GPU work and descriptor references are finish
 - **GPU texture copies:** the existing policy reclaims only title-filled host textures that are idle and held by no list or descriptor slot. Render targets and textures the host has written are deliberately excluded because their contents cannot necessarily be reconstructed from title memory. Further changes need per-category runtime accounting and a GPU test.
 - **Command-list allocators:** the main allocator is required by each live host list; the optional prelude allocator/list pair is already lazy. Pooling, resetting, or shortening allocator lifetimes without a proven fence-completion relationship could let the GPU read reused command memory. No allocator-lifetime change was made.
 - **Validation status:** this is a source change and source audit, not a Windows build or runtime measurement. Unit tests were added for the window-budget policy, but have not been run here. Compare default and `VICTORY_RESIDENCY=1` runs on the same scene, recording private bytes, working set, available RAM, GPU memory, frame times and device-removal logs before making further lifetime changes.
+
+
+## Older D3D12 GPU compatibility (in progress)
+
+The compatibility target is NVIDIA RTX 20-series, selected GTX generations,
+and AMD RX 5000-series (including RX 5700 XT). Adapter names alone are not a
+support test: the runtime must report the shader model, wave operations and
+mesh-shader tier actually available, and the active D3D12 runtime must accept
+the root-signature flags the shaders use.
+
+The current path still requires Shader Model 6.6 and directly indexed
+CBV/SRV/UAV and sampler heaps. Mesh-shader pipelines additionally require
+mesh-shader support. There is no legacy shader-model/resource-binding path or
+mesh-shader lowering fallback yet. Lowering the device check by itself would
+not make those pipelines valid.
+
+The first compatibility step adds a startup diagnostic for the reported
+shader model and mesh-shader tier; wave-lane ranges and directly-indexed root
+signature acceptance are already logged/checked separately. Next work is to
+use one capability description to select a real legacy path, then implement
+descriptor-table binding and mesh-shader fallback where possible. This is
+source groundwork, not evidence that any older GPU now runs the title.
