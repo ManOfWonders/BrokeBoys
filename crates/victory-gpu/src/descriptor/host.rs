@@ -144,6 +144,7 @@ pub(crate) struct HostHeap {
     /// existing shader-visible renderer.
     legacy_source: Option<ID3D12DescriptorHeap>,
     legacy_source_cpu: Option<usize>,
+    legacy_source_count: u32,
     cpu: usize,
     step: u32,
     /// Slots mirroring the title's; view heaps have `dynamic` more.
@@ -1776,6 +1777,7 @@ impl HostHeap {
             heap,
             legacy_source,
             legacy_source_cpu,
+            legacy_source_count: size,
             cpu,
             step,
             count,
@@ -3516,6 +3518,49 @@ impl HostHeap {
         if let Some(slot) = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner()).get_mut(index as usize) {
             *slot = kind;
         }
+    }
+
+    /// Runs a generation-construction callback while title-slot writers are
+    /// excluded. The callback receives the persistent CPU-only source heap,
+    /// its start handle, a coherent class/twin map, and cloned resource holds.
+    /// It must copy every planned descriptor and move the resource clones into
+    /// the returned generation before this method releases the write barrier.
+    /// Dynamic slots are intentionally outside this title-slot snapshot.
+    #[allow(dead_code)]
+    pub(crate) fn with_legacy_source<R>(
+        &self,
+        build: impl FnOnce(
+            &ID3D12DescriptorHeap,
+            D3D12_CPU_DESCRIPTOR_HANDLE,
+            u32,
+            &super::legacy::LegacyDescriptorMap,
+            Vec<ID3D12Resource>,
+        ) -> R,
+    ) -> Option<R> {
+        let _slots = self.made.lock_all();
+        let source = self.legacy_source.as_ref()?;
+        let source_cpu = self.legacy_source_cpu?;
+        let kinds = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let twins: Vec<bool> = self
+            .twins
+            .iter()
+            .take(self.count as usize)
+            .map(|made| made.load(std::sync::atomic::Ordering::Acquire))
+            .collect();
+        let map = super::legacy::LegacyDescriptorMap::new_with_raw_twins(&kinds, &twins);
+        let resources = self
+            .kept
+            .iter()
+            .take(self.count as usize)
+            .filter_map(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).clone())
+            .collect();
+        Some(build(
+            source,
+            D3D12_CPU_DESCRIPTOR_HANDLE { ptr: source_cpu },
+            self.legacy_source_count,
+            &map,
+            resources,
+        ))
     }
 
     /// A point-in-time CPU mapping of the descriptor classes and raw twins
