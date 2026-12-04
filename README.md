@@ -176,38 +176,49 @@ The following are the main implementation areas this fork works on or carries fo
 - **Idle title-memory window budgeting:** on smaller hosts with the residency policy enabled, idle copies are limited during RAM pressure while copies still referenced by GPU work remain protected.
 - **Small-GPU texture residency policy:** eligible idle title-filled textures are considered for reclamation earlier on GPUs with 12 GiB or less.
 - **Memory diagnostics:** optional memory-map and card-accounting switches help investigate host RAM and GPU-resource usage.
+- **Indirect draw safety:** oversized records are skipped individually by default so one bad record does not suppress later world draws; `VICTORY_INDIRECT_REST=1` restores fail-stop behavior.
 
 
 ## D3D12 hardware paths
 
 Older-GPU compatibility is being developed as a separate capability-selected path,
-not by weakening the existing high-performance renderer. The launcher will expose
-a manual path selector as well as automatic detection, so users can choose the
-original high-performance path or the legacy path if detection chooses incorrectly. Where the adapter and
-D3D12 runtime support the current features, the preferred path keeps Shader
-Model 6.6, directly indexed descriptor heaps, and mesh shaders. That path remains
-the performance target for newer GPUs.
+not by weakening the existing high-performance renderer. The launcher exposes
+`-D3D12Path Auto|Original|Legacy` (also available as
+`VICTORY_D3D12_PATH=auto|original|legacy`). `Auto` follows the current
+capability checks; `Original` explicitly requests the existing high-performance
+path; `Legacy` currently exits with a clear unsupported message.
 
-A legacy path will be used only when its required features are genuinely
-available. It needs its own shader output and resource-binding strategy (for
-example, descriptor tables instead of directly indexed heaps), plus a supported
-fallback for mesh-shader work. If a title workload cannot be represented safely
-on the legacy path, the runtime must report that limitation rather than silently
-selecting an invalid pipeline. An explicit profile option may be added for
-diagnostics, but automatic selection must be based on queried capabilities.
+The original path keeps Shader Model 6.6, directly indexed descriptor heaps and
+mesh shaders. The proposed mesh fallback for older adapters is to lower supported
+mesh workloads into compute shaders that write ordinary vertex/index buffers,
+then issue conventional indirect draws. This is more general than pretending a
+mesh shader is a vertex or geometry shader: mesh workgroups can generate and cull
+geometry dynamically. The lowering must preserve group semantics, payloads,
+primitive and vertex outputs, resource access and synchronization. Workloads that
+cannot be translated correctly must remain unsupported on the legacy path.
 
-The planned launcher control is `-D3D12Path Auto|Original|Legacy` (backed by
-`VICTORY_D3D12_PATH=auto|original|legacy`). `Auto` uses capability detection;
-`Original` requests the existing high-performance path; `Legacy` requests the
-older-GPU path. A manual choice must never bypass a hard feature requirement: if
-the requested path is unavailable or unsafe for the device, startup should give
-a clear error and explain the available choice rather than silently using a
-broken pipeline. This selector is a design target, not an active option yet.
+The legacy path also needs its own lower shader-model output and descriptor-table
+resource binding. None of those fallback pieces is complete yet, and no older GPU
+family is claimed as supported. A manual path choice never bypasses real feature
+requirements. The two paths will be tested independently so the original path
+does not take a compatibility penalty on newer GPUs.
 
-The two paths must be tested independently. The high-performance path must retain
-its current feature set and must not take a compatibility penalty when running on
-hardware that supports it. The legacy path is still in development; no additional
-GPU family is claimed as supported until builds and hardware tests pass.
+## Rendering issues under investigation
+
+The first targeted source change addresses one plausible cause of distant
+trees/signs/far-geometry flicker: an oversized indirect record used to consume
+the remainder of a command list's draw budget, making later draws in that list
+empty. The default now skips only that record while retaining the hard list
+budget; set `VICTORY_INDIRECT_REST=1` to restore the previous behavior. This
+still needs in-game confirmation.
+
+The other reported issues need targeted measurements rather than broad changes:
+indoor lighting is affected by the screen-space ambient-light stand-in;
+texture streaming has timing counters for memory arrival and upload/show delays;
+pipeline workers and `victory warm --used` reduce first-use compilation but need
+coverage checked after each build; and frame capture currently uses GPU readback
+that can synchronize with submission. The investigation and next steps are in
+[docs/findings.md](docs/findings.md).
 
 ## Credits
 
