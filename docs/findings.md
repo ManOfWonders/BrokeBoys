@@ -454,10 +454,17 @@ mirror path. When a slot is explicitly nullified or its title view record disapp
 sidecar class is cleared. Dynamic CBV/UAV helper writes also annotate their logical type
 where they fall within the title-slot portion of the heap.
 
-`HostHeap::legacy_map()` produces a point-in-time CPU mapping snapshot from this metadata.
+`HostHeap::legacy_map()` produces a point-in-time CPU mapping snapshot from this metadata
+and the existing raw-twin presence bits. `LegacyDescriptorMap` now assigns raw twins distinct
+SRV entries and exports a five-dword-per-source-slot remap layout (CBV, ordinary SRV, UAV,
+sampler, raw-twin SRV). A source slot can therefore resolve both to its original typed view
+and to a separate raw byte-address view. Tests cover mixed descriptor kinds, null behavior,
+sampler separation, twin allocation and the serialized remap-word layout.
+
 The sidecar owns no D3D12 resources and does not change `kept`, list-held resources, descriptor
-retirement or submission waits. This is intentionally not yet a GPU-visible remap: no compact
-typed D3D12 heaps are populated, no mapping buffer is uploaded, and shaders do not consume
-the snapshot. The next correctness gate is a versioned descriptor-storage/map generation
-whose lifetime is tied to submissions; snapshots must not be treated as stable while title
-slots can change or as safe for GPU use without that generation mechanism.
+retirement or submission waits. This remains CPU planning only: no compact typed D3D12 heaps
+are populated, no mapping buffer is uploaded, and shaders do not consume the snapshot. The
+class and twin sidecars are sampled separately, so this is not yet a consistent GPU generation.
+The next correctness gate remains an immutable descriptor/map generation whose lifetime is
+tied to submissions; a snapshot must not be treated as safe for GPU use while title slots can
+change.
