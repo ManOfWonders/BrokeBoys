@@ -85,6 +85,24 @@ fn adapter_desc(device: &ID3D12Device) -> windows::core::Result<DXGI_ADAPTER_DES
     }
 }
 
+fn supports_original_shader_model(model: u32) -> bool {
+    model >= D3D_SHADER_MODEL_6_6.0
+}
+
+fn require_original_shader_model(device: &ID3D12Device) -> windows::core::Result<()> {
+    let model = shader_model(device)?;
+    if !supports_original_shader_model(model.0) {
+        return Err(windows::core::Error::new(
+            DXGI_ERROR_UNSUPPORTED,
+            format!(
+                "the selected adapter exposes Shader Model {:#x}; the original renderer requires Shader Model 6.6. The legacy renderer is not implemented yet.",
+                model.0
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn shader_model(device: &ID3D12Device) -> windows::core::Result<D3D_SHADER_MODEL> {
     let mut sm = D3D12_FEATURE_DATA_SHADER_MODEL {
         HighestShaderModel: D3D_SHADER_MODEL_6_6,
@@ -153,7 +171,9 @@ pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
                 let name = String::from_utf16_lossy(&desc.Description);
                 if !software(&desc) && adapter_matches(requested, index, name.trim_end_matches('\0'))
                 {
-                    return create(Some(&adapter));
+                    let device = create(Some(&adapter))?;
+                    require_original_shader_model(&device)?;
+                    return Ok(device);
                 }
             }
             return Err(windows::core::Error::new(
@@ -177,8 +197,18 @@ pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
                 }
             }
         }
-        create(None)
+        let device = create(None)?;
+        require_original_shader_model(&device)?;
+        Ok(device)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn original_path_requires_shader_model_66() {
+    assert!(!supports_original_shader_model(0x60));
+    assert!(!supports_original_shader_model(0x65));
+    assert!(supports_original_shader_model(0x66));
 }
 
 #[cfg(test)]
