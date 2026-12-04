@@ -386,6 +386,42 @@ impl LegacyDescriptorMap {
             .collect()
     }
 
+    /// Validates that every resource descriptor selected for a legacy copy has
+    /// the view shape required to recreate it or construct a compatible typed
+    /// null. Raw twins must carry the canonical raw-buffer SRV shape. This is
+    /// a metadata validation step; it does not choose the shader-operation
+    /// fallback shape for a missing or wrong-class source slot.
+    pub(crate) fn checked_resource_shapes(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+    ) -> Option<Vec<(LegacyDescriptorCopy, LegacyDescriptorShape)>> {
+        if shapes.len() != self.source_count() || raw_shapes.len() != self.source_count() {
+            return None;
+        }
+        let mut result = Vec::new();
+        for kind in [DescriptorKind::Cbv, DescriptorKind::Srv, DescriptorKind::Uav] {
+            for copy in self.copy_plan(kind) {
+                let shape = if copy.raw_twin {
+                    raw_shapes.get(copy.source_slot as usize)?.as_ref().copied()?
+                } else {
+                    shapes.get(copy.source_slot as usize)?.as_ref().copied()?
+                };
+                match kind {
+                    DescriptorKind::Cbv if !shape.buffer => return None,
+                    DescriptorKind::Srv | DescriptorKind::Uav
+                        if shape.format.is_none() || shape.dimension.is_none() => return None,
+                    _ => {}
+                }
+                if copy.raw_twin && shape != LegacyDescriptorShape::raw_buffer() {
+                    return None;
+                }
+                result.push((copy, shape));
+            }
+        }
+        Some(result)
+    }
+
     /// Source heap slot count represented by this mapping.
     pub(crate) fn source_count(&self) -> usize {
         self.slots.len()
@@ -532,6 +568,33 @@ mod tests {
 
         assert!(map.resource_copy_plan(layout, None, 12).is_none());
         assert!(map.resource_copy_plan(layout, Some(8), 10).is_none());
+    }
+
+    #[test]
+    fn resource_shape_plan_requires_complete_matching_metadata() {
+        let map = LegacyDescriptorMap::new_with_raw_twins(
+            &[Some(K::Cbv), Some(K::Srv), Some(K::Uav)],
+            &[true, false, false],
+        );
+        let shapes = [
+            Some(super::LegacyDescriptorShape { format: None, dimension: None, buffer: true }),
+            Some(super::LegacyDescriptorShape { format: Some(28), dimension: Some(4), buffer: false }),
+            Some(super::LegacyDescriptorShape { format: Some( DXGI_FORMAT_R32_UINT ), dimension: Some(1), buffer: true }),
+        ];
+        let raw_shapes = [Some(super::LegacyDescriptorShape::raw_buffer()), None, None];
+        let plan = map.checked_resource_shapes(&shapes, &raw_shapes).unwrap();
+        assert_eq!(plan.len(), 4);
+        assert!(plan.iter().any(|(copy, shape)| copy.raw_twin && *shape == super::LegacyDescriptorShape::raw_buffer()));
+
+        let mut missing = shapes;
+        missing[1] = None;
+        assert!(map.checked_resource_shapes(&missing, &raw_shapes).is_none());
+        let mut unknown_dimension = shapes;
+        unknown_dimension[2] = Some(super::LegacyDescriptorShape { format: Some(42), dimension: None, buffer: true });
+        assert!(map.checked_resource_shapes(&unknown_dimension, &raw_shapes).is_none());
+        let mut wrong_raw = raw_shapes;
+        wrong_raw[0] = Some(shapes[0].unwrap());
+        assert!(map.checked_resource_shapes(&shapes, &wrong_raw).is_none());
     }
 
     #[test]
