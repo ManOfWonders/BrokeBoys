@@ -103,6 +103,46 @@ fn require_original_shader_model(device: &ID3D12Device) -> windows::core::Result
     Ok(())
 }
 
+/// The original shaders use SM 6.6 directly-indexed descriptor heaps. Check
+/// that the active D3D12 runtime accepts both root-signature flags at device
+/// selection time, rather than waiting for the first real pipeline to fail.
+fn require_original_binding_model(device: &ID3D12Device) -> windows::core::Result<()> {
+    let flags = D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED
+        | D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
+    let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
+        Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
+        Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 {
+            Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
+                Flags: flags | D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: the empty root signature description owns all of its data.
+    unsafe {
+        let mut blob = None;
+        let mut error = None;
+        D3D12SerializeVersionedRootSignature(&desc, &mut blob, Some(&mut error))
+            .map_err(|e| {
+                let detail = error.as_ref().map_or_else(|| e.message().to_string(), |b| {
+                    let bytes = std::slice::from_raw_parts(
+                        b.GetBufferPointer().cast::<u8>(),
+                        b.GetBufferSize(),
+                    );
+                    String::from_utf8_lossy(bytes).trim_end_matches(['\\0', '\\n']).to_owned()
+                });
+                windows::core::Error::new(
+                    DXGI_ERROR_UNSUPPORTED,
+                    format!(
+                        "the active D3D12 runtime does not accept the original renderer's directly indexed descriptor-heap root-signature flags: {detail}. The legacy descriptor-table renderer is not implemented yet."
+                    ),
+                )
+            })?;
+    }
+    require_original_binding_model(device)?;
+    Ok(())
+}
+
 fn shader_model(device: &ID3D12Device) -> windows::core::Result<D3D_SHADER_MODEL> {
     let mut sm = D3D12_FEATURE_DATA_SHADER_MODEL {
         HighestShaderModel: D3D_SHADER_MODEL_6_6,
