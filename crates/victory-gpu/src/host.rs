@@ -4272,8 +4272,8 @@ fn hand_back(back: &[Declared]) {
 }
 
 impl Host {
-    /// Whether the host runs mesh shaders at shader model 6.6 (translated
-    /// mesh shaders need both); logged once.
+    /// Whether this device's cached capability query confirms mesh shaders
+    /// and Shader Model 6.6 (both are required by translated mesh shaders).
     pub(crate) fn mesh_shaders(&self) -> bool {
         self.capabilities.mesh_shaders()
     }
