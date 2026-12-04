@@ -168,7 +168,9 @@ The following are the main implementation areas this fork works on or carries fo
 ## D3D12 hardware paths
 
 Older-GPU compatibility is being developed as a separate capability-selected path,
-not by weakening the existing high-performance renderer. Where the adapter and
+not by weakening the existing high-performance renderer. The launcher will expose
+a manual path selector as well as automatic detection, so users can choose the
+original high-performance path or the legacy path if detection chooses incorrectly. Where the adapter and
 D3D12 runtime support the current features, the preferred path keeps Shader
 Model 6.6, directly indexed descriptor heaps, and mesh shaders. That path remains
 the performance target for newer GPUs.
@@ -180,6 +182,14 @@ fallback for mesh-shader work. If a title workload cannot be represented safely
 on the legacy path, the runtime must report that limitation rather than silently
 selecting an invalid pipeline. An explicit profile option may be added for
 diagnostics, but automatic selection must be based on queried capabilities.
+
+The planned launcher control is `-D3D12Path Auto|Original|Legacy` (backed by
+`VICTORY_D3D12_PATH=auto|original|legacy`). `Auto` uses capability detection;
+`Original` requests the existing high-performance path; `Legacy` requests the
+older-GPU path. A manual choice must never bypass a hard feature requirement: if
+the requested path is unavailable or unsafe for the device, startup should give
+a clear error and explain the available choice rather than silently using a
+broken pipeline. This selector is a design target, not an active option yet.
 
 The two paths must be tested independently. The high-performance path must retain
 its current feature set and must not take a compatibility penalty when running on
