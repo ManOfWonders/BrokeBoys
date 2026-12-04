@@ -121,6 +121,12 @@ name, PCI vendor and device IDs, and dedicated VRAM. Set
 name to select it explicitly. With the launcher, pass
 `-More @{VICTORY_D3D12_ADAPTER='NVIDIA'}`.
 
+The diagnostics log also reports the host's D3D12 shader model and mesh-shader
+tier. This is capability reporting only: the current translated-shader and
+descriptor-heap paths still require Shader Model 6.6, and mesh-shader pipelines
+still require mesh-shader support. Older-GPU compatibility is in progress; no
+legacy fallback is available yet.
+
 Before the first run, ahead of time (both can be stopped and go on later):
 
 ```powershell
