@@ -287,10 +287,99 @@ impl LegacyDescriptorMap {
     }
 }
 
+
+/// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
+/// descriptor-table root signature. D3D12 binds only one resource heap at a
+/// time, so the three typed ranges occupy disjoint regions in that heap.
+/// Samplers remain in their separate sampler heap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyResourceHeapLayout {
+    bases: [u32; 3],
+    counts: [u32; 3],
+    total: u32,
+}
+
+impl LegacyResourceHeapLayout {
+    /// Builds contiguous CBV, SRV and UAV regions. Each count includes its
+    /// typed-null descriptor at local index zero. Sampler count is excluded:
+    /// samplers use a different D3D12 heap.
+    pub(crate) fn new(range_counts: [u32; 4]) -> Option<Self> {
+        let counts = [range_counts[0], range_counts[1], range_counts[2]];
+        if counts.iter().any(|count| *count == 0) {
+            return None;
+        }
+        let cbv_base = 0;
+        let srv_base = cbv_base.checked_add(counts[0])?;
+        let uav_base = srv_base.checked_add(counts[1])?;
+        let total = uav_base.checked_add(counts[2])?;
+        Some(Self {
+            bases: [cbv_base, srv_base, uav_base],
+            counts,
+            total,
+        })
+    }
+
+    /// First descriptor of a typed table in the combined resource heap.
+    /// Samplers have no base here because they live in another heap.
+    pub(crate) fn base(&self, kind: DescriptorKind) -> Option<u32> {
+        self.bases.get(kind.index()).copied()
+    }
+
+    /// Converts a class-local descriptor index (including null index zero)
+    /// to its absolute index in the combined CBV/SRV/UAV heap.
+    pub(crate) fn heap_index(&self, kind: DescriptorKind, local_index: u32) -> Option<u32> {
+        let lane = kind.index();
+        let count = *self.counts.get(lane)?;
+        if local_index >= count {
+            return None;
+        }
+        self.bases[lane].checked_add(local_index)
+    }
+
+    /// Number of descriptors required by the combined resource heap.
+    pub(crate) fn total(&self) -> u32 {
+        self.total
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{DescriptorKind as K, LegacyDescriptorMap};
     use crate::descriptor::View;
+
+    #[test]
+    fn resource_ranges_share_one_heap_without_overlapping() {
+        use super::LegacyResourceHeapLayout;
+
+        let map = LegacyDescriptorMap::new(&[
+            Some(K::Srv),
+            Some(K::Cbv),
+            Some(K::Uav),
+            Some(K::Srv),
+        ]);
+        let layout = LegacyResourceHeapLayout::new(map.range_counts()).unwrap();
+
+        assert_eq!(layout.base(K::Cbv), Some(0));
+        assert_eq!(layout.base(K::Srv), Some(2));
+        assert_eq!(layout.base(K::Uav), Some(5));
+        assert_eq!(layout.base(K::Sampler), None);
+        assert_eq!(layout.heap_index(K::Cbv, 0), Some(0));
+        assert_eq!(layout.heap_index(K::Cbv, 2), None);
+        assert_eq!(layout.heap_index(K::Srv, 1), Some(3));
+        assert_eq!(layout.heap_index(K::Uav, 1), Some(6));
+        assert_eq!(layout.heap_index(K::Sampler, 0), None);
+        assert_eq!(layout.total(), 7);
+    }
+
+    #[test]
+    fn resource_heap_layout_rejects_empty_ranges_and_overflow() {
+        use super::LegacyResourceHeapLayout;
+
+        assert!(LegacyResourceHeapLayout::new([1, 0, 1, 1]).is_none());
+        assert!(LegacyResourceHeapLayout::new([u32::MAX, 1, 1, 1]).is_none());
+        assert!(LegacyResourceHeapLayout::new([1, u32::MAX, 1, 1]).is_none());
+        assert!(LegacyResourceHeapLayout::new([1, 1, u32::MAX, 1]).is_none());
+    }
 
     #[test]
     fn classifies_every_title_view_record_by_its_declared_kind() {
