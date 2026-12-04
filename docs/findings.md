@@ -590,3 +590,10 @@ This closes the previous gap where the builder could see a class map but not the
 Added `legacy_raw_shapes`, separate from the original `legacy_shapes`, because a CBV's original typed range and its raw-twin SRV have different view descriptions. The canonical raw twin is represented as `DXGI_FORMAT_R32_TYPELESS` (`39`) and `D3D12_SRV_DIMENSION_BUFFER` (`1`). The normal mirror path records this only when `twinned(view)` is true; the direct CBV helper paths record it alongside the CBV shape. Nullification clears both sidecars. `with_legacy_source` lends both arrays while holding the all-slot write barrier, keeping the two shape descriptions coherent with the raw-twin flags and source descriptor contents.
 
 Added a unit test confirming the raw-twin shape is distinct from the original CBV shape. This is still metadata only: actual per-shape typed-null descriptor creation, combined resource-heap generation, shader remap consumption, root-table binding and submission retirement are not implemented. No build or GPU validation was run.
+
+
+### Legacy resource-shape validation checkpoint (2026-12-04)
+
+`LegacyDescriptorMap::checked_resource_shapes` validates normal and raw-twin sidecars against every planned resource copy. It rejects incomplete sidecars, unknown SRV/UAV format or dimension, invalid CBV buffer metadata, and raw-twin shapes that differ from the canonical R32_TYPELESS buffer SRV. Unit tests cover the accepted mixed CBV/SRV/UAV plus raw-twin plan and each rejection path.
+
+This does not provide the null descriptor required when shader indexing lands on a missing or wrong-class slot: that null must match the shader operation's expected view dimension/format, which is not inferable from the source slot alone. The next integration still needs compiler-provided operation shape, typed-null entries/remap selection, GPU resource heap construction, root-table binding and submission-safe ownership. No build or hardware tests were run.
