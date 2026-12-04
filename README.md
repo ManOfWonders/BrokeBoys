@@ -263,6 +263,71 @@ The proposed compute-to-vertex/index fallback is a design direction, not code th
 
 The file list describes the recent changes and the main code locations, not every line of the upstream VIctory codebase. Existing switches remain documented near the code that reads them; the upstream command/reference guide is linked above.
 
+### Renderer selection and feature requirements (important)
+
+The renderer selector is **not** a stand-alone mesh-shader on/off switch. It selects a D3D12 implementation path. Mesh shaders, Shader Model 6.6, descriptor indexing and wave operations are separate hardware/runtime capabilities that the selected path must actually support.
+
+| Setting / capability | What it means in this codebase |
+|---|---|
+| `-D3D12Path Auto` / `VICTORY_D3D12_PATH=auto` | Current default. At present it uses the existing high-performance renderer; it does **not** switch to a working legacy renderer because that renderer has not been implemented. |
+| `-D3D12Path Original` / `VICTORY_D3D12_PATH=original` | Explicitly requests the existing high-performance renderer. It still requires the real device/runtime features below. |
+| `-D3D12Path Legacy` / `VICTORY_D3D12_PATH=legacy` | Reserved for the future compatibility renderer. It deliberately exits with an unsupported error today; it does not enable older GPUs. |
+| Shader Model 6.6 | Required by the current translated-shader output. The current path uses shader features and dynamic heap handles that cannot be made compatible by merely changing the reported minimum shader model. |
+| Mesh Shader Tier | Required for pipelines that use mesh shaders. The runtime queries the actual tier; it must not assume mesh-shader support from a GPU name or series. |
+| Directly indexed CBV/SRV/UAV and sampler heaps | Required by the current root signatures and translated shaders. These let shaders index descriptor heaps directly. The legacy path needs a different descriptor-table binding implementation. |
+| Wave-lane minimum/maximum | Reports the wave sizes the device supports. The translator uses this information for wave-size-sensitive shader decisions; it is not the same thing as mesh-shader support. |
+
+**How to choose the current renderer:**
+
+```powershell
+# Current automatic selection (same implemented high-performance path today)
+scripts\play.ps1 -Exe <path> -D3D12Path Auto
+
+# Explicitly request the existing SM 6.6 / direct-indexing renderer
+scripts\play.ps1 -Exe <path> -D3D12Path Original
+
+# Reserved: prints an unsupported message until the legacy renderer exists
+scripts\play.ps1 -Exe <path> -D3D12Path Legacy
+```
+
+You can also set `VICTORY_D3D12_PATH=auto|original|legacy` through
+`-More @{...}` or directly in the environment. The PowerShell launcher
+accepts only `Auto`, `Original` or `Legacy`. An explicit choice never
+pretends a missing feature exists.
+
+### What code implements these checks
+
+| Source file | What it does | Why it is needed |
+|---|---|---|
+| `crates/victory-shader/src/emit/host.rs` | Reads the path selection, creates/selects the D3D12 device, checks Shader Model 6.6, and returns a clear unsupported error for `Legacy`. | Prevents the current shader emitter and root-signature layout from being sent to a device that cannot support them. |
+| `crates/victory-gpu/src/host.rs` | Queries and stores a per-device capability snapshot: shader model, mesh-shader tier and wave-lane range. Mesh-shader and wave32 decisions use the selected device's results. | Avoids guessing from adapter names and avoids accidentally reusing another device's capability result. |
+| `scripts/play.ps1` | Exposes `-D3D12Path Auto|Original|Legacy` and passes the selected value as `VICTORY_D3D12_PATH`. | Gives the user a manual selection control while keeping the runtime as the authority on real support. |
+| `crates/victory-shader/src/emit/` and translated shader/pipeline code | Emits the current shader model, uses directly indexed resource/sampler heaps, and creates the pipeline types required by translated programs. | These pieces are why the current path has real SM 6.6, descriptor-indexing and mesh-pipeline requirements. |
+
+These pieces belong together: the launcher option, device checks, capability
+queries and pipeline requirements serve different jobs. Removing one check
+would not create compatibility; it would only let unsupported work fail later
+or produce incorrect output. The capability snapshot is groundwork, not a
+complete legacy implementation.
+
+### What remains to make Legacy real
+
+1. Add a separate shader-emission mode targeting the shader model actually
+   supported by the selected adapter.
+2. Replace direct heap indexing with descriptor tables while preserving
+   dynamic/non-uniform indexing, sampler selection, descriptor bounds and
+   resource lifetimes.
+3. Implement and validate a mesh-workload fallback. The proposed direction is
+   compute-shader lowering that writes ordinary vertex/index buffers followed
+   by conventional indirect draws, but only for mesh workloads whose group
+   behavior, payloads, synchronization, culling and outputs can be preserved.
+4. Select the legacy path automatically only when every feature needed by the
+   workload has a working fallback, and retain the manual selector for
+   troubleshooting.
+5. Validate on actual RX 5700 XT, RTX 20-series and individually selected GTX
+   models. None of those families is currently certified by this unfinished
+   path.
+
 ## Rendering issues under investigation
 
 The first targeted source change addresses one plausible cause of distant
