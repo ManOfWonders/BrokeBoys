@@ -109,6 +109,18 @@ impl LegacyDescriptorCopy {
             Some(self.source_slot)
         }
     }
+
+    /// Resolves and bounds-checks the source index against the CPU-readable
+    /// source heap. This rejects both arithmetic overflow and a raw-twin
+    /// address outside the heap before a descriptor-copy API is called.
+    pub(crate) fn source_heap_index_in(
+        &self,
+        raw_base: Option<u32>,
+        source_heap_count: u32,
+    ) -> Option<u32> {
+        let index = self.source_heap_index(raw_base)?;
+        (index < source_heap_count).then_some(index)
+    }
 }
 
 /// Immutable CPU snapshot of source slots and their compact typed-range
@@ -518,6 +530,26 @@ mod tests {
         assert_eq!(twin.source_heap_index(Some(100)), Some(107));
         assert_eq!(twin.source_heap_index(None), None);
         assert_eq!(twin.source_heap_index(Some(u32::MAX)), None);
+    }
+
+    #[test]
+    fn copy_source_resolution_rejects_indices_outside_the_source_heap() {
+        use super::LegacyDescriptorCopy;
+
+        let normal = LegacyDescriptorCopy {
+            source_slot: 7,
+            destination_index: 1,
+            kind: K::Srv,
+            raw_twin: false,
+        };
+        let twin = LegacyDescriptorCopy { raw_twin: true, ..normal };
+
+        assert_eq!(normal.source_heap_index_in(None, 8), Some(7));
+        assert_eq!(normal.source_heap_index_in(None, 7), None);
+        assert_eq!(twin.source_heap_index_in(Some(16), 24), Some(23));
+        assert_eq!(twin.source_heap_index_in(Some(16), 23), None);
+        assert_eq!(twin.source_heap_index_in(Some(u32::MAX), u32::MAX), None);
+        assert_eq!(twin.source_heap_index_in(None, 64), None);
     }
 
     #[test]
