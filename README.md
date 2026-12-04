@@ -501,3 +501,8 @@ The automatic high-performance adapter search now validates the complete origina
 ### Legacy descriptor-binding architecture checkpoint (2026-12-04)
 
 The descriptor-binding source audit is documented in `docs/findings.md`. The legacy path needs more than replacing `createHandleFromHeap`: the title's mirrored CBV/SRV/UAV heap has mixed descriptor types at arbitrary indices, while D3D12 descriptor-table ranges are typed and only one CBV/SRV/UAV heap can be bound at once. The implementation therefore needs a single compatibility heap with per-class regions, a lifetime-safe title-slot-to-region map, shader-side index remapping for uniform and non-uniform descriptor accesses, and typed root descriptor-table ranges. The current emitter and runtime do not implement that system. Legacy remains disabled and unsupported; Auto/Original continue to use the SM 6.6 path.
+
+
+### Legacy typed-descriptor copy planning (2026-12-04)
+
+The CPU descriptor planner now exposes a deterministic copy plan for each typed legacy range. Each operation identifies the original title slot, compact destination index, descriptor class, and whether the source is the separate raw-buffer twin slot. Null destination zero is intentionally excluded and must be initialized with a correctly typed null descriptor by the future GPU-generation builder. This is still planning metadata only: no D3D12 heap is created or populated, no remap upload is bound, and shader translation does not consume it. Legacy remains disabled.
