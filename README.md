@@ -516,3 +516,8 @@ The CPU-side legacy copy plan now resolves each copy's source index in the exist
 #### Legacy shader-remap word layout (2026-12-04)
 
 The CPU remap planner now exposes a checked word-index contract for its five-dword-per-source-slot upload record: CBV, ordinary SRV, UAV, sampler, and raw-twin SRV. Shader-side work can use the same class lane and raw-twin lane without duplicating magic offsets. Out-of-range source slots and arithmetic overflow are rejected. This is still CPU metadata; no GPU remap buffer or shader rewrite is connected yet.
+
+
+#### Unified legacy resource-heap range layout (2026-12-04)
+
+The CPU-side legacy descriptor planner now calculates non-overlapping CBV, SRV and UAV regions inside one combined shader-visible resource heap. Each region retains its own typed-null descriptor at local index zero; its base offset lets a descriptor table address the corresponding typed range without binding multiple CBV/SRV/UAV heaps. Samplers remain in their separate heap. The layout rejects empty typed ranges and checked-arithmetic overflow, and it validates class-local indices before converting them to combined-heap indices. This is still layout metadata only: no D3D12 heap is allocated or copied, no root descriptor tables are emitted, and no shader remap is connected.
