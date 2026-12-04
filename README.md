@@ -222,8 +222,12 @@ off-screen indirect light that the screen-space estimate never sees.
 Texture streaming still needs its existing timing buckets used to identify
 whether memory arrival, detiling/upload, or visibility is the bottleneck.
 Pipeline workers and `victory warm --used` reduce first-use compilation but
-need coverage checked after each build. Frame capture still uses GPU readback
-and can synchronize with submission. The investigation and next steps are in
+need coverage checked after each build. Frame capture still needs a completed
+GPU readback, but PNG compression and disk writes now run on a bounded
+background worker. If its two-image queue is full, the newest capture is
+dropped with a warning rather than stalling the title to encode it. This
+reduces present-thread CPU work but does not remove the GPU wait or prove the
+watchdog issue fixed. The investigation and next steps are in
 [docs/findings.md](docs/findings.md).
 
 ## Recent development: complete work inventory (2026-11-28 to 2026-12-04)
