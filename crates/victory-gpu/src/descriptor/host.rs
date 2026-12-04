@@ -135,6 +135,14 @@ impl Made {
     }
 }
 
+/// One immutable shader-visible sampler heap generation. Callers must retain
+/// this object for every command list that binds it, through GPU completion.
+pub(crate) struct LegacySamplerGeneration {
+    pub(crate) heap: ID3D12DescriptorHeap,
+    pub(crate) gpu: D3D12_GPU_DESCRIPTOR_HANDLE,
+    _resources: Vec<ID3D12Resource>,
+}
+
 pub(crate) struct HostHeap {
     pub(crate) buffer_sweep: Mutex<crate::draw::BufferSweep>,
     pub(crate) buffer_frame: std::sync::atomic::AtomicU64,
@@ -3575,6 +3583,80 @@ impl HostHeap {
             &map,
             resources,
         ))
+    }
+
+    /// Builds the first real shader-visible legacy heap generation: the
+    /// sampler heap. The source mirror and all title-slot write stripes remain
+    /// locked until every descriptor has been copied and resource holds cloned.
+    /// The returned generation must be retained until all lists using it finish.
+    #[allow(dead_code)]
+    pub(crate) fn build_legacy_sampler_generation(
+        &self,
+    ) -> Option<LegacySamplerGeneration> {
+        if !self.sampler {
+            return None;
+        }
+        self.with_legacy_source(|source, source_start, source_count, raw_base, map, resources| {
+            if raw_base.is_some() {
+                return None;
+            }
+            let plan = map.checked_copy_plan(
+                super::legacy::DescriptorKind::Sampler,
+                None,
+                source_count,
+            )?;
+            let count = map.range_counts()[super::legacy::DescriptorKind::Sampler.index()];
+            if count == 0 || count > 2048 {
+                tracing::warn!(count, "legacy sampler generation exceeds D3D12 heap limits");
+                return None;
+            }
+            let Some(host) = host() else { return None };
+            // SAFETY: creates a new shader-visible sampler heap owned by the
+            // returned generation; it is not bound until a caller retains it.
+            let heap = unsafe {
+                host.device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                    Type: D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                    NumDescriptors: count,
+                    Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    NodeMask: 0,
+                })
+            }
+            .ok()?;
+            let destination_start = unsafe { heap.GetCPUDescriptorHandleForHeapStart() };
+            let destination_gpu = unsafe { heap.GetGPUDescriptorHandleForHeapStart() };
+            let step = host.device.GetDescriptorHandleIncrementSize(
+                D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+            );
+            if step == 0 {
+                return None;
+            }
+            // Slot zero is a real point/clamp sampler, not an uninitialized
+            // descriptor. All mapped sampler entries follow it.
+            null_sampler(destination_start);
+            for (copy, source_index) in plan {
+                let source = D3D12_CPU_DESCRIPTOR_HANDLE {
+                    ptr: source_start.ptr.checked_add((source_index * self.step) as usize)?,
+                };
+                let destination = D3D12_CPU_DESCRIPTOR_HANDLE {
+                    ptr: destination_start.ptr.checked_add((copy.destination_index * step) as usize)?,
+                };
+                // SAFETY: both handles address live sampler heaps; source
+                // indices were checked against the persistent CPU mirror.
+                unsafe {
+                    host.device.CopyDescriptorsSimple(
+                        1,
+                        destination,
+                        source,
+                        D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                    );
+                }
+            }
+            Some(LegacySamplerGeneration {
+                heap,
+                gpu: destination_gpu,
+                _resources: resources,
+            })
+        })?
     }
 
     /// A point-in-time CPU mapping of the descriptor classes and raw twins
