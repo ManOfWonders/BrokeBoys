@@ -1069,6 +1069,35 @@ fn create() -> windows::core::Result<Host> {
             let amd = crate::indirect::amd(&device);
             victory_shader::emit::set_host_rdna(amd && o1.WaveLaneCountMin == 32 && o1.WaveLaneCountMax == 64);
         }
+        // Record the actual D3D12 feature level exposed by this adapter. This is
+        // diagnostic groundwork for the legacy-GPU path; do not infer support
+        // from the adapter name or silently lower shader requirements here.
+        let mut shader_model = D3D12_FEATURE_DATA_SHADER_MODEL {
+            HighestShaderModel: D3D_SHADER_MODEL_6_6,
+        };
+        let shader_model_ok = unsafe {
+            device.CheckFeatureSupport(
+                D3D12_FEATURE_SHADER_MODEL,
+                (&raw mut shader_model).cast(),
+                size_of_val(&shader_model) as u32,
+            )
+        }
+        .is_ok();
+        let mut options7 = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
+        let options7_ok = unsafe {
+            device.CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS7,
+                (&raw mut options7).cast(),
+                size_of_val(&options7) as u32,
+            )
+        }
+        .is_ok();
+        tracing::info!(
+            shader_model = if shader_model_ok { format!("{:#x}", shader_model.HighestShaderModel.0) } else { "query unavailable".to_owned() },
+            mesh_shader_tier = if options7_ok { options7.MeshShaderTier.0 } else { 0 },
+            mesh_shader_query_ok = options7_ok,
+            "host D3D12 compatibility capabilities"
+        );
         let messages = debug
             .then(|| device.cast::<ID3D12InfoQueue>().ok())
             .flatten();
