@@ -293,6 +293,26 @@ impl LegacyDescriptorMap {
         self.sources.get(kind.index())?.get(index as usize).copied().flatten()
     }
 
+    /// Resolves every copy in a typed range to a bounded source-heap index.
+    /// A missing raw-twin region, arithmetic overflow, or any source index
+    /// outside the persistent CPU-visible mirror rejects the entire plan.
+    /// Keeping this validation here prevents a generation builder from
+    /// accidentally copying a partially valid descriptor range.
+    pub(crate) fn checked_copy_plan(
+        &self,
+        kind: DescriptorKind,
+        raw_base: Option<u32>,
+        source_heap_count: u32,
+    ) -> Option<Vec<(LegacyDescriptorCopy, u32)>> {
+        self.copy_plan(kind)
+            .into_iter()
+            .map(|copy| {
+                let source_index = copy.source_heap_index_in(raw_base, source_heap_count)?;
+                Some((copy, source_index))
+            })
+            .collect()
+    }
+
     /// Source heap slot count represented by this mapping.
     pub(crate) fn source_count(&self) -> usize {
         self.slots.len()
@@ -550,6 +570,22 @@ mod tests {
         assert_eq!(twin.source_heap_index_in(Some(16), 23), None);
         assert_eq!(twin.source_heap_index_in(Some(u32::MAX), u32::MAX), None);
         assert_eq!(twin.source_heap_index_in(None, 64), None);
+    }
+
+    #[test]
+    fn checked_copy_plans_validate_every_source_before_generation_build() {
+        let map = LegacyDescriptorMap::new_with_raw_twins(
+            &[Some(K::Cbv), Some(K::Srv), Some(K::Uav)],
+            &[true, true, true],
+        );
+
+        let srv = map.checked_copy_plan(K::Srv, Some(8), 11).unwrap();
+        assert_eq!(srv.iter().map(|(_, source)| *source).collect::<Vec<_>>(), vec![1, 8, 9]);
+
+        assert!(map.checked_copy_plan(K::Srv, None, 11).is_none());
+        assert!(map.checked_copy_plan(K::Srv, Some(8), 10).is_none());
+        assert!(map.checked_copy_plan(K::Cbv, None, 3).is_some());
+        assert!(map.checked_copy_plan(K::Uav, None, 2).is_none());
     }
 
     #[test]
