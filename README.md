@@ -534,3 +534,6 @@ The CPU copy planner now bounds-checks every planned source descriptor index, in
 ### Legacy descriptor CPU mirror (2026-12-04)
 
 The host descriptor heap can allocate a same-sized, non-shader-visible CPU mirror when `VICTORY_LEGACY_DESCRIPTOR_MIRROR=1` is set. Null initialization, staged descriptor writes, raw-twin writes, and list-local descriptor copies populate that mirror alongside the existing shader-visible heap. The feature is off by default, so the existing renderer pays no extra descriptor-memory or copy cost. If the optional allocation fails, the original renderer continues unchanged. The mirror is not bound to command lists; it is intended as a legal CPU-timeline descriptor-copy source for future immutable legacy generations. Its existence alone does not make snapshots submission-safe or enable legacy rendering.
+
+
+The host also exposes a lock-held source-snapshot callback for future generation construction. It keeps title-slot writes blocked while the class/raw-twin map is captured, resource references are cloned, and the caller copies descriptors from the CPU-only mirror. The callback must finish the copies and retain the resource clones before returning. This is not yet an active legacy generation or a supported Legacy launch mode.
