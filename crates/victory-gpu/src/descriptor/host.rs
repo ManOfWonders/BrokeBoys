@@ -3309,6 +3309,7 @@ impl HostHeap {
             } else if for_draw {
                 // Left for later and stale since: out of the sets and the stride table.
                 let _ = self.note_buffer(index, None, false);
+                self.note_legacy_kind(index, None);
             }
             return None;
         };
