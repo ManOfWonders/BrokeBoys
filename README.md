@@ -456,3 +456,8 @@ commits taken from elsewhere name the commit and its author.
 
 GPL-3.0-or-later, as VIctory. See [LICENSE](LICENSE); the one file that is not
 covered is named in [docs/asset-policy.md](docs/asset-policy.md).
+
+
+### Automatic adapter selection validation (2026-12-04)
+
+The automatic high-performance adapter search now validates the complete original-renderer requirements before accepting a device: Shader Model 6.6 **and** successful serialization of the directly indexed CBV/SRV/UAV and sampler heap root-signature flags. A device/runtime pair that exposes SM 6.6 but rejects those flags is skipped while the search continues to another hardware adapter. Explicit adapter selection still reports the requirement failure directly. This fixes an inconsistency in adapter selection; it does not add the legacy renderer or make older GPUs compatible.
