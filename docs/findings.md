@@ -427,3 +427,18 @@ No legacy descriptor mapping, legacy shader emitter or mesh fallback is enabled 
 The implementation/test plan and hardware report template are in
 `docs/legacy-d3d12-compatibility.md`. Hardware targets include RX 5700 XT/RDNA1, selected
 RTX 20/Turing and GTX models, plus a newer baseline; exact models and drivers must be recorded.
+
+### First CPU-only descriptor planner scaffold (2026-12-04)
+
+Added `crates/victory-gpu/src/descriptor/legacy.rs` and its module declaration. The pure
+planner assigns compact class-local indices for CBV, SRV, UAV and sampler entries, reserves
+index zero in every typed range for a null descriptor, and resolves missing, out-of-range or
+wrong-class accesses to that typed null. Tests cover independent class numbering, mismatch
+and missing-slot behavior, empty maps and separate sampler/view maps.
+
+This is intentionally only the deterministic mapping primitive. It does not yet classify
+live title descriptors, copy descriptors into D3D12 heaps, upload a mapping buffer, rewrite
+shader indices, or manage map generations across in-flight submissions. It is not used by
+the active renderer and does not make the Legacy path available. The existing capability
+snapshot tests also verify that unknown feature-query results do not count as support; they
+remain a separate gate from this mapping primitive.
