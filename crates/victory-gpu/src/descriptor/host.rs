@@ -1653,7 +1653,8 @@ impl HostHeap {
         } else {
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV
         };
-        let make = |count: u32, flags: D3D12_DESCRIPTOR_HEAP_FLAGS| -> windows::core::Result<ID3D12DescriptorHeap> {
+        let make =
+            |count: u32, flags: D3D12_DESCRIPTOR_HEAP_FLAGS| -> windows::core::Result<ID3D12DescriptorHeap> {
             // SAFETY: plain heap creation.
             unsafe {
                 host.device
@@ -1716,7 +1717,7 @@ impl HostHeap {
                     return None;
                 }
             }
-        };
+            };
         // A separate CPU-only mirror is optional: if the driver cannot
         // allocate it, the original renderer still uses its existing heap.
         // It is never bound to the command list and is only a copy source.
