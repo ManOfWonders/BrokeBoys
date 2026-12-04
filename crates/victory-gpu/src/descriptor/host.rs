@@ -180,6 +180,7 @@ pub(crate) struct HostHeap {
     /// are CPU metadata and are not consumed by submitted GPU work yet.
     legacy_kinds: Mutex<Vec<Option<super::legacy::DescriptorKind>>>,
     /// Shape metadata paired with each logical descriptor class for typed-null generation.
+    /// Indexed by title source slot and captured under the same Made write barrier.
     legacy_shapes: Mutex<Vec<Option<super::legacy::LegacyDescriptorShape>>>,
     /// The same for a slot whose descriptor is made and stays (else 0): what
     /// [`HostHeap::mirror`] asks first, without the lock. Changed under it.
@@ -3118,7 +3119,7 @@ impl HostHeap {
         self.put(index);
         self.clear_twin(index);
         self.keep(index, None);
-        self.note_legacy(index, Some(super::legacy::DescriptorKind::Uav), Some(super::legacy::LegacyDescriptorShape { format: Some(DXGI_FORMAT_R32_TYPELESS.0 as u32), dimension: Some(D3D12_UAV_DIMENSION_BUFFER.0 as u32), buffer: true }));
+        self.note_legacy(index, Some(super::legacy::DescriptorKind::Uav), Some(super::legacy::LegacyDescriptorShape { format: Some(39), dimension: Some(1), buffer: true }));
     }
 
     /// The shader-visible handle of slot `index`.
@@ -3559,7 +3560,8 @@ impl HostHeap {
     /// copy plans can be fully bounds-checked before issuing D3D12 copies.
     /// It must copy every planned descriptor and move the resource clones into
     /// the returned generation before this method releases the write barrier.
-    /// Dynamic slots are intentionally outside this title-slot snapshot.
+    /// Shape metadata is indexed by original title source slot and remains borrowed
+    /// for the callback's duration. Dynamic slots are intentionally outside this snapshot.
     #[allow(dead_code)]
     pub(crate) fn with_legacy_source<R>(
         &self,
