@@ -221,9 +221,9 @@ The current renderer is the **Original / high-performance D3D12 path**. It was w
 Use the launcher option:
 
 ```powershell
-scripts\\play.ps1 -Exe <path-to-your-executable> -D3D12Path Auto
-scripts\\play.ps1 -Exe <path-to-your-executable> -D3D12Path Original
-scripts\\play.ps1 -Exe <path-to-your-executable> -D3D12Path Legacy
+scripts\play.ps1 -Exe <path-to-your-executable> -D3D12Path Auto
+scripts\play.ps1 -Exe <path-to-your-executable> -D3D12Path Original
+scripts\play.ps1 -Exe <path-to-your-executable> -D3D12Path Legacy
 ```
 
 The same setting can be passed as `VICTORY_D3D12_PATH=auto|original|legacy`.
