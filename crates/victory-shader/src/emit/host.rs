@@ -231,8 +231,14 @@ pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
                 };
                 if adapter.GetDesc1().is_ok_and(|desc| !software(&desc))
                     && let Ok(device) = create(Some(&adapter))
-                    && shader_model(&device).is_ok_and(|sm| sm.0 >= D3D_SHADER_MODEL_6_6.0)
+                    && require_original_shader_model(&device).is_ok()
                 {
+                    // Auto selection must validate the complete original
+                    // renderer contract, not just Shader Model 6.6. In
+                    // particular, a runtime can expose SM 6.6 while refusing
+                    // the directly-indexed root-signature flags. Keep looking
+                    // for another usable adapter instead of returning a
+                    // device that will reject every translated pipeline.
                     return Ok(device);
                 }
             }
