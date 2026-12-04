@@ -18,7 +18,7 @@ This repository contains no game files, code or assets. You need your own copy o
 
 ## Current status
 
-The project is actively being optimized. Some changes are already in the source and launch options; others remain experimental or need runtime validation. **Lower-end hardware testing is still in progress / untested.** We will update this README as changes are verified.
+The project is actively being optimized. Some changes are already in the source and launch options; others remain experimental or need runtime validation. **Lower-end hardware validation is still untested and remains in progress.** We will update this README as changes are verified.
 
 ### Renderer patches (experimental; off by default)
 
@@ -34,8 +34,8 @@ The project is actively being optimized. Some changes are already in the source 
 
 | Switch | What it does |
 |---|---|
-| `--console series-s` | The Series S profile: 1080p output, about 5 ms faster, a softer picture |
-| `VICTORY_OUTPUT=1920x1080` | The title renders to that output size itself (Series X profile; about 16 ms less card time) |
+| `--console series-s` | The Series S profile: 1080p output and a softer picture |
+| `VICTORY_OUTPUT=1920x1080` | The title renders to that output size itself (Series X profile) |
 | `VICTORY_FRAME_INTERVAL_MS=16.667` | Lets the title go above 30 fps (menus and videos reach 60; the game's clock stays right) |
 | `VICTORY_AMBIENT_SETTLE` | How fast light settles after walking indoors (on by default, `250,3`; `0` turns it off) |
 | `VICTORY_TEXTURE_STORE=1` | Converted textures kept between runs (about 8 ms a frame for now: off) |
