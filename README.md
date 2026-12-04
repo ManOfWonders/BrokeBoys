@@ -85,6 +85,8 @@ cd BrokeBoys
 copy victory.example.toml victory.toml      # then set your paths, outside this folder
 cargo build --locked --profile diag -p victory --features diagnostics
 scripts\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
+# Choose the renderer path explicitly when needed:
+scripts\play.ps1 -Exe <path> -D3D12Path Original
 ```
 
 The launch example enables the smaller-PC memory policy; omit
@@ -126,6 +128,14 @@ tier. This is capability reporting only: the current translated-shader and
 descriptor-heap paths still require Shader Model 6.6, and mesh-shader pipelines
 still require mesh-shader support. Older-GPU compatibility is in progress; no
 legacy fallback is available yet.
+
+The launcher exposes `-D3D12Path Auto|Original|Legacy` (also available as
+`VICTORY_D3D12_PATH=auto|original|legacy` through `-More`). `Auto` uses the
+current automatic high-performance selection; `Original` explicitly requests
+the existing high-performance path. `Legacy` is reserved and currently exits
+with a clear unsupported message because the older-GPU shader, descriptor-table,
+and mesh fallbacks are not implemented yet. A manual selection never bypasses
+the device's actual feature requirements.
 
 Before the first run, ahead of time (both can be stopped and go on later):
 
