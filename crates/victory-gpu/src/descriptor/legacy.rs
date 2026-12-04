@@ -66,6 +66,27 @@ pub(crate) struct LegacySlotRemap {
     pub(crate) raw_srv: u32,
 }
 
+impl LegacySlotRemap {
+    pub(crate) const WORDS_PER_SLOT: usize = 5;
+
+    /// Dword lane in the stable five-word remap record for a descriptor class.
+    /// Raw buffer views use the separate raw-SRV lane.
+    pub(crate) const fn lane(kind: DescriptorKind, raw_twin: bool) -> usize {
+        if raw_twin {
+            4
+        } else {
+            kind.index()
+        }
+    }
+
+    /// Checked dword offset in the upload for one source slot and descriptor
+    /// class. The result is None when the source slot or arithmetic is invalid.
+    pub(crate) fn word_index(source_slot: u32, kind: DescriptorKind, raw_twin: bool) -> Option<usize> {
+        let base = usize::try_from(source_slot).ok()?.checked_mul(Self::WORDS_PER_SLOT)?;
+        base.checked_add(Self::lane(kind, raw_twin))
+    }
+}
+
 /// One descriptor copy needed to populate an immutable typed legacy heap.
 /// Raw twins are copied from the source heap's separate twin region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,10 +199,26 @@ impl LegacyDescriptorMap {
             .unwrap_or(0)
     }
 
+    /// Checked dword offset in the stable upload layout for a source slot.
+    /// Raw views select the fifth word; all other classes select their class lane.
+    pub(crate) fn mapping_word_index(
+        &self,
+        source_slot: u32,
+        kind: DescriptorKind,
+        raw_twin: bool,
+    ) -> Option<usize> {
+        if source_slot as usize >= self.slots.len() {
+            return None;
+        }
+        LegacySlotRemap::word_index(source_slot, kind, raw_twin)
+    }
+
     /// Materializes the stable upload layout: five dwords per source slot.
     /// This is CPU data only; a future generation owns the GPU upload buffer.
     pub(crate) fn mapping_words(&self) -> Vec<u32> {
-        let mut words = Vec::with_capacity(self.slots.len() * 5);
+        let capacity = self.slots.len().checked_mul(LegacySlotRemap::WORDS_PER_SLOT)
+            .expect("descriptor remap upload size overflow");
+        let mut words = Vec::with_capacity(capacity);
         for (slot, raw_srv) in self.slots.iter().zip(&self.raw_twins) {
             let mut remap = LegacySlotRemap {
                 raw_srv: raw_srv.unwrap_or(0),
@@ -195,13 +232,7 @@ impl LegacyDescriptorMap {
                     DescriptorKind::Sampler => remap.sampler = address.index,
                 }
             }
-            words.extend([
-                remap.cbv,
-                remap.srv,
-                remap.uav,
-                remap.sampler,
-                remap.raw_srv,
-            ]);
+            words.extend([remap.cbv, remap.srv, remap.uav, remap.sampler, remap.raw_srv]);
         }
         words
     }
@@ -356,6 +387,26 @@ mod tests {
                 0, 0, 0, 0, 0,
             ]
         );
+    }
+
+    #[test]
+    fn mapping_word_indices_match_the_five_dword_shader_contract() {
+        use super::LegacySlotRemap;
+
+        let map = LegacyDescriptorMap::new_with_raw_twins(
+            &[Some(K::Cbv), Some(K::Srv), Some(K::Uav), Some(K::Sampler)],
+            &[true, true, true, true],
+        );
+
+        assert_eq!(LegacySlotRemap::WORDS_PER_SLOT, 5);
+        assert_eq!(map.mapping_word_index(0, K::Cbv, false), Some(0));
+        assert_eq!(map.mapping_word_index(1, K::Srv, false), Some(6));
+        assert_eq!(map.mapping_word_index(2, K::Uav, false), Some(12));
+        assert_eq!(map.mapping_word_index(3, K::Sampler, false), Some(18));
+        assert_eq!(map.mapping_word_index(0, K::Srv, true), Some(4));
+        assert_eq!(map.mapping_word_index(3, K::Sampler, true), Some(19));
+        assert_eq!(map.mapping_word_index(4, K::Srv, false), None);
+        assert_eq!(LegacySlotRemap::word_index(u32::MAX, K::Srv, false), None);
     }
 
     #[test]
