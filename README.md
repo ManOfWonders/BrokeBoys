@@ -43,9 +43,9 @@ must preserve dynamic descriptor indexing, resource kinds, null slots, raw-buffe
 resource lifetime and in-flight GPU synchronization. Unsupported shader or mesh features
 must be rejected rather than approximated.
 
-- Added a CPU-only descriptor-class planner scaffold in `crates/victory-gpu/src/descriptor/legacy.rs`. It assigns compact class-local indices, reserves a null slot for each typed range, and resolves missing or mismatched classes to null. Its unit tests cover per-class indexing, null/mismatch handling, empty maps, and separate sampler/view maps. The host mirror now records each title slot's logical CBV/SRV/UAV/sampler class beside the existing resource-owning descriptor slot, and can produce a CPU mapping snapshot. The snapshot is not yet used for physical descriptor copies, GPU mapping-buffer uploads, or shader emission.
+- Added a CPU-side compact typed-range planner in `crates/victory-gpu/src/descriptor/legacy.rs`. It assigns separate CBV/SRV/UAV/sampler indices, reserves index zero as each range's typed null, and resolves missing or mismatched classes to null. The host mirror records each title slot's logical class and whether its raw-buffer twin was actually made. The planner now emits a five-dword-per-slot remap layout (CBV, ordinary SRV, UAV, sampler, raw-twin SRV), with raw twins receiving distinct SRV indices rather than aliasing the title's original view.
 
-- Connected the planner's type classification to `HostHeap::mirror`: `Constant`, `Shader`, `Unordered`, sampler records, and placed SRV/UAV records are classified from their logical title records. Nullification clears the class; successful or typed-null mirror writes update it. The sidecar owns no D3D12 resources, so existing `kept`/list/submission lifetime rules remain unchanged. `HostHeap::legacy_map()` exposes a CPU-only snapshot for the next implementation stage.
+- Connected classification and raw-twin tracking to `HostHeap::mirror` and `HostHeap::legacy_map()`. This remains an immutable CPU snapshot only: compact shader-visible D3D12 heaps, GPU mapping-buffer allocation/upload, shader-side remapping and submission-retained GPU generations are not implemented yet.
 
 See [the legacy D3D12 compatibility plan and tester matrix](docs/legacy-d3d12-compatibility.md)
 for the source audit, automated-check plan, target GPU generations and a copyable tester
