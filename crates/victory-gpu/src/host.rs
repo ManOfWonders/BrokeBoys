@@ -1240,6 +1240,31 @@ pub(crate) fn warp_adapter() -> windows::core::Result<IDXGIAdapter> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn d3d12_capabilities_require_confirmed_feature_queries() {
+        use super::D3D12Capabilities;
+
+        let unknown = D3D12Capabilities::default();
+        assert!(!unknown.shader_model_66());
+        assert!(!unknown.mesh_shaders());
+        assert!(!unknown.wave32());
+
+        let shader_only = D3D12Capabilities {
+            shader_model: Some(0x66),
+            mesh_shader_tier: Some(0),
+            wave_lane_min: Some(32),
+            wave_lane_max: Some(64),
+        };
+        assert!(shader_only.shader_model_66());
+        assert!(!shader_only.mesh_shaders());
+        assert!(shader_only.wave32());
+
+        let full = D3D12Capabilities {
+            mesh_shader_tier: Some(1),
+            ..shader_only
+        };
+        assert!(full.mesh_shaders());
+    }
     /// A list of ours is found by its name, with the debug layer's note or not.
     #[cfg(feature = "diagnostics")]
     #[test]
