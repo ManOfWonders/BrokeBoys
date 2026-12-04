@@ -160,32 +160,68 @@ pub(crate) fn save(n: u64, width: u32, height: u32, pitch: usize, bgra: bool, ro
     save_as(&format!("frame-{n}"), width, height, pitch, bgra, rows);
 }
 
-/// Saves 8-bit RGBA or BGRA rows as `<name>.png`, at half size.
+/// A CPU-owned image waiting for PNG encoding. No D3D12 object crosses to
+/// the worker: the readback bytes are copied while mapped, then unmapped.
+struct SaveJob {
+    name: String,
+    width: u32,
+    height: u32,
+    raw: Vec<u8>,
+}
+
+/// A small bounded queue keeps diagnostics from blocking the title or
+/// accumulating unbounded image data. When full, the newest capture is dropped.
+fn save_queue() -> Option<&'static std::sync::mpsc::SyncSender<SaveJob>> {
+    use std::sync::OnceLock;
+    static QUEUE: OnceLock<Option<std::sync::mpsc::SyncSender<SaveJob>>> = OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (send, receive) = std::sync::mpsc::sync_channel::<SaveJob>(2);
+        match std::thread::Builder::new()
+            .name("victory-capture-encode".into())
+            .spawn(move || {
+                while let Ok(job) = receive.recv() {
+                    let png = encode(job.width, job.height, &job.raw);
+                    let Some(folder) = folder() else { continue };
+                    let path = folder.join(format!("{}.png", job.name));
+                    match std::fs::write(&path, png) {
+                        Ok(()) => tracing::info!(path = %path.display(), "frame saved"),
+                        Err(e) => tracing::warn!(error = %e, path = %path.display(), "frame not saved"),
+                    }
+                }
+            }) {
+            Ok(_) => Some(send),
+            Err(e) => {
+                tracing::warn!(error = %e, "frame capture encoder could not start; captures are disabled");
+                None
+            }
+        }
+    }).as_ref()
+}
+
+/// Copies a half-size RGB image out of mapped readback rows, then queues PNG
+/// compression and disk I/O on a background thread.
 fn save_as(name: &str, width: u32, height: u32, pitch: usize, bgra: bool, rows: &[u8]) {
-    let Some(folder) = folder() else { return };
+    if folder().is_none() { return; }
     let (w, h) = ((width / 2).max(1), (height / 2).max(1));
-    // Filter byte 0 per row, then RGB of every other pixel of every other row.
     let mut raw = Vec::with_capacity((w as usize * 3 + 1) * h as usize);
     for y in 0..h as usize {
         raw.push(0);
         let row = &rows[(2 * y).min(height as usize - 1) * pitch..];
         for x in 0..w as usize {
             let p = &row[(2 * x).min(width as usize - 1) * 4..][..3];
-            if bgra {
-                raw.extend([p[2], p[1], p[0]]);
-            } else {
-                raw.extend_from_slice(p);
-            }
+            if bgra { raw.extend([p[2], p[1], p[0]]); }
+            else { raw.extend_from_slice(p); }
         }
     }
-    let png = encode(w, h, &raw);
-    let path = folder.join(format!("{name}.png"));
-    match std::fs::write(&path, png) {
-        Ok(()) => tracing::info!(path = %path.display(), "frame saved"),
-        Err(e) => tracing::warn!(error = %e, path = %path.display(), "frame not saved"),
+    let Some(queue) = save_queue() else { return };
+    match queue.try_send(SaveJob { name: name.to_owned(), width: w, height: h, raw }) {
+        Ok(()) => {}
+        Err(std::sync::mpsc::TrySendError::Full(_)) =>
+            tracing::warn!(name, "frame capture dropped: encoder queue is full"),
+        Err(std::sync::mpsc::TrySendError::Disconnected(_)) =>
+            tracing::warn!(name, "frame capture dropped: encoder worker stopped"),
     }
 }
-
 /// A PNG of `width * height` pixels of 8-bit RGB.
 pub(crate) fn png(width: u32, height: u32, rgb: &[u8]) -> Vec<u8> {
     let row = width as usize * 3;
