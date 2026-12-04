@@ -123,11 +123,14 @@ name, PCI vendor and device IDs, and dedicated VRAM. Set
 name to select it explicitly. With the launcher, pass
 `-More @{VICTORY_D3D12_ADAPTER='NVIDIA'}`.
 
-The diagnostics log also reports the host's D3D12 shader model and mesh-shader
-tier. This is capability reporting only: the current translated-shader and
-descriptor-heap paths still require Shader Model 6.6, and mesh-shader pipelines
-still require mesh-shader support. Older-GPU compatibility is in progress; no
-legacy fallback is available yet.
+The runtime records the selected device's shader model, mesh-shader tier,
+and wave-lane range in one capability snapshot. Explicit adapter selection and
+the default-adapter fallback both check for Shader Model 6.6 before using the
+current renderer, so an older adapter fails early with a clear explanation
+rather than failing later during pipeline creation. The current translated-
+shader and descriptor-heap paths still require Shader Model 6.6, and mesh-shader
+pipelines still require mesh-shader support. Older-GPU compatibility is in
+progress; no legacy fallback is available yet.
 
 The launcher exposes `-D3D12Path Auto|Original|Legacy` (also available as
 `VICTORY_D3D12_PATH=auto|original|legacy` through `-More`). `Auto` uses the
