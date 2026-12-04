@@ -529,3 +529,8 @@ The legacy descriptor planner's whole-heap metadata snapshot now takes the host 
 ### Legacy descriptor-generation source requirement
 
 The CPU copy planner now bounds-checks every planned source descriptor index, including raw-twin offsets. The current mirrored host heap is shader-visible, so it cannot be used as the source of CPU-timeline D3D12 descriptor copies. A persistent CPU-visible descriptor mirror (or another valid source strategy) must be synchronized with title-slot and raw-twin writes before immutable legacy descriptor generations can be built. The per-thread staging descriptors are temporary scratch storage, not a generation-wide source heap. Legacy remains disabled until this and submission-safe generation ownership, shader remapping, typed root tables and mesh fallback are implemented.
+
+
+### Legacy descriptor CPU mirror (2026-12-04)
+
+The host descriptor heap now optionally allocates a same-sized, non-shader-visible CPU mirror. Null initialization, staged descriptor writes, raw-twin writes, and list-local descriptor copies populate that mirror alongside the existing shader-visible heap. Descriptor writes fall back to the original path if the additional allocation fails, so this preparatory feature does not make the existing renderer depend on the legacy path. The mirror is not bound to command lists; it is intended as a legal CPU-timeline descriptor-copy source for future immutable legacy generations. Its existence alone does not make snapshots submission-safe or enable legacy rendering.
