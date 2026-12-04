@@ -161,6 +161,25 @@ impl LegacySlotRemap {
 
 /// One descriptor copy needed to populate an immutable typed legacy heap.
 /// Raw twins are copied from the source heap's separate twin region.
+/// One fully checked resource-heap generation plan. Each entry binds the
+/// original source descriptor, compact typed-range destination and exact
+/// shape needed by the eventual typed-null/copy builder. This remains CPU
+/// planning data; it owns no D3D12 objects and is not safe to submit directly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyResourceGenerationEntry {
+    pub(crate) copy: LegacyDescriptorCopy,
+    pub(crate) source_heap_index: u32,
+    pub(crate) destination_heap_index: u32,
+    pub(crate) shape: LegacyDescriptorShape,
+}
+
+/// Immutable, internally consistent plan for one combined resource heap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyResourceGenerationPlan {
+    pub(crate) layout: LegacyResourceHeapLayout,
+    pub(crate) entries: Vec<LegacyResourceGenerationEntry>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LegacyDescriptorCopy {
     pub(crate) source_slot: u32,
@@ -441,6 +460,42 @@ impl LegacyDescriptorMap {
         Some(result)
     }
 
+    /// Builds one resource generation plan from the same mapping and
+    /// shape snapshot. Rejects the whole generation if any descriptor source,
+    /// typed destination or shape is incomplete; callers never receive a
+    /// partially valid list that could leave a shader-visible heap malformed.
+    pub(crate) fn checked_resource_generation_plan(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        raw_base: Option<u32>,
+        source_heap_count: u32,
+    ) -> Option<LegacyResourceGenerationPlan> {
+        let layout = LegacyResourceHeapLayout::new(self.range_counts())?;
+        let shape_plan = self.checked_resource_shapes(shapes, raw_shapes)?;
+        let copies = self.resource_copy_plan(layout, raw_base, source_heap_count)?;
+        if shape_plan.len() != copies.len() {
+            return None;
+        }
+
+        let mut entries = Vec::with_capacity(copies.len());
+        for ((copy, source_heap_index), (shape_copy, shape)) in
+            copies.into_iter().zip(shape_plan.into_iter())
+        {
+            if copy != shape_copy {
+                return None;
+            }
+            entries.push(LegacyResourceGenerationEntry {
+                destination_heap_index: copy.destination_index,
+                copy,
+                source_heap_index,
+                shape,
+            });
+        }
+
+        Some(LegacyResourceGenerationPlan { layout, entries })
+    }
+
     /// Source heap slot count represented by this mapping.
     pub(crate) fn source_count(&self) -> usize {
         self.slots.len()
@@ -594,6 +649,41 @@ mod tests {
         assert_eq!(unknown.format, None);
         assert_eq!(unknown.dimension, None);
         assert!(!unknown.buffer);
+    }
+
+    #[test]
+    fn checked_resource_generation_plan_joins_shapes_and_bounded_copy_sources() {
+        use super::{LegacyDescriptorShape as S, LegacyResourceGenerationPlan};
+
+        let map = LegacyDescriptorMap::new_with_raw_twins(
+            &[Some(K::Cbv), Some(K::Srv), Some(K::Uav)],
+            &[true, false, false],
+        );
+        let shapes = [
+            Some(S { format: None, dimension: None, buffer: true }),
+            Some(S { format: Some(28), dimension: Some(4), buffer: false }),
+            Some(S { format: Some(42), dimension: Some(1), buffer: true }),
+        ];
+        let raw_shapes = [Some(S::raw_buffer()), None, None];
+        let plan: LegacyResourceGenerationPlan = map
+            .checked_resource_generation_plan(&shapes, &raw_shapes, Some(8), 12)
+            .unwrap();
+
+        assert_eq!(plan.entries.len(), 4);
+        assert_eq!(plan.layout.total(), 8);
+        assert!(plan.entries.iter().any(|entry| {
+            entry.copy.raw_twin
+                && entry.copy.kind == K::Srv
+                && entry.source_heap_index == 8
+                && entry.destination_heap_index == entry.copy.destination_index
+                && entry.shape == S::raw_buffer()
+        }));
+        assert!(map.checked_resource_generation_plan(&shapes, &raw_shapes, None, 12).is_none());
+        assert!(map.checked_resource_generation_plan(&shapes, &raw_shapes, Some(8), 10).is_none());
+
+        let mut incomplete = shapes;
+        incomplete[1] = None;
+        assert!(map.checked_resource_generation_plan(&incomplete, &raw_shapes, Some(8), 12).is_none());
     }
 
     #[test]
