@@ -3231,7 +3231,7 @@ impl HostHeap {
         }
         self.twin_made(index, true);
         self.keep(index, Some(buffer.clone()));
-        self.note_legacy(index, Some(super::legacy::DescriptorKind::Cbv), Some(super::legacy::LegacyDescriptorShape { format: None, dimension: None, buffer: true }));
+        self.note_legacy(index, Some(super::legacy::DescriptorKind::Cbv), Some(super::legacy::LegacyDescriptorShape { format: None, dimension: None, buffer: true }), Some(super::legacy::LegacyDescriptorShape::raw_buffer()));
         true
     }
 
@@ -3414,7 +3414,7 @@ impl HostHeap {
             } else if for_draw {
                 // Left for later and stale since: out of the sets and the stride table.
                 let _ = self.note_buffer(index, None, false);
-                self.note_legacy(index, None, None);
+                self.note_legacy(index, None, None, None);
             }
             return None;
         };
