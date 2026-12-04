@@ -289,3 +289,61 @@ behavior remain in use. For the legacy path, validate representative compute,
 vertex/pixel, dynamic resource-indexing, sampler, and mesh workloads on each
 claimed GPU generation. Current status: this is an implementation plan based on
 source inspection, not completed legacy support or hardware validation.
+
+## World-rendering follow-up (2026-12-04)
+
+These are source-level findings and targeted investigations, not a claim that
+all visual issues are fixed. The next validation should use repeatable scenes
+and compare frame captures and the existing per-category timing counters.
+
+- **Distant geometry flicker:** `indirect.rs` clamps each list to a hard
+  work budget. Previously, the first record that did not fit could consume
+  the rest of that list's budget, causing every later draw in that list to
+  run empty. An oversized or uninitialized record could therefore hide
+  unrelated later geometry, and the offending record could vary by frame.
+  The default is now to reject only the record that does not fit and let
+  later records use any remaining budget. The hard budget is unchanged;
+  `VICTORY_INDIRECT_REST=1` restores the former fail-stop behavior. This is
+  a targeted source fix for the flicker hypothesis, not yet confirmed in-game.
+
+- **Indoor indirect lighting:** the launcher sets `VICTORY_AMBIENT=0.8`
+  unless overridden. `ambient.rs` estimates diffuse light from visible
+  surfaces and screen-space depth, then temporally settles that estimate.
+  It is a stand-in for the title's ray-traced diffuse lighting, not a full
+  global-illumination solution; it has limited off-screen information and
+  approximates occlusion. The room transition, low-light and long-run
+  brightness behavior need a controlled comparison of the stand-in, its
+  settle/jump settings, and the title's ray-traced path before changing its
+  strength or temporal response.
+
+- **Textures appearing late while streaming:** `texture.rs` notes that
+  changed textures are detiled and uploaded as whole textures, and that
+  only descriptor-table reads are currently refreshed (not arbitrary
+  directly indexed views). `texture/ahead.rs` pre-uploads only fresh,
+  unused host copies under a bounded byte budget. `texlate.rs` already
+  measures memory-arrival, first-visible, sharper-level and full-mip delays.
+  The next step is to use those timing buckets to separate late title-memory
+  arrival from late detection, detiling/upload cost, and waiting for the
+  upload to finish; expanding prefetch without those measurements risks
+  extra RAM/VRAM pressure.
+
+- **First-run pipeline stutter:** `pipeline/make.rs` makes pipelines on
+  workers, but a first use can still wait within the per-frame budget.
+  `victory warm --used` precompiles the pipelines recorded as used by an
+  earlier run, while the driver pipeline library is tied to the adapter,
+  driver and pipeline description. After a build or driver change, run the
+  warm step again and check its fingerprint and completion report. The
+  remaining question is which first-use pipelines are not in the warm list
+  or are refused/slow, not whether to compile everything on the title's
+  first world frame.
+
+- **Frame capture triggering the title watchdog:** capture uses D3D12
+  readback buffers and maps them only after the copy submission has
+  completed; target dumps can add further readbacks. The host's submission
+  path waits for work to finish, so capture can add a synchronization and
+  CPU image-encoding cost to the present path. The safer direction is a
+  bounded asynchronous readback/encoding queue with explicit dropped-capture
+  reporting, not increasing the title's watchdog timeout. The exact call
+  path and its measured contribution still need to be traced before changing
+  synchronization or resource lifetimes.
+
