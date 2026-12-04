@@ -290,6 +290,12 @@ vertex/pixel, dynamic resource-indexing, sampler, and mesh workloads on each
 claimed GPU generation. Current status: this is an implementation plan based on
 source inspection, not completed legacy support or hardware validation.
 
+## Diagnostic capture follow-up (2026-12-04)
+
+The PNG path now separates GPU readback from CPU encoding and disk I/O. The present path still records and waits for the D3D12 copy, maps the readback resource, and copies a half-resolution RGB image into CPU-owned memory. It then uses a dedicated `victory-capture-encode` worker to compress and write the PNG. The worker receives no D3D12 objects, so the mapped resource can be unmapped before background work begins.
+
+The queue holds at most two pending images. If it is full, the newest capture is dropped with a warning; if the worker cannot start, captures are disabled with a warning. This prevents diagnostic PNG compression or disk writes from extending the title's present-thread work and prevents an unbounded image backlog. It does **not** remove the GPU readback/fence wait, the target-dump submissions, or synchronous per-operation text logging. The title-watchdog report therefore remains open until the remaining synchronous costs are measured and the new path is tested in-game.
+
 ## World-rendering follow-up (2026-12-04)
 
 These are source-level findings and targeted investigations, not a claim that
