@@ -293,6 +293,29 @@ impl LegacyDescriptorMap {
         self.sources.get(kind.index())?.get(index as usize).copied().flatten()
     }
 
+    /// Produces one copy plan for the combined CBV/SRV/UAV heap.
+    /// Class-local destination indices are translated into disjoint absolute
+    /// offsets; sampler descriptors are intentionally excluded.
+    pub(crate) fn resource_copy_plan(
+        &self,
+        layout: LegacyResourceHeapLayout,
+        raw_base: Option<u32>,
+        source_heap_count: u32,
+    ) -> Option<Vec<(LegacyDescriptorCopy, u32)>> {
+        let mut copies = Vec::new();
+        for kind in [DescriptorKind::Cbv, DescriptorKind::Srv, DescriptorKind::Uav] {
+            for (copy, source_index) in self.checked_copy_plan(kind, raw_base, source_heap_count)? {
+                let destination_index = layout.heap_index(kind, copy.destination_index)?;
+                copies.push((
+                    LegacyDescriptorCopy { destination_index, ..copy },
+                    source_index,
+                ));
+            }
+        }
+        copies.sort_unstable_by_key(|(copy, _)| copy.destination_index);
+        Some(copies)
+    }
+
     /// Resolves every copy in a typed range to a bounded source-heap index.
     /// A missing raw-twin region, arithmetic overflow, or any source index
     /// outside the persistent CPU-visible mirror rejects the entire plan.
@@ -401,6 +424,26 @@ mod tests {
         assert_eq!(layout.heap_index(K::Uav, 1), Some(6));
         assert_eq!(layout.heap_index(K::Sampler, 0), None);
         assert_eq!(layout.total(), 7);
+    }
+
+    #[test]
+    fn combined_resource_copy_plan_uses_disjoint_heap_offsets_and_keeps_raw_twins() {
+        use super::LegacyResourceHeapLayout;
+
+        let map = LegacyDescriptorMap::new_with_raw_twins(
+            &[Some(K::Srv), Some(K::Cbv), Some(K::Uav), Some(K::Srv)],
+            &[true, false, false, true],
+        );
+        let layout = LegacyResourceHeapLayout::new(map.range_counts()).unwrap();
+        let copies = map.resource_copy_plan(layout, Some(8), 12).unwrap();
+        let destinations = copies.iter().map(|(copy, _)| copy.destination_index).collect::<Vec<_>>();
+        let sources = copies.iter().map(|(_, source)| *source).collect::<Vec<_>>();
+        assert_eq!(destinations, vec![1, 2, 4, 5, 7, 8]);
+        assert_eq!(sources, vec![1, 4, 0, 8, 2, 3]);
+        assert!(copies.iter().all(|(copy, _)| copy.kind != K::Sampler));
+
+        assert!(map.resource_copy_plan(layout, None, 12).is_none());
+        assert!(map.resource_copy_plan(layout, Some(8), 10).is_none());
     }
 
     #[test]
