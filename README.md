@@ -203,6 +203,66 @@ family is claimed as supported. A manual path choice never bypasses real feature
 requirements. The two paths will be tested independently so the original path
 does not take a compatibility penalty on newer GPUs.
 
+## Renderer feature requirements and what each option means
+
+The current renderer is the **Original / high-performance D3D12 path**. It was written around modern D3D12 features. The compatibility work is intended to add a second implementation for older GPUs; it is not a switch that makes the current shaders run on older hardware.
+
+| Feature | What it means | Is it required? |
+|---|---|---|
+| **Direct3D 12** | The Windows graphics API used to submit rendering work to the GPU. | Yes, for this project. |
+| **Shader Model 6.6 (SM 6.6)** | The shader instruction/feature level targeted by the current translated shaders. It includes the shader-side support used by directly indexed descriptor heaps. | Yes, for the current Original path. Merely changing the reported shader-model number to 6.0/6.5 would not convert the shaders. |
+| **Directly indexed descriptor heaps** | Lets shaders look up resources and samplers by index in large shader-visible descriptor heaps. This is part of the current resource-binding design. | Yes, for the current shader path. A real Legacy path needs descriptor tables and compatible shader code instead. |
+| **Mesh shaders** | A modern programmable geometry stage that can create groups of vertices and primitives without the traditional vertex-input pipeline. | Required by mesh-shader pipelines that the current renderer uses. The device must expose a mesh-shader tier; SM 6.6 by itself does not guarantee mesh-shader support. |
+| **Wave operations / wave-lane range** | Lets groups of GPU shader lanes cooperate using wave-level operations. The runtime records the adapter's supported lane range and uses it for feature decisions. | Queried as a capability; it is not the same requirement as SM 6.6 or mesh-shader support. |
+| **Ray tracing** | The title's ray-traced indirect-lighting option, enabled with `-RayTracing`. | Optional. It is not needed to start the normal renderer, but it can improve indirect lighting in dark interiors. |
+
+### Choosing a renderer
+
+Use the launcher option:
+
+```powershell
+scripts\\play.ps1 -Exe <path-to-your-executable> -D3D12Path Auto
+scripts\\play.ps1 -Exe <path-to-your-executable> -D3D12Path Original
+scripts\\play.ps1 -Exe <path-to-your-executable> -D3D12Path Legacy
+```
+
+The same setting can be passed as `VICTORY_D3D12_PATH=auto|original|legacy`.
+
+- **Auto** (default): uses the current capability-checked path. It does not currently switch to a working older-GPU renderer.
+- **Original**: explicitly requests the existing high-performance path. It still requires SM 6.6 and the features used by the pipelines it creates.
+- **Legacy**: reserved for the future compatibility renderer. It currently stops with an unsupported error. It does not silently turn off mesh shaders, lower the shader model, or fake support.
+
+The runtime checks capabilities on the selected D3D12 device and logs the shader model, mesh-shader tier and wave-lane range. It keeps the result per device, rather than reusing a result from another adapter. A device that does not expose SM 6.6 is rejected before the current shader path is used. Mesh-shader availability is checked separately before mesh pipelines are used.
+
+**Do all parts of the project need SM 6.6 and mesh shaders? No.** The capability-query code, launcher, memory management, diagnostics and many ordinary D3D12 operations do not inherently need mesh shaders. The restriction comes from the current translated-shader/resource-binding design and the mesh-shader pipelines used by the Original renderer. A separate Legacy implementation can use lower shader models and conventional graphics pipelines, but it must also replace directly indexed heap access and correctly lower supported mesh workloads. Those replacements are not implemented yet.
+
+### What a real Legacy renderer still needs
+
+1. **Lower shader-model generation:** emit shader code compatible with the actual shader model reported by the adapter, rather than generating SM 6.6 code and changing only a feature check.
+2. **Descriptor-table resource binding:** replace direct heap indexing and `createHandleFromHeap`-style access with descriptor tables, typed ranges and correct resource/sampler index mapping and lifetime tracking.
+3. **Mesh-workload fallback:** translate supported mesh workloads into compute work that writes conventional vertex/index buffers, then draw those buffers through ordinary indirect graphics pipelines. Preserve workgroup behavior, payloads, shared memory, barriers, generated vertices/primitives, culling and synchronization. Workloads that cannot be represented correctly must remain unsupported.
+4. **Capability-based selection and clear errors:** Auto must select only a path whose complete requirements are satisfied; manual selection must never bypass a missing feature.
+5. **Separate validation:** test the Original and Legacy paths independently on representative GPUs and drivers before claiming support.
+
+The proposed compute-to-vertex/index fallback is a design direction, not code that is already working. In particular, an RX 5700 XT, RTX 20-series card or any GTX model is **not yet confirmed supported** by this unfinished path.
+
+### Source-code map for the recent work
+
+| File / area | What the code does |
+|---|---|
+| `crates/victory-gpu/src/host.rs` | Queries and stores per-device D3D12 capabilities (shader model, mesh tier and wave-lane range); logs them; makes mesh/wave decisions from that device's results. Also contains the host-side memory and residency policies described above. |
+| `crates/victory-shader/src/emit/host.rs` | Reads the renderer-path selection, checks the Original path's SM 6.6 requirement, and returns a clear unsupported error for the unimplemented Legacy path. |
+| `scripts/play.ps1` | Exposes `-D3D12Path Auto|Original|Legacy`, passes it to the runtime, and applies the launcher's other documented settings. |
+| `crates/victory-gpu/src/indirect.rs` | Skips an indirect draw record that exceeds the remaining list budget without suppressing every later record; `VICTORY_INDIRECT_REST=1` restores the previous fail-stop behavior. |
+| `crates/victory-gpu/src/ambient.rs` | Parses `VICTORY_AMBIENT_SETTLE` and bounds abrupt ambient-light transition behavior; the default is `250,3,1`. |
+| `crates/victory-gpu/src/capture.rs` | Copies readback pixels into CPU-owned image data, then queues PNG compression and disk writes on a bounded background worker. The GPU readback wait still exists. |
+| `crates/victory-gpu/src/texture.rs`, `texture/ahead.rs`, `texlate.rs` | Track texture staging, pre-upload behavior and timing buckets used to separate memory-arrival, visibility, detiling/upload and mip-level delays. More aggressive prefetch is intentionally not enabled without measurements. |
+| `crates/victory-gpu/src/pipeline/make.rs` and the `victory warm --used` workflow | Create pipelines on workers and prewarm pipelines recorded as used by a prior run. A new build or driver can change the pipeline set/fingerprint, so it must be warmed again. |
+| `crates/victory-gpu/src/pool.rs` and related residency code | Apply smaller-PC scratch/staging retention limits and memory-pressure responses when `VICTORY_RESIDENCY=1` is enabled. |
+| `docs/findings.md` | Holds the deeper source audit, memory observations, compatibility design, rendering investigations and caveats behind the shorter README summaries. |
+
+The file list describes the recent changes and the main code locations, not every line of the upstream VIctory codebase. Existing switches remain documented near the code that reads them; the upstream command/reference guide is linked above.
+
 ## Rendering issues under investigation
 
 The first targeted source change addresses one plausible cause of distant
