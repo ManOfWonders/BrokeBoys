@@ -266,8 +266,13 @@ Selection rules:
 - Choose the high-performance path when its complete requirements are met.
 - Otherwise choose the legacy path only when all features required by that
   workload are available and the relevant fallback exists.
-- Keep an explicit diagnostic override separate from capability detection; it
-  must never pretend an unsupported feature exists.
+- Provide a user-facing manual path selector in the launcher: `Auto`, `Original`,
+  or `Legacy` (planned interface: `-D3D12Path Auto|Original|Legacy`, backed by
+  `VICTORY_D3D12_PATH=auto|original|legacy`). `Auto` follows capability detection;
+  `Original` requests the existing fast path; `Legacy` requests the older-GPU
+  path. A forced choice must still validate hard requirements and fail clearly
+  when the requested path cannot run; it must never pretend an unsupported feature
+  exists. This selector is not wired into runtime yet.
 - Key translated-shader and pipeline caches by the selected path so artifacts
   from one binding model cannot be reused by the other.
 
