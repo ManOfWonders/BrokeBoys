@@ -394,3 +394,36 @@ The first concrete blocker for a real legacy binding path is now traced through 
 **Required implementation direction:** create a single shader-visible compatibility heap with deterministic per-class regions (CBV, SRV, UAV), maintain a title-slot-to-class-region mapping as descriptors are mirrored/rewritten, and translate each dynamic heap handle to the mapped region while preserving per-lane indices and null-slot behavior. The root signature then exposes typed descriptor-table ranges over those regions. Samplers need their own corresponding table mapping. Root views, internal stride/memory/fault buffers, and descriptor lifetime protection must remain correct. The mapping must be updated atomically with descriptor contents and held alive through GPU completion.
 
 This is a source-audit/design checkpoint only. No legacy binding code is enabled by this note. In particular, do not switch opcode 218 to opcode 217, remove the direct-index flags, or claim SM 6.0-6.5 support until the mapping, runtime descriptor updates, shader remapping, and tests land together. Mesh-shader workloads remain a separate compatibility blocker.
+
+## Legacy D3D12 compatibility audit and implementation plan (2026-12-04)
+
+The current descriptor and shader paths are not made compatible by lowering the advertised
+shader model. The shader emitter uses SM 6.6 `createHandleFromHeap` for dynamically indexed
+resource/sampler descriptors; those accesses depend on directly indexed descriptor heaps.
+The host view heap mirrors the title's mixed CBV/SRV/UAV slot order, while D3D12 legacy
+descriptor tables require typed ranges. Fixed/root views take a separate path through
+`createHandleFromBinding` and root parameters.
+
+The design direction is a compact per-class mapping (CBV, SRV, UAV, and sampler) from each
+title slot to a class-local descriptor index, with typed descriptor tables and shader-side
+index translation. It must retain null-slot behavior, raw-buffer twin views, stride/address
+metadata, nonuniform dynamic indexing and the host's descriptor/resource lifetime rules.
+The map and descriptor storage need submission-safe generations; recycling a map while an
+in-flight list reads it would be a correctness bug. Simply tripling heap capacity is not a
+safe assumption because D3D12 descriptor-heap limits vary and the current host already caps
+some view heaps.
+
+The shader lowering audit must cover constant, selected, phi, lane and per-lane descriptor
+indices. Samplers are a separate heap and require their own mapping. Legacy root signatures
+must omit the directly-indexed flags and declare only the typed ranges needed by a pipeline.
+The current root signature requests both directly-indexed heap flags unconditionally.
+
+Mesh fallback is a separate compiler/runtime problem. The candidate path is compute-generated
+vertex/index buffers followed by ordinary graphics draws, potentially indirect. It is not a
+universal rewrite: workgroup payloads, group-shared memory, barriers, primitive culling and
+per-primitive outputs must be preserved, and unsupported patterns must be refused.
+
+No legacy descriptor mapping, legacy shader emitter or mesh fallback is enabled by this audit.
+The implementation/test plan and hardware report template are in
+`docs/legacy-d3d12-compatibility.md`. Hardware targets include RX 5700 XT/RDNA1, selected
+RTX 20/Turing and GTX models, plus a newer baseline; exact models and drivers must be recorded.
