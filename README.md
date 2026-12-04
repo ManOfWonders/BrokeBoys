@@ -576,3 +576,8 @@ Legacy descriptor metadata now tracks raw-twin SRV shapes independently from eac
 The descriptor planner now validates the captured normal and raw-twin shape sidecars against every CBV/SRV/UAV copy operation before a resource generation can be built. It rejects sidecar length mismatches, missing shape records, SRV/UAV records without format or view dimension, non-buffer CBV metadata, and raw twins that do not match the canonical raw-buffer SRV shape. Tests cover valid mixed descriptors and each rejection case.
 
 This closes a metadata-validation gap but does not yet initialize the combined heap or solve typed-null selection for missing/wrong-class shader accesses. Those nulls must be chosen from the shader operation's required view shape, not guessed from an unrelated source slot. The new validation is not wired into command recording; Legacy remains disabled. No Windows build or GPU tests were run.
+
+
+#### Legacy descriptor-shape validation (2026-12-04)
+
+The CPU resource-copy planner now validates D3D12 view dimensions and buffer/dimension consistency before a future generation builder can use the captured shape metadata. It rejects unsupported SRV/UAV dimensions and invalid buffer flags instead of passing malformed metadata into descriptor creation. This is a validation safeguard only; operation-specific typed-null selection, the shader-visible CBV/SRV/UAV generation, descriptor-table binding, shader remapping and submission retirement are still unfinished. Legacy remains disabled.
