@@ -542,3 +542,6 @@ The host also exposes a lock-held source-snapshot callback for future generation
 ### Legacy descriptor generation preparation
 
 The opt-in persistent CPU-visible descriptor mirror now exposes its raw-twin region base to the generation callback, alongside the source heap, descriptor increment, coherent map and cloned resource holds. The planner also provides `checked_copy_plan`, which resolves every normal and raw-twin source index against the actual source heap length and rejects the whole plan if any entry is invalid. These are generation-builder prerequisites only; no typed shader-visible generation is bound by the renderer yet.
+
+
+Selecting `-D3D12Path Legacy` now automatically requests the persistent non-shader-visible descriptor source mirror needed by the legacy generation builder. `VICTORY_LEGACY_DESCRIPTOR_MIRROR=1` can also request that mirror while testing the Original path. This only prepares source descriptors; Legacy still fails closed until typed shader-visible heaps, descriptor-table shader remapping, root-signature integration and mesh fallback are complete.
