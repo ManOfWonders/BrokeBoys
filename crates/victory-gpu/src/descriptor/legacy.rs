@@ -482,7 +482,10 @@ impl LegacyDescriptorMap {
         for ((copy, source_heap_index), (shape_copy, shape)) in
             copies.into_iter().zip(shape_plan.into_iter())
         {
-            if copy != shape_copy {
+            if copy.source_slot != shape_copy.source_slot
+                || copy.kind != shape_copy.kind
+                || copy.raw_twin != shape_copy.raw_twin
+            {
                 return None;
             }
             entries.push(LegacyResourceGenerationEntry {
