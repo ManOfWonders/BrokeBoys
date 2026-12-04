@@ -1,0 +1,147 @@
+//! CPU-side descriptor-class mapping for the future legacy D3D12 binding path.
+//!
+//! D3D12 descriptor tables have typed ranges. The current renderer mirrors the
+//! title's mixed CBV/SRV/UAV heap order, which is only directly indexable with
+//! the SM 6.6 heap model. This planner describes the compact class-local slots
+//! a legacy emitter/runtime can bind. It deliberately does not create D3D12
+//! descriptors or change the active renderer yet.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DescriptorKind {
+    Cbv,
+    Srv,
+    Uav,
+    Sampler,
+}
+
+impl DescriptorKind {
+    const fn index(self) -> usize {
+        match self {
+            Self::Cbv => 0,
+            Self::Srv => 1,
+            Self::Uav => 2,
+            Self::Sampler => 3,
+        }
+    }
+}
+
+/// The destination slot in a typed legacy descriptor range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyDescriptorAddress {
+    pub(crate) kind: DescriptorKind,
+    pub(crate) index: u32,
+}
+
+/// A source-slot to typed-range map. Index zero in every range is reserved
+/// for that range's null descriptor, so missing and incompatible source
+/// slots safely resolve to a typed null rather than another resource class.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyDescriptorMap {
+    slots: Vec<Option<LegacyDescriptorAddress>>,
+    counts: [u32; 4],
+}
+
+impl LegacyDescriptorMap {
+    /// Builds a compact map in source-slot order. None denotes an unwritten
+    /// or unknown source slot. Sampler and view heaps should be planned
+    /// independently by passing only the kinds valid for that heap.
+    pub(crate) fn new(source: &[Option<DescriptorKind>]) -> Self {
+        let mut counts = [1; 4];
+        let slots = source
+            .iter()
+            .map(|kind| {
+                kind.map(|kind| {
+                    let count = &mut counts[kind.index()];
+                    let address = LegacyDescriptorAddress {
+                        kind,
+                        index: *count,
+                    };
+                    *count = count.saturating_add(1);
+                    address
+                })
+            })
+            .collect();
+        Self { slots, counts }
+    }
+
+    /// Resolves a source slot only when its descriptor class matches the
+    /// shader operation. All invalid, missing or mismatched slots use null 0.
+    pub(crate) fn resolve(&self, source_slot: u32, expected: DescriptorKind) -> u32 {
+        self.slots
+            .get(source_slot as usize)
+            .and_then(|address| *address)
+            .filter(|address| address.kind == expected)
+            .map_or(0, |address| address.index)
+    }
+
+    /// Number of entries required by each typed descriptor range, including
+    /// its reserved null descriptor at index zero.
+    pub(crate) fn range_counts(&self) -> [u32; 4] {
+        self.counts
+    }
+
+    /// Source heap slot count represented by this mapping.
+    pub(crate) fn source_count(&self) -> usize {
+        self.slots.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DescriptorKind as K, LegacyDescriptorMap};
+
+    #[test]
+    fn maps_each_descriptor_class_into_its_own_compact_range() {
+        let map = LegacyDescriptorMap::new(&[
+            Some(K::Srv),
+            Some(K::Cbv),
+            Some(K::Uav),
+            Some(K::Srv),
+            Some(K::Cbv),
+        ]);
+
+        assert_eq!(map.resolve(0, K::Srv), 1);
+        assert_eq!(map.resolve(1, K::Cbv), 1);
+        assert_eq!(map.resolve(2, K::Uav), 1);
+        assert_eq!(map.resolve(3, K::Srv), 2);
+        assert_eq!(map.resolve(4, K::Cbv), 2);
+        assert_eq!(map.range_counts(), [3, 3, 2, 1]);
+        assert_eq!(map.source_count(), 5);
+    }
+
+    #[test]
+    fn missing_and_wrong_class_slots_resolve_to_typed_null() {
+        let map = LegacyDescriptorMap::new(&[
+            Some(K::Srv),
+            None,
+            Some(K::Uav),
+        ]);
+
+        assert_eq!(map.resolve(0, K::Srv), 1);
+        assert_eq!(map.resolve(0, K::Cbv), 0);
+        assert_eq!(map.resolve(1, K::Srv), 0);
+        assert_eq!(map.resolve(2, K::Srv), 0);
+        assert_eq!(map.resolve(2, K::Uav), 1);
+        assert_eq!(map.resolve(99, K::Uav), 0);
+    }
+
+    #[test]
+    fn empty_map_still_reserves_one_null_per_typed_range() {
+        let map = LegacyDescriptorMap::new(&[]);
+        assert_eq!(map.range_counts(), [1, 1, 1, 1]);
+        assert_eq!(map.source_count(), 0);
+        assert_eq!(map.resolve(0, K::Sampler), 0);
+    }
+
+    #[test]
+    fn sampler_and_view_classes_remain_separate() {
+        let view_map = LegacyDescriptorMap::new(&[Some(K::Cbv), Some(K::Srv)]);
+        let sampler_map = LegacyDescriptorMap::new(&[Some(K::Sampler), None]);
+
+        assert_eq!(view_map.resolve(0, K::Cbv), 1);
+        assert_eq!(view_map.resolve(0, K::Sampler), 0);
+        assert_eq!(sampler_map.resolve(0, K::Sampler), 1);
+        assert_eq!(sampler_map.resolve(0, K::Srv), 0);
+        assert_eq!(sampler_map.range_counts(), [1, 1, 1, 2]);
+    }
+}
