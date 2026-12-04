@@ -604,3 +604,14 @@ This does not provide the null descriptor required when shader indexing lands on
 The CPU legacy resource-copy planner now rejects descriptor shapes that cannot represent the requested D3D12 view class and dimension. CBVs must be buffer-backed; SRVs must have a recognized SRV dimension (including the acceleration-structure dimension) and agree with the buffer flag; UAVs are restricted to D3D12's supported buffer, 1D, 1D-array, 2D, 2D-array and 3D dimensions. This catches malformed sidecar metadata before a future generation builder attempts descriptor creation. Unit tests cover invalid dimensions and buffer/dimension mismatches.
 
 This is input validation only. It does not create typed-null descriptors or shader-visible resource heaps, solve operation-specific null shapes, bind descriptor tables, or retain generations through submission completion. Legacy remains disabled. No Windows build or hardware test was run.
+
+
+## Legacy descriptor heap bounds
+
+The CPU-side legacy descriptor planner now rejects a combined shader-visible
+CBV/SRV/UAV heap larger than D3D12's 1,000,000-descriptor limit, in addition
+to rejecting empty typed ranges and arithmetic overflow. The three typed
+ranges each reserve their own null descriptor, and those null entries count
+toward the limit. This is a planner guard only: it does not allocate a D3D12
+heap, create compatible typed null descriptors, upload the slot-remap buffer,
+or make descriptor generations safe across in-flight submissions.
