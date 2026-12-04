@@ -563,3 +563,6 @@ The legacy descriptor planner now produces a single validated copy plan for the 
 
 
 The legacy descriptor planner now has a view-shape metadata model that preserves format and D3D12 view dimension for CBV/SRV/UAV source records, distinguishes buffer views, and leaves missing descriptions explicitly unknown. This is groundwork for initializing compatible typed null descriptors; it does not yet populate the live descriptor snapshot or create the combined GPU-visible resource heap.
+
+
+Legacy descriptor shape metadata is now captured alongside descriptor classes for every title-visible slot. The snapshot is taken under the same all-slot write barrier as descriptor copying and resource retention, and includes explicit CBV and raw-buffer UAV metadata from the renderer helper paths. Shape data is exposed to generation builders by original title slot; dynamic scratch slots remain outside this title-heap snapshot. The combined GPU-visible resource heap and shader binding are still not enabled.
