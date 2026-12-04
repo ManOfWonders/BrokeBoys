@@ -489,3 +489,10 @@ This remains a CPU planning primitive. The runtime still lacks immutable typed d
 The descriptor planner now defines LegacySlotRemap::WORDS_PER_SLOT and checked word-index calculation for each class lane, with a distinct fifth lane for raw-twin SRVs. LegacyDescriptorMap::mapping_word_index additionally rejects source slots outside the captured map. Tests cover all four class lanes, the raw lane, out-of-range source slots, and integer overflow.
 
 This establishes the CPU/shader data-layout contract only. The shader emitter does not consume it yet, and there is still no uploaded remap buffer, descriptor-table root binding, immutable GPU heap generation, or submission-retained generation ownership. Legacy remains disabled; no Windows build or GPU test has been run.
+
+
+### Unified legacy resource descriptor heap layout (2026-12-04)
+
+D3D12 allows only one CBV/SRV/UAV descriptor heap to be bound at a time. The legacy planner therefore now includes `LegacyResourceHeapLayout`, which places the compact CBV, SRV and UAV ranges consecutively in one resource heap. Each range includes its own typed-null descriptor at local index zero. The per-class table base is the corresponding region offset; class-local remap indices remain valid when paired with that table base. Samplers are intentionally excluded because they occupy the separate sampler heap.
+
+The layout checks that all three resource ranges include at least their null entry, uses checked addition for region boundaries, and rejects local indices outside their class range. Unit tests cover non-overlap, combined indices, sampler separation, null slots, invalid indices and overflow. This is still CPU planning only: it does not allocate or populate GPU-visible heaps, create root signatures, upload remap data, or establish submission-safe descriptor generations. The source descriptor snapshot and mutation synchronization remain unresolved prerequisites.
