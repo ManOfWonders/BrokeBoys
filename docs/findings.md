@@ -380,3 +380,17 @@ until the complete alternate emitter and binding implementation exists.
 ### Automatic adapter selection guard (2026-12-04)
 
 Source audit found that the default high-performance adapter enumeration accepted a device after checking only Shader Model 6.6, while explicit adapter selection and the final default-device fallback also checked whether the active runtime could serialize the directly-indexed descriptor-heap root-signature flags. That could select an SM 6.6-capable adapter/runtime pair whose runtime still rejects every pipeline's binding model. Automatic enumeration now calls the same complete `require_original_shader_model` guard before accepting a candidate and continues searching when the guard fails. This is an adapter-selection correctness fix, not a legacy renderer implementation. The SM 6.6 emitter, `createHandleFromHeap` operations, directly-indexed root signatures, and mesh-shader requirements remain unchanged.
+
+
+### Legacy descriptor-table binding audit (2026-12-04)
+
+The first concrete blocker for a real legacy binding path is now traced through the shader emitter and host pipeline:
+
+- `crates/victory-shader/src/emit/shader.rs` emits opcode 218 (`createHandleFromHeap`) for dynamically indexed resource and sampler descriptors. The emitter's existing opcode 217 (`createHandleFromBinding`) is used for fixed root views and immediate samplers, but it does not yet provide a legacy dynamic-heap binding scheme.
+- `crates/victory-shader/src/emit/lower.rs` routes loaded, selected, phi-merged, and per-lane descriptor indices through `heap_handle_at`. A compatible implementation must preserve uniform and non-uniform indexing, raw-view twins, bounds/clamping, and the handle annotations used by typed/raw/texture operations.
+- `crates/victory-gpu/src/pipeline/host.rs` currently builds root descriptors and one-view descriptor tables for title root views, then unconditionally enables both directly-indexed heap flags. Its existing one-view tables are not a replacement for the dynamically indexed title heaps.
+- `crates/victory-gpu/src/descriptor/host.rs` mirrors the title's CBV/SRV/UAV descriptor heap in title slot order and holds resources alive by slot. A normal D3D12 descriptor table requires typed descriptor ranges. The title heap can contain CBV, SRV, and UAV descriptors at arbitrary slots, so a single typed range cannot represent it faithfully. Binding separate descriptor heaps is also not a solution: D3D12 binds one CBV/SRV/UAV heap at a time.
+
+**Required implementation direction:** create a single shader-visible compatibility heap with deterministic per-class regions (CBV, SRV, UAV), maintain a title-slot-to-class-region mapping as descriptors are mirrored/rewritten, and translate each dynamic heap handle to the mapped region while preserving per-lane indices and null-slot behavior. The root signature then exposes typed descriptor-table ranges over those regions. Samplers need their own corresponding table mapping. Root views, internal stride/memory/fault buffers, and descriptor lifetime protection must remain correct. The mapping must be updated atomically with descriptor contents and held alive through GPU completion.
+
+This is a source-audit/design checkpoint only. No legacy binding code is enabled by this note. In particular, do not switch opcode 218 to opcode 217, remove the direct-index flags, or claim SM 6.0-6.5 support until the mapping, runtime descriptor updates, shader remapping, and tests land together. Mesh-shader workloads remain a separate compatibility blocker.
