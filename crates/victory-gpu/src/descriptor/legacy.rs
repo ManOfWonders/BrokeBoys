@@ -84,6 +84,28 @@ impl LegacyDescriptorShape {
         }
     }
 
+    /// Whether this shape can be represented by a D3D12 descriptor of
+    /// the requested kind. Validate dimensions before a heap builder turns
+    /// metadata into a descriptor-creation call.
+    fn is_valid_for(self, kind: DescriptorKind) -> bool {
+        match kind {
+            DescriptorKind::Cbv => self.buffer,
+            DescriptorKind::Srv => {
+                let Some(dimension) = self.dimension else { return false };
+                self.format.is_some()
+                    && (1..=11).contains(&dimension)
+                    && self.buffer == (dimension == 1)
+            }
+            DescriptorKind::Uav => {
+                let Some(dimension) = self.dimension else { return false };
+                self.format.is_some()
+                    && matches!(dimension, 1..=5 | 8)
+                    && self.buffer == (dimension == 1)
+            }
+            DescriptorKind::Sampler => false,
+        }
+    }
+
     fn from_words(words: Option<&[u32; 10]>, buffer: bool) -> Self {
         let Some(words) = words else {
             return Self { buffer, ..Self::default() };
@@ -407,11 +429,8 @@ impl LegacyDescriptorMap {
                 } else {
                     shapes.get(copy.source_slot as usize)?.as_ref().copied()?
                 };
-                match kind {
-                    DescriptorKind::Cbv if !shape.buffer => return None,
-                    DescriptorKind::Srv | DescriptorKind::Uav
-                        if shape.format.is_none() || shape.dimension.is_none() => return None,
-                    _ => {}
+                if !shape.is_valid_for(kind) {
+                    return None;
                 }
                 if copy.raw_twin && shape != LegacyDescriptorShape::raw_buffer() {
                     return None;
@@ -510,6 +529,25 @@ mod tests {
         assert_eq!(layout.heap_index(K::Uav, 1), Some(6));
         assert_eq!(layout.heap_index(K::Sampler, 0), None);
         assert_eq!(layout.total(), 7);
+    }
+
+    #[test]
+    fn resource_shapes_reject_invalid_d3d12_view_dimensions() {
+        use super::{DescriptorKind as K, LegacyDescriptorShape as S};
+
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv), Some(K::Uav)]);
+        let valid_srv = S { format: Some(28), dimension: Some(4), buffer: false };
+        let invalid_srv = S { dimension: Some(99), ..valid_srv };
+        let valid_uav = S { format: Some(28), dimension: Some(4), buffer: false };
+        let invalid_uav = S { dimension: Some(6), ..valid_uav };
+
+        assert!(map.checked_resource_shapes(&[Some(valid_srv), Some(valid_uav)], &[None, None]).is_some());
+        assert!(map.checked_resource_shapes(&[Some(invalid_srv), Some(valid_uav)], &[None, None]).is_none());
+        assert!(map.checked_resource_shapes(&[Some(valid_srv), Some(invalid_uav)], &[None, None]).is_none());
+        assert!(map.checked_resource_shapes(
+            &[Some(S { buffer: true, ..valid_srv }), Some(valid_uav)],
+            &[None, None],
+        ).is_none());
     }
 
     #[test]
