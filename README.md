@@ -16,6 +16,41 @@ This repository contains no game files, code or assets. You need your own copy o
 - **Smoother loading and rendering:** improve shader/pipeline preparation and texture uploads to reduce avoidable stalls.
 - **More hardware flexibility:** keep optional features such as ray tracing configurable and provide lower-resolution/profile options where supported.
 
+
+## Project priorities
+
+The work is ordered around the biggest blockers to making the project usable on more PCs:
+
+1. **Legacy D3D12 compatibility** — build a real alternative to the current Shader Model 6.6/direct-indexing renderer so selected older GPUs can be supported without weakening the fast path.
+2. **Rendering correctness** — investigate distant trees/signs flicker, indoor lighting transitions, late textures, pipeline stutter and frame-capture watchdog behavior.
+3. **RAM and VRAM use** — reduce unnecessary retention and respond to memory pressure without releasing resources still used by the GPU.
+4. **CPU and loading performance** — improve command recording, submission, shader preparation and texture streaming.
+
+The legacy renderer is a major compatibility goal, but it is **not finished**. The current `Legacy` selector exits with an unsupported message; the existing `Auto` and `Original` paths still require their current D3D12 features. No older GPU family is claimed as supported yet.
+
+
+## Legacy D3D12 compatibility work
+
+Older-GPU compatibility is being developed as a separate renderer path, not as a relaxed
+feature check. The current renderer still requires Shader Model 6.6, directly indexed
+descriptor heaps and mesh-shader support where mesh pipelines are used. The reserved
+`Legacy` selection remains unsupported until a real alternate shader/binding path and
+mesh fallback are implemented.
+
+The implementation order is descriptor-table binding, a legacy shader-model emitter, then
+a limited compute-generated vertex/index fallback for supported mesh workloads. The design
+must preserve dynamic descriptor indexing, resource kinds, null slots, raw-buffer views,
+resource lifetime and in-flight GPU synchronization. Unsupported shader or mesh features
+must be rejected rather than approximated.
+
+- Added a CPU-only descriptor-class planner scaffold in `crates/victory-gpu/src/descriptor/legacy.rs`. It assigns compact class-local indices, reserves a null slot for each typed range, and resolves missing or mismatched classes to null. Its unit tests cover per-class indexing, null/mismatch handling, empty maps, and separate sampler/view maps. The host mirror now records each title slot's logical CBV/SRV/UAV/sampler class beside the existing resource-owning descriptor slot, and can produce a CPU mapping snapshot. The snapshot is not yet used for physical descriptor copies, GPU mapping-buffer uploads, or shader emission.
+
+- Connected the planner's type classification to `HostHeap::mirror`: `Constant`, `Shader`, `Unordered`, sampler records, and placed SRV/UAV records are classified from their logical title records. Nullification clears the class; successful or typed-null mirror writes update it. The sidecar owns no D3D12 resources, so existing `kept`/list/submission lifetime rules remain unchanged. `HostHeap::legacy_map()` exposes a CPU-only snapshot for the next implementation stage.
+
+See [the legacy D3D12 compatibility plan and tester matrix](docs/legacy-d3d12-compatibility.md)
+for the source audit, automated-check plan, target GPU generations and a copyable tester
+report template. The listed GPU models are test targets, not confirmed compatibility claims.
+
 ## Current status
 
 The project is actively being optimized. Some changes are already in the source and launch options; others remain experimental or need runtime validation. **Lower-end hardware validation is still untested and remains in progress.** We will update this README as changes are verified.
@@ -466,25 +501,3 @@ The automatic high-performance adapter search now validates the complete origina
 ### Legacy descriptor-binding architecture checkpoint (2026-12-04)
 
 The descriptor-binding source audit is documented in `docs/findings.md`. The legacy path needs more than replacing `createHandleFromHeap`: the title's mirrored CBV/SRV/UAV heap has mixed descriptor types at arbitrary indices, while D3D12 descriptor-table ranges are typed and only one CBV/SRV/UAV heap can be bound at once. The implementation therefore needs a single compatibility heap with per-class regions, a lifetime-safe title-slot-to-region map, shader-side index remapping for uniform and non-uniform descriptor accesses, and typed root descriptor-table ranges. The current emitter and runtime do not implement that system. Legacy remains disabled and unsupported; Auto/Original continue to use the SM 6.6 path.
-
-## Legacy D3D12 compatibility work
-
-Older-GPU compatibility is being developed as a separate renderer path, not as a relaxed
-feature check. The current renderer still requires Shader Model 6.6, directly indexed
-descriptor heaps and mesh-shader support where mesh pipelines are used. The reserved
-`Legacy` selection remains unsupported until a real alternate shader/binding path and
-mesh fallback are implemented.
-
-The implementation order is descriptor-table binding, a legacy shader-model emitter, then
-a limited compute-generated vertex/index fallback for supported mesh workloads. The design
-must preserve dynamic descriptor indexing, resource kinds, null slots, raw-buffer views,
-resource lifetime and in-flight GPU synchronization. Unsupported shader or mesh features
-must be rejected rather than approximated.
-
-- Added a CPU-only descriptor-class planner scaffold in `crates/victory-gpu/src/descriptor/legacy.rs`. It assigns compact class-local indices, reserves a null slot for each typed range, and resolves missing or mismatched classes to null. Its unit tests cover per-class indexing, null/mismatch handling, empty maps, and separate sampler/view maps. The host mirror now records each title slot's logical CBV/SRV/UAV/sampler class beside the existing resource-owning descriptor slot, and can produce a CPU mapping snapshot. The snapshot is not yet used for physical descriptor copies, GPU mapping-buffer uploads, or shader emission.
-
-- Connected the planner's type classification to `HostHeap::mirror`: `Constant`, `Shader`, `Unordered`, sampler records, and placed SRV/UAV records are classified from their logical title records. Nullification clears the class; successful or typed-null mirror writes update it. The sidecar owns no D3D12 resources, so existing `kept`/list/submission lifetime rules remain unchanged. `HostHeap::legacy_map()` exposes a CPU-only snapshot for the next implementation stage.
-
-See [the legacy D3D12 compatibility plan and tester matrix](docs/legacy-d3d12-compatibility.md)
-for the source audit, automated-check plan, target GPU generations and a copyable tester
-report template. The listed GPU models are test targets, not confirmed compatibility claims.
