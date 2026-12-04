@@ -46,6 +46,54 @@ pub(crate) fn kind_of_view(view: &super::View) -> DescriptorKind {
     }
 }
 
+/// The view shape needed to initialize a compatible typed null descriptor.
+/// Format and D3D12 view dimension are preserved from the title's descriptor
+/// words; absent descriptions remain explicitly unknown rather than guessing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct LegacyDescriptorShape {
+    pub(crate) format: Option<u32>,
+    pub(crate) dimension: Option<u32>,
+    pub(crate) buffer: bool,
+}
+
+impl LegacyDescriptorShape {
+    pub(crate) fn from_view(view: &super::View) -> Self {
+        match view {
+            super::View::Constant(..) => Self {
+                buffer: true,
+                ..Self::default()
+            },
+            super::View::Shader(resource, desc) => {
+                let buffer = crate::resource::buffer_bytes(*resource as crate::object::This).is_some();
+                Self::from_words(desc.as_ref(), buffer)
+            }
+            super::View::Unordered(resource, _, desc) => {
+                let buffer = crate::resource::buffer_bytes(*resource as crate::object::This).is_some();
+                Self::from_words(desc.as_ref(), buffer)
+            }
+            super::View::Placed(unordered, resource, desc) => {
+                let buffer = resource[0] == 1;
+                let words: Option<&[u32; 10]> = desc[..10].try_into().ok();
+                let shape = Self::from_words(words, buffer);
+                let _ = unordered;
+                shape
+            }
+            super::View::Sampler(_) | super::View::ConsoleSampler(_) => Self::default(),
+        }
+    }
+
+    fn from_words(words: Option<&[u32; 10]>, buffer: bool) -> Self {
+        let Some(words) = words else {
+            return Self { buffer, ..Self::default() };
+        };
+        Self {
+            format: Some(words[0]),
+            dimension: Some(words[1]),
+            buffer,
+        }
+    }
+}
+
 /// The destination slot in a typed legacy descriptor range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LegacyDescriptorAddress {
@@ -424,6 +472,30 @@ mod tests {
         assert_eq!(layout.heap_index(K::Uav, 1), Some(6));
         assert_eq!(layout.heap_index(K::Sampler, 0), None);
         assert_eq!(layout.total(), 7);
+    }
+
+    #[test]
+    fn descriptor_shape_preserves_buffer_and_texture_view_metadata() {
+        let buffer = super::LegacyDescriptorShape::from_view(
+            &super::View::Shader(0, Some([39, 1, 0, 0, 0, 0, 0, 0, 0, 0])),
+        );
+        assert!(buffer.buffer);
+        assert_eq!(buffer.format, Some(39));
+        assert_eq!(buffer.dimension, Some(1));
+
+        let texture = super::LegacyDescriptorShape::from_view(
+            &super::View::Shader(usize::MAX, Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0])),
+        );
+        assert!(!texture.buffer);
+        assert_eq!(texture.format, Some(28));
+        assert_eq!(texture.dimension, Some(4));
+
+        let unknown = super::LegacyDescriptorShape::from_view(
+            &super::View::Shader(usize::MAX, None),
+        );
+        assert_eq!(unknown.format, None);
+        assert_eq!(unknown.dimension, None);
+        assert!(!unknown.buffer);
     }
 
     #[test]
