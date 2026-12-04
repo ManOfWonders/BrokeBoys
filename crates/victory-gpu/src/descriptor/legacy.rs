@@ -66,12 +66,10 @@ impl LegacyDescriptorShape {
             super::View::Shader(_, desc) | super::View::Unordered(_, _, desc) => {
                 Self::from_words(desc.as_ref(), false)
             }
-            super::View::Placed(unordered, resource, desc) => {
+            super::View::Placed(_, resource, desc) => {
                 let buffer = resource[0] == 1;
                 let words: Option<&[u32; 10]> = desc[..10].try_into().ok();
-                let shape = Self::from_words(words, buffer);
-                let _ = unordered;
-                shape
+                Self::from_words(words, buffer)
             }
             super::View::Sampler(_) | super::View::ConsoleSampler(_) => Self::default(),
         }
