@@ -481,6 +481,8 @@ must preserve dynamic descriptor indexing, resource kinds, null slots, raw-buffe
 resource lifetime and in-flight GPU synchronization. Unsupported shader or mesh features
 must be rejected rather than approximated.
 
+- Added a CPU-only descriptor-class planner scaffold in `crates/victory-gpu/src/descriptor/legacy.rs`. It assigns compact class-local indices, reserves a null slot for each typed range, and resolves missing or mismatched classes to null. Its unit tests cover per-class indexing, null/mismatch handling, empty maps, and separate sampler/view maps. This planner is not wired into descriptor mirroring or shader emission yet.
+
 See [the legacy D3D12 compatibility plan and tester matrix](docs/legacy-d3d12-compatibility.md)
 for the source audit, automated-check plan, target GPU generations and a copyable tester
 report template. The listed GPU models are test targets, not confirmed compatibility claims.
