@@ -460,6 +460,11 @@ pub(crate) struct LegacyResourceHeapLayout {
 }
 
 impl LegacyResourceHeapLayout {
+    /// D3D12's maximum shader-visible CBV/SRV/UAV heap size. The runtime may
+    /// impose a lower practical limit, but a generation larger than this
+    /// cannot be created on any conforming device.
+    const MAX_SHADER_VISIBLE_RESOURCE_DESCRIPTORS: u32 = 1_000_000;
+
     /// Builds contiguous CBV, SRV and UAV regions. Each count includes its
     /// typed-null descriptor at local index zero. Sampler count is excluded:
     /// samplers use a different D3D12 heap.
@@ -472,6 +477,9 @@ impl LegacyResourceHeapLayout {
         let srv_base = cbv_base.checked_add(counts[0])?;
         let uav_base = srv_base.checked_add(counts[1])?;
         let total = uav_base.checked_add(counts[2])?;
+        if total > Self::MAX_SHADER_VISIBLE_RESOURCE_DESCRIPTORS {
+            return None;
+        }
         Some(Self {
             bases: [cbv_base, srv_base, uav_base],
             counts,
@@ -633,6 +641,15 @@ mod tests {
         let mut wrong_raw = raw_shapes;
         wrong_raw[0] = Some(shapes[0].unwrap());
         assert!(map.checked_resource_shapes(&shapes, &wrong_raw).is_none());
+    }
+
+    #[test]
+    fn resource_heap_layout_rejects_counts_above_d3d12_limit() {
+        use super::LegacyResourceHeapLayout;
+
+        assert!(LegacyResourceHeapLayout::new([500_000, 500_000, 1, 1]).is_none());
+        assert!(LegacyResourceHeapLayout::new([333_333, 333_333, 333_334, 1]).is_some());
+        assert!(LegacyResourceHeapLayout::new([333_334, 333_333, 333_334, 1]).is_none());
     }
 
     #[test]
