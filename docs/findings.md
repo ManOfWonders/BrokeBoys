@@ -508,3 +508,10 @@ The new combined-resource-heap layout is not sufficient to build a safe live gen
 - A map and its copy plan also need the exact source descriptor contents and referenced resources to remain valid until the typed heap copies complete. A stable class map alone cannot guarantee that.
 
 Do not submit a map made by the current `legacy_map` to GPU work. The next implementation prerequisite is a shared per-heap/per-slot write protocol that covers every descriptor write, class update, raw-twin update and resource hold, followed by immutable generation construction and submission retirement. Taking the existing kinds mutex alone, sampling the atomics twice, or adding an epoch that some writer paths do not increment would create a false sense of consistency. This audit intentionally adds no speculative synchronization or runtime behavior.
+
+
+### Coherent legacy descriptor metadata snapshot (2026-12-04)
+
+`HostHeap::legacy_map` now takes every striped `Made` lock in stable order before reading the logical descriptor-kind sidecar and raw-twin flags. Title-visible descriptor mutations already pass through those stripes, so the map's class and twin metadata are now sampled against one quiescent slot state instead of reading the two sidecars at unrelated moments. Ordinary writes still take only their existing stripe; the all-stripe barrier is limited to the rare whole-heap snapshot path.
+
+This is deliberately not called a descriptor generation. The locks are released when `legacy_map` returns, so a subsequent source-heap descriptor copy could race with a new write. The actual generation builder must hold an equivalent barrier across map capture, descriptor copies and resource-reference capture, then retain the immutable heaps and remap upload until all submissions using them retire. The current method remains CPU metadata only and is not safe to submit.
