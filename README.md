@@ -212,12 +212,18 @@ empty. The default now skips only that record while retaining the hard list
 budget; set `VICTORY_INDIRECT_REST=1` to restore the previous behavior. This
 still needs in-game confirmation.
 
-The other reported issues need targeted measurements rather than broad changes:
-indoor lighting is affected by the screen-space ambient-light stand-in;
-texture streaming has timing counters for memory arrival and upload/show delays;
-pipeline workers and `victory warm --used` reduce first-use compilation but need
-coverage checked after each build; and frame capture currently uses GPU readback
-that can synchronize with submission. The investigation and next steps are in
+Indoor-light transitions now default to
+`VICTORY_AMBIENT_SETTLE=250,3,1`: large changes in estimated scene light are
+followed immediately, and stale title probe history is capped for one second
+before the cap eases back. Set the third value to `0` to restore the old
+uncapped behavior. This helps abrupt room transitions but cannot recreate
+off-screen indirect light that the screen-space estimate never sees.
+
+Texture streaming still needs its existing timing buckets used to identify
+whether memory arrival, detiling/upload, or visibility is the bottleneck.
+Pipeline workers and `victory warm --used` reduce first-use compilation but
+need coverage checked after each build. Frame capture still uses GPU readback
+and can synchronize with submission. The investigation and next steps are in
 [docs/findings.md](docs/findings.md).
 
 ## Credits
