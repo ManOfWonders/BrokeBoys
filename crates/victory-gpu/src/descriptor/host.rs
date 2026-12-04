@@ -1717,15 +1717,23 @@ impl HostHeap {
                 }
             }
         };
-        // A separate CPU-only mirror is optional: if the driver cannot
-        // allocate it, the original renderer still uses its existing heap.
-        // It is never bound to the command list and is only a copy source.
-        let legacy_source = match make(size, D3D12_DESCRIPTOR_HEAP_FLAG_NONE) {
-            Ok(heap) => Some(heap),
-            Err(error) => {
-                tracing::warn!(error = %error, size, sampler, "legacy CPU descriptor mirror unavailable");
-                None
+        // Keep the extra heap and per-write copies opt-in until the legacy
+        // renderer is ready to consume generations. The original path pays
+        // no additional descriptor-memory or copy cost by default.
+        static LEGACY_MIRROR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let legacy_source = if *LEGACY_MIRROR.get_or_init(|| {
+            std::env::var("VICTORY_LEGACY_DESCRIPTOR_MIRROR")
+                .is_ok_and(|value| value.trim() == "1")
+        }) {
+            match make(size, D3D12_DESCRIPTOR_HEAP_FLAG_NONE) {
+                Ok(heap) => Some(heap),
+                Err(error) => {
+                    tracing::warn!(error = %error, size, sampler, "legacy CPU descriptor mirror unavailable");
+                    None
+                }
             }
+        } else {
+            None
         };
         // SAFETY: a live heap.
         let (cpu, step) = unsafe {
