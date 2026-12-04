@@ -66,6 +66,16 @@ pub(crate) struct LegacySlotRemap {
     pub(crate) raw_srv: u32,
 }
 
+/// One descriptor copy needed to populate an immutable typed legacy heap.
+/// Raw twins are copied from the source heap's separate twin region.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyDescriptorCopy {
+    pub(crate) source_slot: u32,
+    pub(crate) destination_index: u32,
+    pub(crate) kind: DescriptorKind,
+    pub(crate) raw_twin: bool,
+}
+
 /// Immutable CPU snapshot of source slots and their compact typed-range
 /// addresses. Raw twins are separate SRV entries: a CBV or structured/typed
 /// buffer's raw twin must not be confused with the title's original view.
@@ -188,6 +198,38 @@ impl LegacyDescriptorMap {
         self.counts
     }
 
+    /// Returns the exact source-to-destination copy operations for one typed
+    /// heap. Destination zero is deliberately absent: the generation builder
+    /// must initialize that entry as a correctly typed null descriptor.
+    /// Raw-buffer twins read from the source heap's separate twin region.
+    pub(crate) fn copy_plan(&self, kind: DescriptorKind) -> Vec<LegacyDescriptorCopy> {
+        let mut plan = Vec::new();
+        for (source_slot, address) in self.slots.iter().enumerate() {
+            if let Some(address) = address.filter(|address| address.kind == kind) {
+                plan.push(LegacyDescriptorCopy {
+                    source_slot: u32::try_from(source_slot).expect("descriptor map exceeds u32 slots"),
+                    destination_index: address.index,
+                    kind,
+                    raw_twin: false,
+                });
+            }
+        }
+        if kind == DescriptorKind::Srv {
+            for (source_slot, destination_index) in self.raw_twins.iter().enumerate() {
+                if let Some(destination_index) = destination_index {
+                    plan.push(LegacyDescriptorCopy {
+                        source_slot: u32::try_from(source_slot).expect("descriptor map exceeds u32 slots"),
+                        destination_index: *destination_index,
+                        kind,
+                        raw_twin: true,
+                    });
+                }
+            }
+        }
+        plan.sort_unstable_by_key(|copy| copy.destination_index);
+        plan
+    }
+
     /// Finds the source slot for a non-null class-local descriptor index.
     /// A source can occur twice in the SRV reverse map when it has a raw twin.
     pub(crate) fn source_slot(&self, kind: DescriptorKind, index: u32) -> Option<u32> {
@@ -300,6 +342,33 @@ mod tests {
                 0, 0, 0, 0, 0,
             ]
         );
+    }
+
+    #[test]
+    fn copy_plans_distinguish_normal_descriptors_from_raw_twins() {
+        let map = LegacyDescriptorMap::new_with_raw_twins(
+            &[Some(K::Cbv), Some(K::Srv), Some(K::Uav), Some(K::Sampler)],
+            &[true, true, true, true],
+        );
+
+        let srv = map.copy_plan(K::Srv);
+        assert_eq!(srv.len(), 3);
+        assert_eq!(srv[0].source_slot, 1);
+        assert_eq!(srv[0].destination_index, 1);
+        assert!(!srv[0].raw_twin);
+        assert_eq!(srv[1].source_slot, 0);
+        assert_eq!(srv[1].destination_index, 2);
+        assert!(srv[1].raw_twin);
+        assert_eq!(srv[2].source_slot, 1);
+        assert_eq!(srv[2].destination_index, 3);
+        assert!(srv[2].raw_twin);
+
+        let cbv = map.copy_plan(K::Cbv);
+        assert_eq!(cbv.len(), 1);
+        assert_eq!(cbv[0].source_slot, 0);
+        assert_eq!(cbv[0].destination_index, 1);
+        assert!(!cbv[0].raw_twin);
+        assert!(map.copy_plan(K::Sampler).iter().all(|copy| !copy.raw_twin));
     }
 
     #[test]
