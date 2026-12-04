@@ -468,3 +468,10 @@ class and twin sidecars are sampled separately, so this is not yet a consistent 
 The next correctness gate remains an immutable descriptor/map generation whose lifetime is
 tied to submissions; a snapshot must not be treated as safe for GPU use while title slots can
 change.
+
+
+## Legacy typed-descriptor copy-plan primitive (2026-12-04)
+
+`crates/victory-gpu/src/descriptor/legacy.rs` now exposes `copy_plan(kind)` for CBV, SRV, UAV and sampler ranges. The plan is ordered by compact destination index and records source title slot, destination index, class and raw-twin status. This removes ambiguity for the future generation builder: normal descriptors copy from the source slot, while raw-buffer twins copy from the separate twin region into their own SRV entries. Destination zero is deliberately not in the plan; the generation builder must initialize a class-correct null descriptor there. A focused unit test checks normal SRVs, CBVs, separate raw twins and sampler behavior.
+
+This is a CPU planning primitive only. It does not create shader-visible D3D12 heaps, copy descriptors, upload or bind the remap buffer, retain generation resources through submission completion, or alter shader translation. No Windows build or test was run here. Legacy remains disabled.
