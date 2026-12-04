@@ -112,6 +112,17 @@ impl Made {
         self.locks[lock].lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Locks every stripe in a stable order. Used only for rare whole-heap
+    /// snapshots; ordinary descriptor writes continue to take one stripe.
+    /// Callers must keep these guards alive until all metadata and source
+    /// descriptor contents they need to snapshot have been captured.
+    fn lock_all(&self) -> Vec<std::sync::MutexGuard<'_, ()>> {
+        self.locks
+            .iter()
+            .map(|lock| lock.lock().unwrap_or_else(|e| e.into_inner()))
+            .collect()
+    }
+
     fn get(&self, index: u32) -> Option<u64> {
         Some(self.keys.get(index as usize)?.load(std::sync::atomic::Ordering::Acquire))
     }
@@ -3448,14 +3459,20 @@ impl HostHeap {
     /// entries in the compact map; a CBV or structured/typed buffer's normal
     /// descriptor must never be mistaken for its raw byte-address view.
     ///
-    /// This is still only a CPU snapshot. The class and twin sidecars are
-    /// sampled separately, so callers must not submit it to the GPU. The
-    /// legacy implementation must capture them under a generation boundary,
-    /// copy descriptors into immutable typed heaps, upload the remap, and
-    /// retain that complete generation until every referencing submission
-    /// has completed.
+    /// Captures a coherent CPU metadata snapshot. All descriptor-slot write
+    /// paths for the title-visible portion take one of the Made stripes before
+    /// changing the descriptor, class sidecar, twin or held resource. Taking
+    /// every stripe in stable order prevents those writes while the map and
+    /// twin flags are sampled.
+    ///
+    /// The locks are released when this function returns. A future generation
+    /// builder must keep an equivalent write barrier held while it copies the
+    /// source descriptors and clones the referenced resources; this returned
+    /// map alone is not a lease on source descriptor contents and must not be
+    /// submitted to the GPU.
     #[allow(dead_code)]
     pub(crate) fn legacy_map(&self) -> super::legacy::LegacyDescriptorMap {
+        let _slots = self.made.lock_all();
         let kinds = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
         let twins: Vec<bool> = self
             .twins
