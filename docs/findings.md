@@ -555,3 +555,10 @@ The generation callback now receives the optional raw-twin source-region base as
 ### First shader-visible legacy generation: sampler heap (2026-12-04)
 
 The legacy descriptor work now has its first D3D12 GPU-visible generation builder for sampler heaps. It creates a shader-visible sampler heap, initializes index zero with a point/clamp sampler, validates every source slot against the CPU mirror, copies the planned sampler descriptors, and returns an owner that holds the heap plus cloned resource references. The entire build occurs while the source mirror's descriptor write barrier remains held. This builder is not yet consumed by command recording: the generation still needs to be bound on command lists and retained through their fence completion. Resource CBV/SRV/UAV generation, shader remapping, root-signature integration and mesh fallback remain outstanding. No Windows build or runtime validation was performed.
+
+
+### Legacy remap GPU upload (2026-12-04)
+
+Extended the sampler generation owner with a persistent mapped upload resource and GPU virtual address for the exact five-dword-per-source-slot remap. The remap words are materialized from the immutable `LegacyDescriptorMap` inside the same `with_legacy_source` callback as sampler descriptor copying, so source-slot writes remain excluded while both generation components are captured. The upload resource is owned by the generation object and therefore can be retained with the sampler heap. The upload is not yet bound as a root SRV or referenced by emitted shader code.
+
+The next resource-heap step must not assume one universal null SRV/UAV descriptor is correct for every title resource: the current planner tracks CBV/SRV/UAV class, but not the SRV/UAV view dimension and format needed for shape-correct typed null descriptors. Track that shape before making the combined resource heap usable for arbitrary title shaders. Dynamic descriptors also remain outside the current title-slot snapshot.
