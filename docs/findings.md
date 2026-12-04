@@ -442,3 +442,22 @@ shader indices, or manage map generations across in-flight submissions. It is no
 the active renderer and does not make the Legacy path available. The existing capability
 snapshot tests also verify that unknown feature-query results do not count as support; they
 remain a separate gate from this mapping primitive.
+
+### Descriptor mirror class tracking (2026-12-04)
+
+The next integration step adds a logical-class sidecar to each host view/sampler heap.
+`HostHeap::mirror` classifies the actual title record (CBV, SRV, UAV or sampler) and updates
+the sidecar at the same point the corresponding host descriptor is made. Placed views use
+their recorded unordered flag to distinguish SRV from UAV. Deferred buffer/texture views
+retain their logical class while the host slot shows the typed null made by the existing
+mirror path. When a slot is explicitly nullified or its title view record disappears, the
+sidecar class is cleared. Dynamic CBV/UAV helper writes also annotate their logical type
+where they fall within the title-slot portion of the heap.
+
+`HostHeap::legacy_map()` produces a point-in-time CPU mapping snapshot from this metadata.
+The sidecar owns no D3D12 resources and does not change `kept`, list-held resources, descriptor
+retirement or submission waits. This is intentionally not yet a GPU-visible remap: no compact
+typed D3D12 heaps are populated, no mapping buffer is uploaded, and shaders do not consume
+the snapshot. The next correctness gate is a versioned descriptor-storage/map generation
+whose lifetime is tied to submissions; snapshots must not be treated as stable while title
+slots can change or as safe for GPU use without that generation mechanism.
