@@ -511,3 +511,8 @@ The CPU descriptor planner now exposes a deterministic copy plan for each typed 
 #### Legacy descriptor copy-source resolution (2026-12-04)
 
 The CPU-side legacy copy plan now resolves each copy's source index in the existing mixed host heap. Ordinary descriptors use their title slot; raw-buffer twins use the separately tracked raw-twin base plus that slot, with checked addition. A missing raw-twin region or an overflowing index is rejected instead of wrapping into another descriptor. This is still planning metadata only: it does not create typed D3D12 heaps, upload the remap table, bind descriptor tables, or enable the Legacy renderer.
+
+
+#### Legacy shader-remap word layout (2026-12-04)
+
+The CPU remap planner now exposes a checked word-index contract for its five-dword-per-source-slot upload record: CBV, ordinary SRV, UAV, sampler, and raw-twin SRV. Shader-side work can use the same class lane and raw-twin lane without duplicating magic offsets. Out-of-range source slots and arithmetic overflow are rejected. This is still CPU metadata; no GPU remap buffer or shader rewrite is connected yet.
