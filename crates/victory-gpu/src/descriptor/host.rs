@@ -139,6 +139,11 @@ pub(crate) struct HostHeap {
     pub(crate) buffer_sweep: Mutex<crate::draw::BufferSweep>,
     pub(crate) buffer_frame: std::sync::atomic::AtomicU64,
     pub(crate) heap: ID3D12DescriptorHeap,
+    /// Persistent CPU-visible mirror used as a legal source for CPU-timeline
+    /// descriptor copies. Optional so allocation failure never disables the
+    /// existing shader-visible renderer.
+    legacy_source: Option<ID3D12DescriptorHeap>,
+    legacy_source_cpu: Option<usize>,
     cpu: usize,
     step: u32,
     /// Slots mirroring the title's; view heaps have `dynamic` more.
@@ -1648,14 +1653,14 @@ impl HostHeap {
         } else {
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV
         };
-        let make = |count: u32| -> windows::core::Result<ID3D12DescriptorHeap> {
+        let make = |count: u32, flags: D3D12_DESCRIPTOR_HEAP_FLAGS| -> windows::core::Result<ID3D12DescriptorHeap> {
             // SAFETY: plain heap creation.
             unsafe {
                 host.device
                     .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                         Type: kind,
                         NumDescriptors: count,
-                        Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                        Flags: flags,
                         NodeMask: 0,
                     })
             }
@@ -1679,7 +1684,7 @@ impl HostHeap {
         let extra = if sampler { 0 } else { dynamic_slots(count, null) };
         let (heap, count, size) = if sampler {
             let fitted = count.min(SAMPLERS - 1);
-            match make(SAMPLERS) {
+            match make(SAMPLERS, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) {
                 Ok(heap) => (heap, fitted, SAMPLERS),
                 Err(e) => {
                     tracing::warn!(error = %e, count, sampler, "no host descriptor heap");
@@ -1687,7 +1692,7 @@ impl HostHeap {
                 }
             }
         } else if null == 0 {
-            match make(count + extra) {
+            match make(count + extra, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) {
                 Ok(heap) => (heap, count, count + extra),
                 Err(e) => {
                     tracing::warn!(error = %e, count, sampler, "no host descriptor heap");
@@ -1704,12 +1709,22 @@ impl HostHeap {
                 tracing::warn!(count, "host view heap capped at {size}; views past it read a null slot");
                 null - extra
             };
-            match make(size) {
+            match make(size, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE) {
                 Ok(heap) => (heap, fitted, size),
                 Err(e) => {
                     tracing::warn!(error = %e, count, size, "no host view heap");
                     return None;
                 }
+            }
+        };
+        // A separate CPU-only mirror is optional: if the driver cannot
+        // allocate it, the original renderer still uses its existing heap.
+        // It is never bound to the command list and is only a copy source.
+        let legacy_source = match make(size, D3D12_DESCRIPTOR_HEAP_FLAG_NONE) {
+            Ok(heap) => Some(heap),
+            Err(error) => {
+                tracing::warn!(error = %error, size, sampler, "legacy CPU descriptor mirror unavailable");
+                None
             }
         };
         // SAFETY: a live heap.
@@ -1719,7 +1734,10 @@ impl HostHeap {
                 host.device.GetDescriptorHandleIncrementSize(kind),
             )
         };
-        tracing::debug!(count, sampler, "host descriptor heap");
+        let legacy_source_cpu = legacy_source.as_ref().map(|source| unsafe {
+            source.GetCPUDescriptorHandleForHeapStart().ptr
+        });
+        tracing::debug!(count, sampler, legacy_source = legacy_source.is_some(), "host descriptor heap");
         // SAFETY: a live shader-visible heap.
         let gpu = unsafe { heap.GetGPUDescriptorHandleForHeapStart().ptr };
         GPU_RANGES.lock().unwrap_or_else(|e| e.into_inner()).push((
@@ -1748,6 +1766,8 @@ impl HostHeap {
             buffer_sweep: Mutex::default(),
             buffer_frame: std::sync::atomic::AtomicU64::new(u64::MAX),
             heap,
+            legacy_source,
+            legacy_source_cpu,
             cpu,
             step,
             count,
@@ -1841,6 +1861,9 @@ impl HostHeap {
                 while done < end {
                     let n = BLOCK.min(end - done);
                     host.device.CopyDescriptorsSimple(n, self.cpu(done), start, kind);
+                    if let Some(source_cpu) = self.legacy_source_cpu {
+                        host.device.CopyDescriptorsSimple(n, self.source_cpu(done, source_cpu), start, kind);
+                    }
                     done += n;
                 }
             }
@@ -2877,8 +2900,14 @@ impl HostHeap {
             written.store(crate::host::coarse_ms() as u32, std::sync::atomic::Ordering::Relaxed);
         }
         let Some(host) = host() else { return };
-        // SAFETY: a slot of our heap, and one of this thread's heap.
-        unsafe { host.device.CopyDescriptorsSimple(1, self.cpu(to), from, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) };
+        // SAFETY: `from` is a CPU-visible descriptor and both destinations
+        // are live slots of matching descriptor-heap type.
+        unsafe {
+            if let Some(source_cpu) = self.legacy_source_cpu {
+                host.device.CopyDescriptorsSimple(1, self.source_cpu(to, source_cpu), from, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            }
+            host.device.CopyDescriptorsSimple(1, self.cpu(to), from, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        }
     }
 
     /// Makes slot `index` read nothing: a null view, or a plain sampler.
@@ -2896,7 +2925,14 @@ impl HostHeap {
 
     /// Where the raw twin of slot `index` is made.
     fn twin(&self, index: u32) -> Option<D3D12_CPU_DESCRIPTOR_HANDLE> {
-        (index < self.twins.len() as u32).then(|| staged(self.sampler, 1).unwrap_or_else(|| self.cpu(self.raw + index)))
+        (index < self.twins.len() as u32).then(|| {
+            staged(self.sampler, 1).unwrap_or_else(|| {
+                self.legacy_source_cpu.map_or_else(
+                    || self.cpu(self.raw + index),
+                    |source_cpu| self.source_cpu(self.raw + index, source_cpu),
+                )
+            })
+        })
     }
 
     /// The raw twin of slot `index` was made by this thread ([`make_twinned`]),
@@ -3165,7 +3201,12 @@ impl HostHeap {
     /// a slot of this thread's in a heap the card does not see
     /// ([`staged`]), or the slot itself.
     fn at(&self, index: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
-        staged(self.sampler, 0).unwrap_or_else(|| self.cpu(index))
+        staged(self.sampler, 0).unwrap_or_else(|| {
+            self.legacy_source_cpu.map_or_else(
+                || self.cpu(index),
+                |source_cpu| self.source_cpu(index, source_cpu),
+            )
+        })
     }
 
     /// The descriptor this thread made last ([`HostHeap::at`]) goes to slot
@@ -3186,16 +3227,31 @@ impl HostHeap {
         if let Some(written) = self.written.get(to as usize) {
             written.store(crate::host::coarse_ms() as u32, std::sync::atomic::Ordering::Relaxed);
         }
-        let (Some(from), Some(host)) = (staged(self.sampler, which), host()) else {
-            return; // made in place
-        };
+        let Some(host) = host() else { return };
         let kind = if self.sampler {
             D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER
         } else {
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV
         };
-        // SAFETY: a slot of our heap, and one of this thread's heap slots.
-        unsafe { host.device.CopyDescriptorsSimple(1, self.cpu(to), from, kind) };
+        let source = staged(self.sampler, which);
+        // If staging is available, first persist the descriptor in the
+        // non-shader-visible mirror. If it is not, `at`/`twin` wrote directly
+        // into that mirror (when allocated), so only the GPU heap copy remains.
+        unsafe {
+            if let (Some(source_cpu), Some(from)) = (self.legacy_source_cpu, source) {
+                host.device.CopyDescriptorsSimple(1, self.source_cpu(to, source_cpu), from, kind);
+            }
+            let from = self.legacy_source_cpu
+                .map(|source_cpu| self.source_cpu(to, source_cpu))
+                .or(source);
+            if let Some(from) = from {
+                host.device.CopyDescriptorsSimple(1, self.cpu(to), from, kind);
+            }
+        }
+    }
+
+    fn source_cpu(&self, index: u32, start: usize) -> D3D12_CPU_DESCRIPTOR_HANDLE {
+        D3D12_CPU_DESCRIPTOR_HANDLE { ptr: start + index as usize * self.step as usize }
     }
 
     fn cpu(&self, index: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
