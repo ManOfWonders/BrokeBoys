@@ -128,23 +128,30 @@ struct Settle {
     fresh: f32,
 }
 
+fn parse_settle(set: &str) -> Option<Settle> {
+    let mut parts = set.split(',').map(|p| p.trim().parse::<f32>().ok());
+    let ms = parts.next().flatten().filter(|v| v.is_finite() && *v > 0.0)?;
+    let jump = parts.next().flatten().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(3.0);
+    let fresh = parts.next().flatten().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
+    Some(Settle { ms, jump, fresh })
+}
+
 fn settle() -> Option<Settle> {
     static SET: OnceLock<Option<Settle>> = OnceLock::new();
     *SET.get_or_init(|| {
         // Default on (250 ms, jump factor 3, one second of transition bound).
         // `0` gives the old 0.04 of the way a frame.
         let set = std::env::var("VICTORY_AMBIENT_SETTLE").unwrap_or_else(|_| "250,3,1".to_owned());
-        let mut parts = set.split(',').map(|p| p.trim().parse::<f32>().ok());
-        let ms = parts.next().flatten().filter(|v| v.is_finite() && *v > 0.0)?;
-        let jump = parts.next().flatten().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(3.0);
-        let fresh = parts.next().flatten().filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(0.0);
-        tracing::info!(
-            ms,
-            jump,
-            fresh,
-            "the stand-in's mean of the light around settles by the clock (VICTORY_AMBIENT_SETTLE)"
-        );
-        Some(Settle { ms, jump, fresh })
+        let value = parse_settle(&set);
+        if let Some(value) = value {
+            tracing::info!(
+                ms = value.ms,
+                jump = value.jump,
+                fresh = value.fresh,
+                "the stand-in's mean of the light around settles by the clock (VICTORY_AMBIENT_SETTLE)"
+            );
+        }
+        value
     })
 }
 
@@ -625,6 +632,15 @@ mod tests {
         assert_eq!(parse("0.8"), Set::Estimate(0.8));
         assert_eq!(parse("constant:0.3"), Set::Constant(0.3));
         assert_eq!(parse("constant:nan"), Set::Off);
+    }
+
+    #[test]
+    fn settle_bounds_abrupt_lighting_transitions_by_default() {
+        assert_eq!(parse_settle("250,3,1").map(|s| (s.ms, s.jump, s.fresh)), Some((250.0, 3.0, 1.0)));
+        assert_eq!(parse_settle("250,3,0").map(|s| s.fresh), Some(0.0));
+        assert_eq!(parse_settle("250,3").map(|s| s.fresh), Some(0.0));
+        assert_eq!(parse_settle("0,3,1"), None);
+        assert_eq!(parse_settle("NaN,3,1"), None);
     }
 
     #[test]
