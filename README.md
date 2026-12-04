@@ -55,6 +55,8 @@ See [the legacy D3D12 compatibility plan and tester matrix](docs/legacy-d3d12-co
 for the source audit, automated-check plan, target GPU generations and a copyable tester
 report template. The listed GPU models are test targets, not confirmed compatibility claims.
 
+The legacy descriptor planner also enforces D3D12's 1,000,000-descriptor limit for the combined CBV/SRV/UAV heap, counting each typed-null entry. This is a CPU-side safety check, not an implemented legacy renderer.
+
 ## Current status
 
 The project is actively being optimized. Some changes are already in the source and launch options; others remain experimental or need runtime validation. **Lower-end hardware validation is still untested and remains in progress.** We will update this README as changes are verified.
