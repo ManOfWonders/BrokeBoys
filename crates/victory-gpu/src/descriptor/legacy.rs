@@ -51,7 +51,8 @@ impl LegacyDescriptorMap {
         let mut sources: [Vec<Option<u32>>; 4] = std::array::from_fn(|_| vec![None]);
         let slots = source
             .iter()
-            .map(|kind| {
+            .enumerate()
+            .map(|(source_slot, kind)| {
                 kind.map(|kind| {
                     let count = &mut counts[kind.index()];
                     let address = LegacyDescriptorAddress {
@@ -59,19 +60,11 @@ impl LegacyDescriptorMap {
                         index: *count,
                     };
                     sources[kind.index()].push(Some(
-                        u32::try_from(sources[kind.index()].len()).expect("descriptor map exceeds u32 slots"),
+                        u32::try_from(source_slot).expect("descriptor map exceeds u32 slots"),
                     ));
                     *count = count.saturating_add(1);
                     address
                 })
-            })
-            .enumerate()
-            .map(|(source_slot, address)| {
-                if let Some(address) = address {
-                    let reverse = &mut sources[address.kind.index()];
-                    reverse[address.index as usize] = Some(source_slot as u32);
-                }
-                address
             })
             .collect();
         Self { slots, counts, sources }
