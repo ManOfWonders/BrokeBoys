@@ -569,3 +569,10 @@ Legacy descriptor shape metadata is now captured alongside descriptor classes fo
 
 
 Legacy descriptor metadata now tracks raw-twin SRV shapes independently from each slot's original view shape. Buffer-view and CBV raw twins are explicitly described as R32_TYPELESS buffer SRVs, while the original CBV/SRV/UAV shape remains in its own sidecar. Nullification clears both records. The generation snapshot lends both arrays under the same all-slot write barrier. This completes the metadata distinction needed for raw-twin null initialization; it does not yet build or bind the combined resource heap.
+
+
+### Legacy resource-shape validation (2026-12-04)
+
+The descriptor planner now validates the captured normal and raw-twin shape sidecars against every CBV/SRV/UAV copy operation before a resource generation can be built. It rejects sidecar length mismatches, missing shape records, SRV/UAV records without format or view dimension, non-buffer CBV metadata, and raw twins that do not match the canonical raw-buffer SRV shape. Tests cover valid mixed descriptors and each rejection case.
+
+This closes a metadata-validation gap but does not yet initialize the combined heap or solve typed-null selection for missing/wrong-class shader accesses. Those nulls must be chosen from the shader operation's required view shape, not guessed from an unrelated source slot. The new validation is not wired into command recording; Legacy remains disabled. No Windows build or GPU tests were run.
