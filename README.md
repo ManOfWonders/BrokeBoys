@@ -37,7 +37,7 @@ The project is actively being optimized. Some changes are already in the source 
 | `--console series-s` | The Series S profile: 1080p output and a softer picture |
 | `VICTORY_OUTPUT=1920x1080` | The title renders to that output size itself (Series X profile) |
 | `VICTORY_FRAME_INTERVAL_MS=16.667` | Lets the title go above 30 fps (menus and videos reach 60; the game's clock stays right) |
-| `VICTORY_AMBIENT_SETTLE` | How fast light settles after walking indoors (on by default, `250,3`; `0` turns it off) |
+| `VICTORY_AMBIENT_SETTLE` | Indoor-light transition response (default `250,3,1`; set the third value to `0` for the previous uncapped transition) |
 | `VICTORY_TEXTURE_STORE=1` | Converted textures kept between runs (about 8 ms a frame for now: off) |
 | `VICTORY_RESIDENCY=1` | Enables once-per-second system-RAM/commit-pressure checks; on PCs with 32 GB RAM or less, uses the smaller-PC budgets and releases idle scratch/staging memory under pressure |
 | `VICTORY_KBM_GTA=1` | Optional GTA V PC-style keyboard and mouse mapping on the stand-in pad: `F2` or `` ` `` (`~`) toggles mouse-look and auto-hides the cursor while locked (`Esc`/`P`/focus loss unlocks and restores it), LMB/RMB = RT/LT, MMB/`C` = R3, `Shift` = A, `Space` = X, `R` = B, `F` = Y, `Tab` = LB, `Q` = RB, `Ctrl` = L3, `E` = D-pad Right, `V` = View. Tune with `VICTORY_MOUSE_SENS` (default `1.0`) and `VICTORY_MOUSE_INVERT_Y=1` (or pass via `scripts\play.ps1 -More @{VICTORY_KBM_GTA='1'}`) |
@@ -225,6 +225,63 @@ Pipeline workers and `victory warm --used` reduce first-use compilation but
 need coverage checked after each build. Frame capture still uses GPU readback
 and can synchronize with submission. The investigation and next steps are in
 [docs/findings.md](docs/findings.md).
+
+## Recent development: complete work inventory (2026-11-28 to 2026-12-04)
+
+This section records the work carried out during the recent BrokeBoys optimization and compatibility pass. It distinguishes implemented source changes from design work and items that still need a Windows build or a real game session.
+
+### Project direction and documentation
+
+- Reworked this README around the actual purpose of the fork: reduce CPU overhead, system RAM and VRAM use, improve rendering/loading, and widen hardware compatibility while keeping the existing fast renderer intact.
+- Kept the Windows setup steps, pinned Rust/MSVC build instructions, launcher examples, diagnostics/DRED options, safe mode, ray-tracing switch, FSR setup, hybrid-adapter selection, shader translation and pipeline-warm commands.
+- Removed old benchmark claims from the README and made clear that measurements from a high-end reference PC are not evidence of lower-end performance.
+- Added and expanded `docs/findings.md` with memory root-cause notes, compatibility design, and the rendering-issue investigation. The detailed attribution and upstream history remain in the project documentation.
+
+### System RAM, commit pressure and VRAM
+
+- Added the opt-in `VICTORY_RESIDENCY=1` policy for periodic system-RAM and commit-pressure checks. On hosts with 32 GiB RAM or less, it selects smaller-PC retention targets; it is not enabled by default.
+- On smaller hosts using that policy, idle scratch retention is reduced from a 1 GiB allowance to 128 MiB, and empty staging-pool retention is reduced as memory pressure rises. At critical commit pressure, the staging spare target can fall to zero.
+- Throttled texture prefetch under memory pressure instead of allowing prefetch to compete without limits with the game and operating system.
+- Shortened the idle timeout for unused staging/cache entries on smaller hosts with residency enabled.
+- On GPUs with 12 GiB or less of local memory, eligible idle title-filled textures begin reclamation earlier as local-memory use rises.
+- Added a smaller-host budget for idle title-memory window copies while RAM pressure is present: up to 512 MiB in the normal pressure state and a smaller target at high pressure. Copies still referenced by command lists or descriptor slots are protected.
+- Preserved explicit environment-variable overrides for the relevant memory budgets and sweep policies. These changes trade cache retention for memory headroom; later use can require a resource to be recreated, recopied or reuploaded.
+- Documented why some memory remains live: host command-list/allocator backing, staging uploads retained until safe, and GPU-side texture copies still referenced by lists or descriptors. The measured figures in `docs/findings.md` are observations from their stated test machine, not expected values for every PC.
+- Kept diagnostic switches for memory maps and card accounting so future runs can identify host-memory and GPU-resource ownership rather than relying on guesses.
+
+### D3D12 hardware capability groundwork
+
+- Added a per-device D3D12 capability snapshot in `crates/victory-gpu/src/host.rs`. It records the highest confirmed shader model, mesh-shader tier, and wave-lane minimum/maximum when the corresponding feature queries succeed.
+- The runtime logs the snapshot and derives mesh-shader and wave32 decisions from that device's own results. This replaces a process-wide cached mesh-shader answer that could be wrong if another adapter/device was created later.
+- Added tests for unknown feature-query results, Shader Model 6.6 without mesh support, and confirmed mesh support.
+- Added fail-fast Shader Model 6.6 validation to the current high-performance adapter path, including explicit adapter selection and default-adapter fallback. This avoids pretending that lowering a feature check alone would make SM 6.6 shaders work on older cards.
+- Added `D3D12Path Auto|Original|Legacy` to the PowerShell launcher and `VICTORY_D3D12_PATH` to the runtime selector. `Auto` uses the current capability path; `Original` requests the existing fast renderer; `Legacy` deliberately reports unsupported until its real implementation exists.
+- Kept the original renderer's Shader Model 6.6, directly indexed descriptor heaps and mesh-shader requirements unchanged. No RX 5700 XT, RTX 20-series or GTX generation is claimed as supported by the unfinished legacy path.
+
+### Renderer and world-rendering changes
+
+- Changed the default indirect-record budget behavior in `crates/victory-gpu/src/indirect.rs`: a record that does not fit is rejected individually, and later records may still use remaining budget. The hard per-list work cap remains. `VICTORY_INDIRECT_REST=1` restores the former fail-stop behavior. This is a plausible fix for some distant-object flicker, not yet confirmed in-game.
+- Adjusted the default indoor-light transition response in `crates/victory-gpu/src/ambient.rs` to `VICTORY_AMBIENT_SETTLE=250,3,1`. Abrupt estimated-light changes are followed immediately; stale title probe history is capped for one second before the cap eases back. Setting the third value to zero restores the old uncapped behavior.
+- Added parsing tests for the ambient settling options, including defaults, the explicit zero setting, missing values and invalid numeric values.
+- Documented the limit of the ambient approximation: it cannot invent off-screen indirect illumination that the screen-space estimate never observes. Dark rooms with little direct light may still need the title's ray-traced lighting.
+
+### Diagnostic capture and investigation tools
+
+- Changed diagnostic PNG capture so the present thread copies the half-resolution RGB bytes into CPU-owned memory, then queues PNG compression and file writing on a dedicated worker.
+- The image queue is deliberately bounded to two pending captures. If it fills, the newest capture is dropped and a warning is logged instead of blocking the title to compress it or building an unbounded memory backlog.
+- The worker receives no D3D12 objects; the readback buffer is mapped and copied before the worker sees the image bytes. This keeps GPU-resource lifetime and fence rules separate from CPU encoding.
+- This change reduces synchronous CPU compression and file-I/O work. The GPU readback still has to complete before its bytes can be copied, so this is a mitigation—not proof that frame capture no longer triggers the title watchdog.
+- Kept the texture-latency buckets in `texlate.rs` for memory-arrival, waited memory, first visibility, sharper-level arrival, full-mip arrival and late-noticed uploads. The next optimization should use these measurements to decide whether title streaming, detection, detiling/upload or GPU completion is the actual bottleneck.
+- Kept pipeline creation on worker threads and the used-pipeline recording/warm workflow. A new build or driver can change the pipeline fingerprint, so the warm set must be regenerated and checked; compiling every possible pipeline blindly is not the goal.
+
+### Work still not implemented or verified
+
+- The legacy D3D12 renderer is not implemented: lower shader-model code generation, descriptor-table resource binding, and a correct mesh-workload fallback are still required. The proposed direction is compute-shader lowering to ordinary vertex/index buffers and conventional indirect draws for workloads that can be represented correctly.
+- Texture streaming has not yet received a speculative larger prefetch budget; the existing timing counters should first identify the slow stage, because more prefetch can worsen RAM/VRAM pressure.
+- Pipeline warm coverage still needs measurement on a new build and driver.
+- Frame capture still performs a GPU readback and can synchronize with submission. The asynchronous encoder only removes PNG compression and disk writing from the title's present thread.
+- The flicker and lighting adjustments need repeatable in-game comparisons. No claim is made that all five reported rendering issues are fixed.
+- No Windows build, CI run, runtime launch, GPU benchmark or in-game validation has been completed for this work batch. Source changes and documentation commits are published, but hardware compatibility and performance remain unverified.
 
 ## Credits
 
