@@ -57,6 +57,15 @@ pub(crate) struct LegacyDescriptorShape {
 }
 
 impl LegacyDescriptorShape {
+    /// Canonical shape of the host's raw buffer-twin SRV.
+    pub(crate) const fn raw_buffer() -> Self {
+        Self {
+            format: Some(39), // DXGI_FORMAT_R32_TYPELESS
+            dimension: Some(1), // D3D12_SRV_DIMENSION_BUFFER
+            buffer: true,
+        }
+    }
+
     pub(crate) fn from_view(view: &super::View) -> Self {
         match view {
             super::View::Constant(..) => Self {
@@ -465,6 +474,20 @@ mod tests {
         assert_eq!(layout.heap_index(K::Uav, 1), Some(6));
         assert_eq!(layout.heap_index(K::Sampler, 0), None);
         assert_eq!(layout.total(), 7);
+    }
+
+    #[test]
+    fn raw_twin_shape_is_independent_of_original_cbv_shape() {
+        let original = super::LegacyDescriptorShape {
+            format: None,
+            dimension: None,
+            buffer: true,
+        };
+        let raw = super::LegacyDescriptorShape::raw_buffer();
+        assert_ne!(original, raw);
+        assert_eq!(raw.format, Some(39));
+        assert_eq!(raw.dimension, Some(1));
+        assert!(raw.buffer);
     }
 
     #[test]
