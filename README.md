@@ -560,3 +560,6 @@ The sampler-generation builder now also allocates a mapped D3D12 upload buffer a
 
 
 The legacy descriptor planner now produces a single validated copy plan for the combined shader-visible CBV/SRV/UAV heap. It translates each class-local destination index into a disjoint absolute heap offset, includes raw-twin SRVs, excludes samplers, and rejects the whole plan if any source index is outside the persistent CPU-visible mirror. The actual resource heap builder is still gated on shape-correct null descriptors and shader/table binding integration.
+
+
+The legacy descriptor planner now has a view-shape metadata model that preserves format and D3D12 view dimension for CBV/SRV/UAV source records, distinguishes buffer views, and leaves missing descriptions explicitly unknown. This is groundwork for initializing compatible typed null descriptors; it does not yet populate the live descriptor snapshot or create the combined GPU-visible resource heap.
