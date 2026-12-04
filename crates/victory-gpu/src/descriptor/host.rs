@@ -147,6 +147,10 @@ pub(crate) struct HostHeap {
     written: Vec<std::sync::atomic::AtomicU32>,
     /// The record (view index and generation) each slot was last made from.
     made: Made,
+    /// Logical descriptor classes for the legacy table planner. Updated only
+    /// after the corresponding host slot has been made/nullified; snapshots
+    /// are CPU metadata and are not consumed by submitted GPU work yet.
+    legacy_kinds: Mutex<Vec<Option<super::legacy::DescriptorKind>>>,
     /// The same for a slot whose descriptor is made and stays (else 0): what
     /// [`HostHeap::mirror`] asks first, without the lock. Changed under it.
     quick: Vec<std::sync::atomic::AtomicU64>,
@@ -1745,6 +1749,7 @@ impl HostHeap {
                 .map(|_| std::sync::atomic::AtomicU32::new(0))
                 .collect(),
             made: Made::new(count as usize),
+            legacy_kinds: Mutex::new(vec![None; count as usize]),
             quick: (0..count).map(|_| std::sync::atomic::AtomicU64::new(0)).collect(),
             copied: Mutex::new(Vec::new()),
             waiting: Mutex::default(),
@@ -3414,6 +3419,25 @@ impl HostHeap {
             self.unmake_stale(index, stale);
         }
         Some(view)
+    }
+
+    /// Records the logical type of a title slot after its host descriptor
+    /// has been updated. This sidecar never owns a D3D12 resource; resource
+    /// lifetime remains governed by `kept`, lists and the submission retire
+    /// queue exactly as in the original mirror path.
+    fn note_legacy_kind(&self, index: u32, kind: Option<super::legacy::DescriptorKind>) {
+        if let Some(slot) = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner()).get_mut(index as usize) {
+            *slot = kind;
+        }
+    }
+
+    /// A point-in-time CPU mapping of the descriptor classes currently mirrored
+    /// for this heap. The future legacy binding path must version and retain
+    /// the associated GPU descriptor storage before submitting any work.
+    #[allow(dead_code)]
+    pub(crate) fn legacy_map(&self) -> super::legacy::LegacyDescriptorMap {
+        let kinds = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
+        super::legacy::LegacyDescriptorMap::new(&kinds)
     }
 
     /// Whether slot `index` was made from no record: what [`HostHeap::mirror`]
