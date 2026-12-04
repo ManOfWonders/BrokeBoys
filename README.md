@@ -295,6 +295,23 @@ You can also set `VICTORY_D3D12_PATH=auto|original|legacy` through
 accepts only `Auto`, `Original` or `Legacy`. An explicit choice never
 pretends a missing feature exists.
 
+### Legacy renderer implementation status (2026-12-04)
+
+The first runtime-side improvement is now implemented: before the original
+renderer accepts a hardware device, it checks both Shader Model 6.6 and
+whether the active D3D12 runtime can serialize a root signature with the
+directly indexed CBV/SRV/UAV and sampler heap flags. This moves a known
+Windows-runtime incompatibility from first pipeline creation to device
+selection and gives a clearer error that identifies the missing legacy path.
+
+This is **not yet the legacy renderer**. The current shader emitter still
+generates SM 6.6 DXIL using `createHandleFromHeap`, and the runtime still
+creates root signatures with directly indexed heaps. No SM 6.0/6.2/6.5
+shader-emission mode, descriptor-table remapping, or mesh-shader fallback has
+been enabled. `Auto` and `Original` therefore remain on the original path;
+`Legacy` continues to fail explicitly. This guard must not be mistaken for
+support on RX 5700 XT, RTX 20-series or GTX hardware.
+
 ### What code implements these checks
 
 | Source file | What it does | Why it is needed |
