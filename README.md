@@ -557,3 +557,6 @@ Added an initial real D3D12 generation builder for the sampler path. It allocate
 
 
 The sampler-generation builder now also allocates a mapped D3D12 upload buffer and writes the exact five-dword-per-title-slot remap snapshot into it. The generation owns that buffer and exposes its GPU virtual address alongside the sampler heap. This pairs the future shader remapping input with the same descriptor snapshot; it is not yet bound to a command list or consumed by translated shaders.
+
+
+The legacy descriptor planner now produces a single validated copy plan for the combined shader-visible CBV/SRV/UAV heap. It translates each class-local destination index into a disjoint absolute heap offset, includes raw-twin SRVs, excludes samplers, and rejects the whole plan if any source index is outside the persistent CPU-visible mirror. The actual resource heap builder is still gated on shape-correct null descriptors and shader/table binding integration.
