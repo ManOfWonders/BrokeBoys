@@ -466,3 +466,21 @@ The automatic high-performance adapter search now validates the complete origina
 ### Legacy descriptor-binding architecture checkpoint (2026-12-04)
 
 The descriptor-binding source audit is documented in `docs/findings.md`. The legacy path needs more than replacing `createHandleFromHeap`: the title's mirrored CBV/SRV/UAV heap has mixed descriptor types at arbitrary indices, while D3D12 descriptor-table ranges are typed and only one CBV/SRV/UAV heap can be bound at once. The implementation therefore needs a single compatibility heap with per-class regions, a lifetime-safe title-slot-to-region map, shader-side index remapping for uniform and non-uniform descriptor accesses, and typed root descriptor-table ranges. The current emitter and runtime do not implement that system. Legacy remains disabled and unsupported; Auto/Original continue to use the SM 6.6 path.
+
+## Legacy D3D12 compatibility work
+
+Older-GPU compatibility is being developed as a separate renderer path, not as a relaxed
+feature check. The current renderer still requires Shader Model 6.6, directly indexed
+descriptor heaps and mesh-shader support where mesh pipelines are used. The reserved
+`Legacy` selection remains unsupported until a real alternate shader/binding path and
+mesh fallback are implemented.
+
+The implementation order is descriptor-table binding, a legacy shader-model emitter, then
+a limited compute-generated vertex/index fallback for supported mesh workloads. The design
+must preserve dynamic descriptor indexing, resource kinds, null slots, raw-buffer views,
+resource lifetime and in-flight GPU synchronization. Unsupported shader or mesh features
+must be rejected rather than approximated.
+
+See [the legacy D3D12 compatibility plan and tester matrix](docs/legacy-d3d12-compatibility.md)
+for the source audit, automated-check plan, target GPU generations and a copyable tester
+report template. The listed GPU models are test targets, not confirmed compatibility claims.
