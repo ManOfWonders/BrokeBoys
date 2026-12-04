@@ -475,3 +475,10 @@ change.
 `crates/victory-gpu/src/descriptor/legacy.rs` now exposes `copy_plan(kind)` for CBV, SRV, UAV and sampler ranges. The plan is ordered by compact destination index and records source title slot, destination index, class and raw-twin status. This removes ambiguity for the future generation builder: normal descriptors copy from the source slot, while raw-buffer twins copy from the separate twin region into their own SRV entries. Destination zero is deliberately not in the plan; the generation builder must initialize a class-correct null descriptor there. A focused unit test checks normal SRVs, CBVs, separate raw twins and sampler behavior.
 
 This is a CPU planning primitive only. It does not create shader-visible D3D12 heaps, copy descriptors, upload or bind the remap buffer, retain generation resources through submission completion, or alter shader translation. No Windows build or test was run here. Legacy remains disabled.
+
+
+### Legacy descriptor copy-source resolution (2026-12-04)
+
+The LegacyDescriptorCopy::source_heap_index helper now translates a planned source slot into the actual source-heap index. Ordinary copies resolve to the title slot; raw-twin copies resolve to raw_base + source_slot. A missing raw-twin region and integer overflow return None, preventing a bad plan from silently addressing an unrelated descriptor.
+
+This remains a CPU planning primitive. The runtime still lacks immutable typed descriptor heap generations, GPU remap-buffer upload/binding, submission-retained generation ownership, and shader-side index translation. The Legacy renderer remains disabled and no Windows build or GPU validation was performed.
