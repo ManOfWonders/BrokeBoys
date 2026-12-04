@@ -13,6 +13,10 @@ use crate::resource::{Memory, PAGEABLE_IIDS};
 #[cfg(windows)]
 pub(crate) mod host;
 
+// CPU-only planning for the not-yet-enabled legacy descriptor-table path.
+#[allow(dead_code)]
+mod legacy;
+
 const HEAP_IIDS: [Iid; 4] = [
     guid(
         0x8efb471d,
