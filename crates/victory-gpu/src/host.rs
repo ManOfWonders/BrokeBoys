@@ -36,8 +36,34 @@ pub(crate) fn texture_state(state: u32) -> u32 {
 /// ring of host descriptors is enough.
 const RTV_RING: u32 = 1024;
 
+/// D3D12 features queried once from the actual device. Keep this separate
+/// from adapter names: vendor/model strings are not reliable feature tests.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct D3D12Capabilities {
+    pub(crate) shader_model: Option<u32>,
+    pub(crate) mesh_shader_tier: Option<u32>,
+    pub(crate) wave_lane_min: Option<u32>,
+    pub(crate) wave_lane_max: Option<u32>,
+}
+
+impl D3D12Capabilities {
+    pub(crate) fn shader_model_66(self) -> bool {
+        self.shader_model.is_some_and(|model| model >= D3D_SHADER_MODEL_6_6.0)
+    }
+
+    pub(crate) fn mesh_shaders(self) -> bool {
+        self.shader_model_66() && self.mesh_shader_tier.is_some_and(|tier| tier != 0)
+    }
+
+    pub(crate) fn wave32(self) -> bool {
+        self.wave_lane_min.zip(self.wave_lane_max)
+            .is_some_and(|(min, max)| min <= 32 && max >= 32)
+    }
+}
+
 pub(crate) struct Host {
     pub(crate) device: ID3D12Device,
+    pub(crate) capabilities: D3D12Capabilities,
     queue: ID3D12CommandQueue,
     fence: ID3D12Fence,
     /// The last value signalled on `fence`, behind the submission lock.
@@ -1059,19 +1085,23 @@ fn create() -> windows::core::Result<Host> {
         // the widest wave the GPU runs: 32 (NVIDIA) gets console wave64 compute programs whose
         // cross-lane code stays in 32-lane halves translated for waves of 32
         let mut o1 = D3D12_FEATURE_DATA_D3D12_OPTIONS1::default();
-        if device
-            .CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS1, (&raw mut o1).cast(), size_of_val(&o1) as u32)
-            .is_ok()
-        {
+        let wave_query_ok = unsafe {
+            device.CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS1,
+                (&raw mut o1).cast(),
+                size_of_val(&o1) as u32,
+            )
+        }.is_ok();
+        if wave_query_ok {
             tracing::info!(min = o1.WaveLaneCountMin, max = o1.WaveLaneCountMax, "host wave lanes");
             victory_shader::emit::set_host_max_wave(o1.WaveLaneCountMax);
             // (RDNA has waves of 32 and 64, the vendor's older cards of 64 alone.)
             let amd = crate::indirect::amd(&device);
             victory_shader::emit::set_host_rdna(amd && o1.WaveLaneCountMin == 32 && o1.WaveLaneCountMax == 64);
         }
-        // Record the actual D3D12 feature level exposed by this adapter. This is
-        // diagnostic groundwork for the legacy-GPU path; do not infer support
-        // from the adapter name or silently lower shader requirements here.
+
+        // Keep the device's queried capabilities together. Later path selection
+        // must use these facts, not an adapter-name heuristic or a forced flag.
         let mut shader_model = D3D12_FEATURE_DATA_SHADER_MODEL {
             HighestShaderModel: D3D_SHADER_MODEL_6_6,
         };
@@ -1081,8 +1111,7 @@ fn create() -> windows::core::Result<Host> {
                 (&raw mut shader_model).cast(),
                 size_of_val(&shader_model) as u32,
             )
-        }
-        .is_ok();
+        }.is_ok();
         let mut options7 = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
         let options7_ok = unsafe {
             device.CheckFeatureSupport(
@@ -1090,12 +1119,21 @@ fn create() -> windows::core::Result<Host> {
                 (&raw mut options7).cast(),
                 size_of_val(&options7) as u32,
             )
-        }
-        .is_ok();
+        }.is_ok();
+        let capabilities = D3D12Capabilities {
+            shader_model: shader_model_ok.then_some(shader_model.HighestShaderModel.0),
+            mesh_shader_tier: options7_ok.then_some(options7.MeshShaderTier.0),
+            wave_lane_min: wave_query_ok.then_some(o1.WaveLaneCountMin),
+            wave_lane_max: wave_query_ok.then_some(o1.WaveLaneCountMax),
+        };
         tracing::info!(
-            shader_model = if shader_model_ok { format!("{:#x}", shader_model.HighestShaderModel.0) } else { "query unavailable".to_owned() },
-            mesh_shader_tier = if options7_ok { options7.MeshShaderTier.0 } else { 0 },
+            shader_model = capabilities.shader_model.map(|v| format!("{v:#x}")).unwrap_or_else(|| "query unavailable".to_owned()),
+            mesh_shader_tier = capabilities.mesh_shader_tier.unwrap_or(0),
             mesh_shader_query_ok = options7_ok,
+            wave_lane_min = capabilities.wave_lane_min.unwrap_or(0),
+            wave_lane_max = capabilities.wave_lane_max.unwrap_or(0),
+            original_shader_path = capabilities.shader_model_66(),
+            original_mesh_path = capabilities.mesh_shaders(),
             "host D3D12 compatibility capabilities"
         );
         let messages = debug
@@ -1149,6 +1187,7 @@ fn create() -> windows::core::Result<Host> {
         }
         Ok(Host {
             device,
+            capabilities,
             queue,
             fence,
             submitted: Mutex::new(0),
@@ -4211,36 +4250,17 @@ impl Host {
     /// Whether the host runs mesh shaders at shader model 6.6 (translated
     /// mesh shaders need both); logged once.
     pub(crate) fn mesh_shaders(&self) -> bool {
-        static MESH: OnceLock<bool> = OnceLock::new();
-        *MESH.get_or_init(|| {
-            let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
-            let mut model = D3D12_FEATURE_DATA_SHADER_MODEL {
-                HighestShaderModel: D3D_SHADER_MODEL_6_6,
-            };
-            // SAFETY: each query writes its own structure of the given size.
-            let ok = unsafe {
-                self.device
-                    .CheckFeatureSupport(
-                        D3D12_FEATURE_D3D12_OPTIONS7,
-                        (&raw mut options).cast(),
-                        size_of_val(&options) as u32,
-                    )
-                    .is_ok()
-                    && self
-                        .device
-                        .CheckFeatureSupport(
-                            D3D12_FEATURE_SHADER_MODEL,
-                            (&raw mut model).cast(),
-                            size_of_val(&model) as u32,
-                        )
-                        .is_ok()
-            };
-            let mesh = ok
-                && options.MeshShaderTier != D3D12_MESH_SHADER_TIER_NOT_SUPPORTED
-                && model.HighestShaderModel.0 >= D3D_SHADER_MODEL_6_6.0;
-            tracing::info!(mesh, "host mesh shader support");
-            mesh
-        })
+        self.capabilities.mesh_shaders()
+    }
+
+    /// Whether this device can use the current shader-model-6.6 path.
+    pub(crate) fn shader_model_66(&self) -> bool {
+        self.capabilities.shader_model_66()
+    }
+
+    /// Whether the device supports a 32-lane wave, used by shader translation.
+    pub(crate) fn wave32(&self) -> bool {
+        self.capabilities.wave32()
     }
 
     /// Whether the host GPU supports the depth bounds test; logged once.
