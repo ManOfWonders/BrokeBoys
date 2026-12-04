@@ -100,6 +100,7 @@ fn require_original_shader_model(device: &ID3D12Device) -> windows::core::Result
             ),
         ));
     }
+    require_original_binding_model(device)?;
     Ok(())
 }
 
@@ -139,7 +140,6 @@ fn require_original_binding_model(device: &ID3D12Device) -> windows::core::Resul
                 )
             })?;
     }
-    require_original_binding_model(device)?;
     Ok(())
 }
 
