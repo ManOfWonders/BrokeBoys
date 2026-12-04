@@ -521,3 +521,6 @@ The CPU remap planner now exposes a checked word-index contract for its five-dwo
 #### Unified legacy resource-heap range layout (2026-12-04)
 
 The CPU-side legacy descriptor planner now calculates non-overlapping CBV, SRV and UAV regions inside one combined shader-visible resource heap. Each region retains its own typed-null descriptor at local index zero; its base offset lets a descriptor table address the corresponding typed range without binding multiple CBV/SRV/UAV heaps. Samplers remain in their separate heap. The layout rejects empty typed ranges and checked-arithmetic overflow, and it validates class-local indices before converting them to combined-heap indices. This is still layout metadata only: no D3D12 heap is allocated or copied, no root descriptor tables are emitted, and no shader remap is connected.
+
+
+The legacy descriptor planner's whole-heap metadata snapshot now takes the host heap's striped slot-write locks in a stable order before reading descriptor classes and raw-twin state. This prevents those sidecars from being sampled across concurrent slot updates. It is not yet a GPU-safe descriptor generation: the locks are released after metadata capture, so the future generation builder must keep an equivalent barrier while copying source descriptors and retaining their resources.
