@@ -1,6 +1,6 @@
 # BrokeBoys — making VIctory work on lower-end PCs
 
-BrokeBoys is a work-in-progress fork of [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play the game on lower-end computers—not just high-end gaming PCs.
+BrokeBoys is a work-in-progress fork of [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
 
 We are working on reducing CPU overhead, system RAM use, and video-memory use while improving rendering and keeping the game stable. The long-term goal is to make the game accessible to as many people as possible across a wider range of PC hardware.
 
