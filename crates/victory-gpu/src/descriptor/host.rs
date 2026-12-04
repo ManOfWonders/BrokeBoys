@@ -3443,13 +3443,27 @@ impl HostHeap {
         }
     }
 
-    /// A point-in-time CPU mapping of the descriptor classes currently mirrored
-    /// for this heap. The future legacy binding path must version and retain
-    /// the associated GPU descriptor storage before submitting any work.
+    /// A point-in-time CPU mapping of the descriptor classes and raw twins
+    /// currently mirrored for this heap. Raw twins occupy their own SRV
+    /// entries in the compact map; a CBV or structured/typed buffer's normal
+    /// descriptor must never be mistaken for its raw byte-address view.
+    ///
+    /// This is still only a CPU snapshot. The class and twin sidecars are
+    /// sampled separately, so callers must not submit it to the GPU. The
+    /// legacy implementation must capture them under a generation boundary,
+    /// copy descriptors into immutable typed heaps, upload the remap, and
+    /// retain that complete generation until every referencing submission
+    /// has completed.
     #[allow(dead_code)]
     pub(crate) fn legacy_map(&self) -> super::legacy::LegacyDescriptorMap {
         let kinds = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
-        super::legacy::LegacyDescriptorMap::new(&kinds)
+        let twins: Vec<bool> = self
+            .twins
+            .iter()
+            .take(self.count as usize)
+            .map(|made| made.load(std::sync::atomic::Ordering::Acquire))
+            .collect();
+        super::legacy::LegacyDescriptorMap::new_with_raw_twins(&kinds, &twins)
     }
 
     /// Whether slot `index` was made from no record: what [`HostHeap::mirror`]
