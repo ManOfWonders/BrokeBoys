@@ -524,3 +524,8 @@ The CPU-side legacy descriptor planner now calculates non-overlapping CBV, SRV a
 
 
 The legacy descriptor planner's whole-heap metadata snapshot now takes the host heap's striped slot-write locks in a stable order before reading descriptor classes and raw-twin state. This prevents those sidecars from being sampled across concurrent slot updates. It is not yet a GPU-safe descriptor generation: the locks are released after metadata capture, so the future generation builder must keep an equivalent barrier while copying source descriptors and retaining their resources.
+
+
+### Legacy descriptor-generation source requirement
+
+The CPU copy planner now bounds-checks every planned source descriptor index, including raw-twin offsets. The current mirrored host heap is shader-visible, so it cannot be used as the source of CPU-timeline D3D12 descriptor copies. A persistent CPU-visible descriptor mirror (or another valid source strategy) must be synchronized with title-slot and raw-twin writes before immutable legacy descriptor generations can be built. The per-thread staging descriptors are temporary scratch storage, not a generation-wide source heap. Legacy remains disabled until this and submission-safe generation ownership, shader remapping, typed root tables and mesh fallback are implemented.
