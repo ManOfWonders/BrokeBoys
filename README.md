@@ -164,6 +164,28 @@ The following are the main implementation areas this fork works on or carries fo
 - **Small-GPU texture residency policy:** eligible idle title-filled textures are considered for reclamation earlier on GPUs with 12 GiB or less.
 - **Memory diagnostics:** optional memory-map and card-accounting switches help investigate host RAM and GPU-resource usage.
 
+
+## D3D12 hardware paths
+
+Older-GPU compatibility is being developed as a separate capability-selected path,
+not by weakening the existing high-performance renderer. Where the adapter and
+D3D12 runtime support the current features, the preferred path keeps Shader
+Model 6.6, directly indexed descriptor heaps, and mesh shaders. That path remains
+the performance target for newer GPUs.
+
+A legacy path will be used only when its required features are genuinely
+available. It needs its own shader output and resource-binding strategy (for
+example, descriptor tables instead of directly indexed heaps), plus a supported
+fallback for mesh-shader work. If a title workload cannot be represented safely
+on the legacy path, the runtime must report that limitation rather than silently
+selecting an invalid pipeline. An explicit profile option may be added for
+diagnostics, but automatic selection must be based on queried capabilities.
+
+The two paths must be tested independently. The high-performance path must retain
+its current feature set and must not take a compatibility penalty when running on
+hardware that supports it. The legacy path is still in development; no additional
+GPU family is claimed as supported until builds and hardware tests pass.
+
 ## Credits
 
 This is a tree of other people's work with more on top. The history is kept, and
