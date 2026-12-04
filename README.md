@@ -537,3 +537,8 @@ The host descriptor heap can allocate a same-sized, non-shader-visible CPU mirro
 
 
 The host also exposes a lock-held source-snapshot callback for future generation construction. It keeps title-slot writes blocked while the class/raw-twin map is captured, resource references are cloned, and the caller copies descriptors from the CPU-only mirror. The callback must finish the copies and retain the resource clones before returning. This is not yet an active legacy generation or a supported Legacy launch mode.
+
+
+### Legacy descriptor generation preparation
+
+The opt-in persistent CPU-visible descriptor mirror now exposes its raw-twin region base to the generation callback, alongside the source heap, descriptor increment, coherent map and cloned resource holds. The planner also provides `checked_copy_plan`, which resolves every normal and raw-twin source index against the actual source heap length and rejects the whole plan if any entry is invalid. These are generation-builder prerequisites only; no typed shader-visible generation is bound by the renderer yet.
