@@ -1,5 +1,9 @@
 # BrokeBoys — making VIctory work on lower-end PCs
 
+<p align="center">
+  <img src="docs/assets/brokeboys-mood.jpg" alt="BrokeBoys mascot mood" width="180" />
+</p>
+
 BrokeBoys is a work-in-progress fork of fxceless’s fork of victory + [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
 
 We are working on reducing CPU overhead, system RAM use, and video-memory use while improving rendering and keeping the game stable. The long-term goal is to make the game accessible to as many people as possible across a wider range of PC hardware.
@@ -545,3 +549,8 @@ The opt-in persistent CPU-visible descriptor mirror now exposes its raw-twin reg
 
 
 Selecting `-D3D12Path Legacy` now automatically requests the persistent non-shader-visible descriptor source mirror needed by the legacy generation builder. `VICTORY_LEGACY_DESCRIPTOR_MIRROR=1` can also request that mirror while testing the Original path. This only prepares source descriptors; Legacy still fails closed until typed shader-visible heaps, descriptor-table shader remapping, root-signature integration and mesh fallback are complete.
+
+
+### First shader-visible legacy generation: sampler heap (2026-12-04)
+
+Added an initial real D3D12 generation builder for the sampler path. It allocates a shader-visible sampler heap, initializes typed slot zero with the project's point/clamp null sampler, validates the full copy plan against the persistent CPU-visible mirror, copies each sampler descriptor into its compact destination index, and carries cloned resource references in the returned generation. Construction runs inside `with_legacy_source`, so all title-visible descriptor write stripes remain held through the copies. The returned `LegacySamplerGeneration` owns the heap and must be retained by every command list that binds it until GPU completion. It is currently an unused building block: command-list binding, generation caching/retirement, and the combined CBV/SRV/UAV resource heap are not yet wired into the renderer.
