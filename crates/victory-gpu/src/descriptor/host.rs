@@ -3523,6 +3523,8 @@ impl HostHeap {
     /// Runs a generation-construction callback while title-slot writers are
     /// excluded. The callback receives the persistent CPU-only source heap,
     /// its start handle, a coherent class/twin map, and cloned resource holds.
+    /// It also receives the raw-twin region base (None when absent), so
+    /// copy plans can be fully bounds-checked before issuing D3D12 copies.
     /// It must copy every planned descriptor and move the resource clones into
     /// the returned generation before this method releases the write barrier.
     /// Dynamic slots are intentionally outside this title-slot snapshot.
@@ -3533,6 +3535,7 @@ impl HostHeap {
             &ID3D12DescriptorHeap,
             D3D12_CPU_DESCRIPTOR_HANDLE,
             u32,
+            Option<u32>,
             &super::legacy::LegacyDescriptorMap,
             Vec<ID3D12Resource>,
         ) -> R,
@@ -3558,6 +3561,7 @@ impl HostHeap {
             source,
             D3D12_CPU_DESCRIPTOR_HANDLE { ptr: source_cpu },
             self.legacy_source_count,
+            (self.raw != 0).then_some(self.raw),
             &map,
             resources,
         ))
