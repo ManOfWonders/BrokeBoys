@@ -2880,6 +2880,7 @@ impl HostHeap {
         }
         self.clear_twin(index);
         self.keep(index, None);
+        self.note_legacy_kind(index, None);
     }
 
     /// Where the raw twin of slot `index` is made.
@@ -3036,6 +3037,7 @@ impl HostHeap {
         self.put(index);
         self.clear_twin(index);
         self.keep(index, None);
+        self.note_legacy_kind(index, Some(super::legacy::DescriptorKind::Uav));
     }
 
     /// The shader-visible handle of slot `index`.
@@ -3070,6 +3072,7 @@ impl HostHeap {
                 .CreateConstantBufferView(Some(&desc), self.at(index))
         };
         self.put(index);
+        self.note_legacy_kind(index, Some(super::legacy::DescriptorKind::Cbv));
         // A program that reads it as raw bytes reads its twin.
         let twin = self.twin(index).filter(|_| desc.SizeInBytes > 0);
         if let Some(twin) = twin {
@@ -3143,6 +3146,7 @@ impl HostHeap {
         }
         self.twin_made(index, true);
         self.keep(index, Some(buffer.clone()));
+        self.note_legacy_kind(index, Some(super::legacy::DescriptorKind::Cbv));
         true
     }
 
@@ -3414,6 +3418,13 @@ impl HostHeap {
             }
             self.twin_made(index, kept.is_some() && twinned(&view));
             self.keep(index, kept.flatten());
+            // The legacy planner follows the same successful mirror point as
+            // the live descriptor write. A deferred buffer/texture gets a
+            // typed null in the host heap, but retains its logical class so
+            // shaders cannot accidentally index another typed range.
+            if kept.is_some() || !self.sampler {
+                self.note_legacy_kind(index, Some(super::legacy::kind_of_view(&view)));
+            }
             self.quick_is(index, if later { 0 } else { key });
             drop(held);
             self.unmake_stale(index, stale);
