@@ -312,9 +312,15 @@ and compare frame captures and the existing per-category timing counters.
   It is a stand-in for the title's ray-traced diffuse lighting, not a full
   global-illumination solution; it has limited off-screen information and
   approximates occlusion. The room transition, low-light and long-run
-  brightness behavior need a controlled comparison of the stand-in, its
-  settle/jump settings, and the title's ray-traced path before changing its
-  strength or temporal response.
+  brightness behavior need a controlled comparison against the title's
+  ray-traced path. The default temporal transition now uses
+  `VICTORY_AMBIENT_SETTLE=250,3,1`: a greater-than-3x change in estimated
+  scene light is followed immediately, and for one second the title's old
+  resolve is capped by the new estimate before the cap eases back to 4x.
+  This targets stale bright/dark probe history after a room transition. Set
+  the third value to 0 to restore the previous uncapped transition behavior.
+  The low-light estimate still depends on visible radiance, so rooms whose
+  indirect light is entirely off-screen may remain too dark.
 
 - **Textures appearing late while streaming:** `texture.rs` notes that
   changed textures are detiled and uploaded as whole textures, and that
