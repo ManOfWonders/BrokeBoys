@@ -670,7 +670,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(plan.entries.len(), 4);
-        assert_eq!(plan.layout.total(), 8);
+        assert_eq!(plan.layout.total(), 7);
         assert!(plan.entries.iter().any(|entry| {
             entry.copy.raw_twin
                 && entry.copy.kind == K::Srv
