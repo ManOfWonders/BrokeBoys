@@ -68,6 +68,25 @@ older D3D12 adapters and runtimes. It is not a claim that a GPU family is suppor
   and sampler heaps. Legacy root signatures must omit those flags and declare the actual
   typed descriptor ranges used by each pipeline.
 
+
+## Current source integration checkpoint (2026-12-04)
+
+The host descriptor mirror now records the logical descriptor class beside each mirrored
+title slot. It classifies constant, shader-resource, unordered-access, sampler, console
+sampler and placed SRV/UAV records. Explicit nullification and disappearance of a mirrored
+record clear the class. Deferred records retain their class while the existing mirror path
+uses its typed null. Dynamic CBV/UAV helper writes annotate the class when the index lies
+inside the title-slot region.
+
+`HostHeap::legacy_map()` creates a CPU-only mapping snapshot from that sidecar. The sidecar
+does not own resources and does not change the existing descriptor resource holds or
+submission-retirement behavior. This is the first live-mirroring connection, **not** the
+legacy descriptor-table implementation: it does not populate compact D3D12 heaps, upload a
+GPU mapping buffer, map raw-buffer twins into their own SRV range, or make the snapshot safe
+for in-flight GPU consumption. The map can change when the title rewrites a slot, so the
+next stage must introduce immutable map/descriptor generations and retain each generation
+until every submission that references it has completed.
+
 ## Automated checks to add
 
 - Mapping tests: every source slot maps to exactly one class-local destination; reverse
@@ -122,6 +141,8 @@ the build says they are available.
 
 ## Validation status
 
+- Descriptor class tracking in the live host mirror: **implemented as CPU metadata**.
+- Compact typed D3D12 heaps, raw-twin remapping and submission-safe GPU map generations: **not implemented**.
 - Descriptor-table implementation: **not implemented**.
 - Legacy shader emitter: **not implemented**.
 - Mesh-shader fallback: **not implemented**.
