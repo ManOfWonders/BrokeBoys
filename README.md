@@ -1,66 +1,34 @@
-# BrokeBoys, a project that works to make VIctory by marvisak work for lower end computers
+# BrokeBoys — making VIctory work on lower-end PCs
 
-A fork of [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer
-that runs an Xbox Series title natively on Windows from files the user supplies.
+BrokeBoys is a work-in-progress fork of [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play the game on lower-end computers—not just high-end gaming PCs.
 
-## The goal
+We are working on reducing CPU overhead, system RAM use, and video-memory use while improving rendering and keeping the game stable. The long-term goal is to make the game accessible to as many people as possible across a wider range of PC hardware.
 
-**A stable 30 fps or more without ray tracing, then as high a frame rate and as
-low frame times as the PC allows**, on an AMD RX 5700 XT first and on PCs with
-16gb or more, of RAM.
+**Project status: IN PROGRESS.** The changes in this fork are experimental. They have not yet been validated across lower-end target PCs, and the memory/performance policies still need testing on real hardware. Do not treat this README as a claim that the game currently runs well on every PC or that a particular frame rate is guaranteed.
 
-The way there is **porting, not emulating**: patching the title's renderer so it
-behaves the way a PC renderer does, rather than having the layer watch and copy
-the console's shared memory every frame. Shaders are translated ahead of time
-into a versioned store that is kept between builds. Ray tracing stays optional
-and off by default. The picture comes after the frame rate: texture pop-in and
-lighting that is too bright or too dark when walking indoors are next in line.
+This repository contains no game files, code or assets. You need your own copy of the game and the files required by VIctory. BrokeBoys is an independent community project and is not affiliated with or endorsed by the game's developer or publisher.
 
-**This repository contains no game files, code or assets.** You need your own
-copy of the game. It is not affiliated with or endorsed by the game's developer
-or publisher.
+## What we are trying to improve
 
-## Where it stands (2026-11-26)
+- **Lower system-RAM use:** reduce large allocations, release unused caches sooner, and respond to memory pressure instead of retaining everything.
+- **Lower video-memory use:** reclaim eligible idle textures sooner and avoid keeping unnecessary GPU resources resident.
+- **Less CPU overhead:** make command recording, resource tracking, and submission work more efficient and use multiple CPU threads where it is safe.
+- **Smoother loading and rendering:** improve shader/pipeline preparation and texture uploads to reduce avoidable stalls.
+- **More hardware flexibility:** keep optional features such as ray tracing configurable and provide lower-resolution/profile options where supported.
 
-The measurements below come from one Windows 11 PC with an Intel i9-12900K,
-64 GB of system RAM and a Radeon RX 7900 XTX (24 GB of dedicated video memory).
-Ray tracing was off for these runs.
+## Current status
 
-| | |
-|---|---|
-| City street, Series S profile, renderer patches 1, 2, 5, 6 and 7 on | about 45 ms a frame (about 22 fps, 44.9 ms in run merge-5) |
-| Same, patches 1, 2, 5 and 6 | 45.6 ms, p95 47 ms |
-| Same, patches 1, 2 and 5 | 47.3 ms (about 21 fps), p95 49 ms |
-| Series X profile, patches 1+2 | about 53 ms (about 19 fps) |
-| Same scene before the patches | 57-75 ms (13-17 fps) |
-| Shaders the title uses that translate | all of them (25,790 of 25,985; the rest are unused geometry shaders) |
-| Memory | about 30 GB of private memory, 10.5 GB of VRAM: **64 GB of RAM recommended** for now |
+The project is actively being optimized. Some changes are already in the source and launch options; others remain experimental or need runtime validation. **Lower-end hardware testing is still in progress / untested.** We will update this README as changes are verified.
 
-It started at 280 ms a frame in the same scenes three days earlier. What sets
-the frame now is the one thread that submits the title's work to the card
-(about 40 ms); the card itself needs about 36 ms and now waits about 7 ms a frame with nothing queued.
-
-### Reports from other GPUs
-
-| GPU and build | What the contributor observed |
-|---|---|
-| Radeon RX 9060 XT (16 GB), `cd8dfc0` with local changes | In the same Series X interior at 1080p, the game averaged 19.8 fps with ray tracing off and 15.6 fps with it on. Indirect lighting showed white patches and dark smears. [Run settings and results](https://github.com/Belobug/VIctory-Belobug-AMD/issues/313) |
-| GeForce RTX 3090 (24 GB), `a-publier@cd8dfc0` | The prison rendered. Two warm Series S runs averaged 545 and 532 ms per frame. The contributor reported 10.0 and 10.2 GB of VRAM in those runs. [Run settings and results](https://github.com/Belobug/VIctory-Belobug-AMD/issues/333) |
-| Intel Arc B580 (12 GB), revision unreported | Startup and initial menu navigation worked. Further menu interaction slowed to about 0.7 fps before D3D12 device removal. [Crash report](https://github.com/Belobug/VIctory-Belobug-AMD/issues/98) |
-
-The 10.5 GB of VRAM in the RX 7900 XTX table is the usage reported for that run.
-Memory use and frame time depend on the scene and settings. The [ray-tracing notes](docs/fork-ray-tracing.md)
-describe which lighting paths run and the remaining rendering issues.
-
-### Renderer patches (off by default while they are tested)
+### Renderer patches (experimental; off by default)
 
 | Switch | What it does |
 |---|---|
-| `VICTORY_PORT_CONSTANTS=1` | The title's 174 MB constants heap is read by the card where the title writes it: no uploads, no fills |
-| `VICTORY_PORT_DESCRIPTORS=1` | The title's descriptor-table stores are patched (byte-checked) to report the slots they write, instead of a scan of ~600,000 slots a frame |
-| `VICTORY_PORT_CBV=1` | Translated shaders read constant buffers in place as raw bytes (~22,000 fills a frame to none; -4.7 ms) |
-| `VICTORY_PORT_GUARD=1` | The write guards' lock is shared by faults and refreshes, with a claim per 64 KiB block; the submission's planning runs beside it (title threads' waits 29 ms to ~2 ms a frame; -2 ms) |
-| `VICTORY_PORT_JOURNAL=1` | The heaps' records are asked for at the title's submit, and the journal's notes are split into 64 parts with locks of their own (the submit thread's waits ~5 ms + 1 ms to ~0.3 ms; -1 to -3 ms) |
+| `VICTORY_PORT_CONSTANTS=1` | Lets the card read the title's constants heap where the title writes it, avoiding the usual upload/fill path |
+| `VICTORY_PORT_DESCRIPTORS=1` | Tracks title descriptor-table writes (with byte checks) instead of repeatedly scanning the full table |
+| `VICTORY_PORT_CBV=1` | Lets translated shaders read constant buffers in place as raw bytes, avoiding repeated fills |
+| `VICTORY_PORT_GUARD=1` | Shares write-guard coordination between faults and refreshes, tracks claims by 64 KiB block, and moves submission planning alongside that work |
+| `VICTORY_PORT_JOURNAL=1` | Collects heap records at submission and splits journal tracking into independently locked parts |
 
 ### Other switches
 
@@ -74,7 +42,7 @@ describe which lighting paths run and the remaining rendering issues.
 | `VICTORY_RESIDENCY=1` | Enables once-per-second system-RAM/commit-pressure checks; on PCs with 32 GB RAM or less, uses the smaller-PC budgets and releases idle scratch/staging memory under pressure |
 | `VICTORY_KBM_GTA=1` | Optional GTA V PC-style keyboard and mouse mapping on the stand-in pad: `F2` or `` ` `` (`~`) toggles mouse-look and auto-hides the cursor while locked (`Esc`/`P`/focus loss unlocks and restores it), LMB/RMB = RT/LT, MMB/`C` = R3, `Shift` = A, `Space` = X, `R` = B, `F` = Y, `Tab` = LB, `Q` = RB, `Ctrl` = L3, `E` = D-pad Right, `V` = View. Tune with `VICTORY_MOUSE_SENS` (default `1.0`) and `VICTORY_MOUSE_INVERT_Y=1` (or pass via `scripts\play.ps1 -More @{VICTORY_KBM_GTA='1'}`) |
 
-What is known to be wrong:
+## Known issues and work still in progress
 
 - Trees, signs and far objects flicker in the distance in some places.
 - Lighting is too bright or too dark after walking indoors, until the title has
@@ -84,27 +52,26 @@ What is known to be wrong:
   (`victory warm` makes them ahead).
 - Recording a frame in the world makes the title's own watchdog end it.
 
-## Memory use on smaller-RAM PCs
+## Memory optimization work
 
-The current reference run used about 30 GB of private memory on a 64 GB PC; it is not a measured result on a 16 GB system. The memory investigation records 9 GB in command-list allocators, 7 GB in Windows allocations and 4 GB in upload allocations in a separate 40–46 GB run. A host list was measured at about 0.68 MB of private memory in one run, and the title creates roughly 632 lists at startup. The code already creates each list's optional prelude lazily; the remaining allocator cost is largely driver-managed command memory, so changing allocator lifetimes needs runtime validation.
+Memory reduction is a major focus of BrokeBoys. The following controls and source changes are included in this fork:
 
-For a PC with 16 GB of system RAM, use the smaller-PC memory policy when launching:
+- `VICTORY_RESIDENCY=1` enables periodic system-RAM and commit-pressure checks. It is opt-in and off by default.
+- On systems with 32 GiB of RAM or less, the smaller-PC policy limits idle scratch retention, reduces the empty staging-pool allowance under pressure, and throttles texture prefetch as memory headroom falls.
+- Unused staging/cache allocations on smaller hosts can be released after a shorter idle period.
+- On GPUs with 12 GiB or less, eligible idle title-filled textures begin reclaiming sooner as local video-memory use rises.
+- When RAM pressure rises on a host with 32 GiB or less and `VICTORY_RESIDENCY=1` is enabled, the policy targets up to 512 MiB of idle title-memory window copies (and a smaller target at critical pressure). Copies still referenced by command lists or descriptor slots are protected.
+- The diagnostics options below can report host-memory, texture-copy, and card-accounting information to help identify what is using memory.
 
-```powershell
-scripts\play.ps1 -Exe <path of your copy's executable> -More @{VICTORY_RESIDENCY='1'}
-```
+These policies trade some caching for lower memory retention. A resource may need to be recreated or copied again when used later, which can affect stutter or frame time. **The size of any real-world RAM/VRAM reduction is not yet established on lower-end PCs.** We need Windows builds and repeatable in-game tests before claiming measured improvements.
 
-This is a conservative memory-management mode, not a promise that the game will fit in 16 GB. On systems with 32 GB of RAM or less, it caps idle scratch retention at 128 MiB, reduces the staging pool to one 64 MiB block under pressure (zero at critical commit pressure), and throttles texture prefetch as headroom falls. The updated policy also lets unused system-RAM staging/cache allocations go after 5 seconds on these smaller hosts, and starts reclaiming idle title-filled textures sooner on GPUs with 12 GiB or less. When RAM pressure rises, it now targets at most 512 MiB of idle copies of title-memory windows outside buffers; the cap is only applied to copies no command list or descriptor slot still references. Resources still referenced by a command list or descriptor slot are not reclaimed. This can cause some windows to be copied again when used later, so compare stability and frame times with and without it. `VICTORY_RESIDENCY` remains opt-in and is off by default.
-
-For a memory investigation, use a diagnostics build and capture the host-memory
-and texture-copy accounting lines in the log:
+For a memory investigation, use a diagnostics build and capture the host-memory and texture-copy accounting lines in the log:
 
 ```powershell
 scripts\play.ps1 -Exe <path of your copy's executable> -Build diag -More @{VICTORY_RESIDENCY='1'; VICTORY_MEMORY_MAP='1'; VICTORY_CARD_ACCOUNTING='1'}
 ```
 
-The accounting switches can add diagnostic work. Compare the same scene and
-play time between runs; see [the memory root-cause audit](docs/findings.md).
+The accounting switches can add diagnostic work. Compare the same scene and play time between runs; see [the memory root-cause audit](docs/findings.md).
 
 ## How to run it
 
@@ -165,9 +132,9 @@ Commands, debugging switches and upstream's own description:
 [docs/README-fxceless.md](docs/README-fxceless.md). Every `VICTORY_...` switch is
 described in a comment where it is read.
 
-## What is different here
+## What this fork adds to VIctory
 
-In short; the reasons and the measurements are in [docs/findings.md](docs/findings.md).
+The following are the main implementation areas this fork works on or carries forward. Some ideas and components come from upstream VIctory and other credited community forks; see [Credits](#credits) and [docs/findings.md](docs/findings.md) for attribution and technical details. This list describes included work, not a claim that every item is finished or fully tested on lower-end hardware.
 
 - **List calls are written down, not carried out, on the title's threads**
   (`VICTORY_THIN`): eight threads of ours translate them.
@@ -186,6 +153,10 @@ In short; the reasons and the measurements are in [docs/findings.md](docs/findin
   to title memory (from fxceless and Geckomacabre, on by default here).
 - **Frame record and replay** with per-pass times and shader variants compared
   turn by turn ([docs/replay.md](docs/replay.md)).
+- **Memory-pressure handling for smaller PCs** (`VICTORY_RESIDENCY`): periodic RAM/commit checks, smaller scratch and staging retention targets, texture-prefetch throttling, and earlier cleanup of eligible idle resources.
+- **Idle title-memory window budgeting:** on smaller hosts with the residency policy enabled, idle copies are limited during RAM pressure while copies still referenced by GPU work remain protected.
+- **Small-GPU texture residency policy:** eligible idle title-filled textures are considered for reclamation earlier on GPUs with 12 GiB or less.
+- **Memory diagnostics:** optional memory-map and card-accounting switches help investigate host RAM and GPU-resource usage.
 
 ## Credits
 
