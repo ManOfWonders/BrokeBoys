@@ -63,13 +63,8 @@ impl LegacyDescriptorShape {
                 buffer: true,
                 ..Self::default()
             },
-            super::View::Shader(resource, desc) => {
-                let buffer = crate::resource::buffer_bytes(*resource as crate::object::This).is_some();
-                Self::from_words(desc.as_ref(), buffer)
-            }
-            super::View::Unordered(resource, _, desc) => {
-                let buffer = crate::resource::buffer_bytes(*resource as crate::object::This).is_some();
-                Self::from_words(desc.as_ref(), buffer)
+            super::View::Shader(_, desc) | super::View::Unordered(_, _, desc) => {
+                Self::from_words(desc.as_ref(), false)
             }
             super::View::Placed(unordered, resource, desc) => {
                 let buffer = resource[0] == 1;
@@ -89,7 +84,7 @@ impl LegacyDescriptorShape {
         Self {
             format: Some(words[0]),
             dimension: Some(words[1]),
-            buffer,
+            buffer: buffer || words[1] == 1,
         }
     }
 }
