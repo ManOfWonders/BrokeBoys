@@ -179,6 +179,8 @@ pub(crate) struct HostHeap {
     /// after the corresponding host slot has been made/nullified; snapshots
     /// are CPU metadata and are not consumed by submitted GPU work yet.
     legacy_kinds: Mutex<Vec<Option<super::legacy::DescriptorKind>>>,
+    /// Shape metadata paired with each logical descriptor class for typed-null generation.
+    legacy_shapes: Mutex<Vec<Option<super::legacy::LegacyDescriptorShape>>>,
     /// The same for a slot whose descriptor is made and stays (else 0): what
     /// [`HostHeap::mirror`] asks first, without the lock. Changed under it.
     quick: Vec<std::sync::atomic::AtomicU64>,
@@ -1812,6 +1814,7 @@ impl HostHeap {
                 .collect(),
             made: Made::new(count as usize),
             legacy_kinds: Mutex::new(vec![None; count as usize]),
+            legacy_shapes: Mutex::new(vec![None; count as usize]),
             quick: (0..count).map(|_| std::sync::atomic::AtomicU64::new(0)).collect(),
             copied: Mutex::new(Vec::new()),
             waiting: Mutex::default(),
@@ -2951,7 +2954,7 @@ impl HostHeap {
         }
         self.clear_twin(index);
         self.keep(index, None);
-        self.note_legacy_kind(index, None);
+        self.note_legacy(index, None, None);
     }
 
     /// Where the raw twin of slot `index` is made.
@@ -3115,7 +3118,7 @@ impl HostHeap {
         self.put(index);
         self.clear_twin(index);
         self.keep(index, None);
-        self.note_legacy_kind(index, Some(super::legacy::DescriptorKind::Uav));
+        self.note_legacy(index, Some(super::legacy::DescriptorKind::Uav), Some(super::legacy::LegacyDescriptorShape { format: Some(DXGI_FORMAT_R32_TYPELESS.0 as u32), dimension: Some(D3D12_UAV_DIMENSION_BUFFER.0 as u32), buffer: true }));
     }
 
     /// The shader-visible handle of slot `index`.
@@ -3150,7 +3153,7 @@ impl HostHeap {
                 .CreateConstantBufferView(Some(&desc), self.at(index))
         };
         self.put(index);
-        self.note_legacy_kind(index, Some(super::legacy::DescriptorKind::Cbv));
+        self.note_legacy(index, Some(super::legacy::DescriptorKind::Cbv), Some(super::legacy::LegacyDescriptorShape { format: None, dimension: None, buffer: true }));
         // A program that reads it as raw bytes reads its twin.
         let twin = self.twin(index).filter(|_| desc.SizeInBytes > 0);
         if let Some(twin) = twin {
@@ -3224,7 +3227,7 @@ impl HostHeap {
         }
         self.twin_made(index, true);
         self.keep(index, Some(buffer.clone()));
-        self.note_legacy_kind(index, Some(super::legacy::DescriptorKind::Cbv));
+        self.note_legacy(index, Some(super::legacy::DescriptorKind::Cbv), Some(super::legacy::LegacyDescriptorShape { format: None, dimension: None, buffer: true }));
         true
     }
 
@@ -3407,7 +3410,7 @@ impl HostHeap {
             } else if for_draw {
                 // Left for later and stale since: out of the sets and the stride table.
                 let _ = self.note_buffer(index, None, false);
-                self.note_legacy_kind(index, None);
+                self.note_legacy(index, None, None);
             }
             return None;
         };
@@ -3522,7 +3525,7 @@ impl HostHeap {
             // typed null in the host heap, but retains its logical class so
             // shaders cannot accidentally index another typed range.
             if kept.is_some() || !self.sampler {
-                self.note_legacy_kind(index, Some(super::legacy::kind_of_view(&view)));
+                self.note_legacy(index, Some(super::legacy::kind_of_view(&view)), Some(super::legacy::LegacyDescriptorShape::from_view(&view)));
             }
             self.quick_is(index, if later { 0 } else { key });
             drop(held);
@@ -3535,9 +3538,17 @@ impl HostHeap {
     /// has been updated. This sidecar never owns a D3D12 resource; resource
     /// lifetime remains governed by `kept`, lists and the submission retire
     /// queue exactly as in the original mirror path.
-    fn note_legacy_kind(&self, index: u32, kind: Option<super::legacy::DescriptorKind>) {
+    fn note_legacy(
+        &self,
+        index: u32,
+        kind: Option<super::legacy::DescriptorKind>,
+        shape: Option<super::legacy::LegacyDescriptorShape>,
+    ) {
         if let Some(slot) = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner()).get_mut(index as usize) {
             *slot = kind;
+        }
+        if let Some(slot) = self.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner()).get_mut(index as usize) {
+            *slot = shape;
         }
     }
 
@@ -3558,6 +3569,7 @@ impl HostHeap {
             u32,
             Option<u32>,
             &super::legacy::LegacyDescriptorMap,
+            &[Option<super::legacy::LegacyDescriptorShape>],
             Vec<ID3D12Resource>,
         ) -> R,
     ) -> Option<R> {
@@ -3572,6 +3584,7 @@ impl HostHeap {
             .map(|made| made.load(std::sync::atomic::Ordering::Acquire))
             .collect();
         let map = super::legacy::LegacyDescriptorMap::new_with_raw_twins(&kinds, &twins);
+        let shapes = self.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner());
         let resources = self
             .kept
             .iter()
@@ -3584,6 +3597,7 @@ impl HostHeap {
             self.legacy_source_count,
             (self.raw != 0).then_some(self.raw),
             &map,
+            &shapes,
             resources,
         ))
     }
@@ -3599,7 +3613,7 @@ impl HostHeap {
         if !self.sampler {
             return None;
         }
-        self.with_legacy_source(|source, source_start, source_count, raw_base, map, resources| {
+        self.with_legacy_source(|source, source_start, source_count, raw_base, map, _shapes, resources| {
             if raw_base.is_some() {
                 return None;
             }
