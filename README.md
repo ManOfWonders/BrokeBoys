@@ -506,3 +506,8 @@ The descriptor-binding source audit is documented in `docs/findings.md`. The leg
 ### Legacy typed-descriptor copy planning (2026-12-04)
 
 The CPU descriptor planner now exposes a deterministic copy plan for each typed legacy range. Each operation identifies the original title slot, compact destination index, descriptor class, and whether the source is the separate raw-buffer twin slot. Null destination zero is intentionally excluded and must be initialized with a correctly typed null descriptor by the future GPU-generation builder. This is still planning metadata only: no D3D12 heap is created or populated, no remap upload is bound, and shader translation does not consume it. Legacy remains disabled.
+
+
+#### Legacy descriptor copy-source resolution (2026-12-04)
+
+The CPU-side legacy copy plan now resolves each copy's source index in the existing mixed host heap. Ordinary descriptors use their title slot; raw-buffer twins use the separately tracked raw-twin base plus that slot, with checked addition. A missing raw-twin region or an overflowing index is rejected instead of wrapping into another descriptor. This is still planning metadata only: it does not create typed D3D12 heaps, upload the remap table, bind descriptor tables, or enable the Legacy renderer.
