@@ -282,6 +282,20 @@ fn spans_quick() -> bool {
     *ON.get_or_init(|| std::env::var_os("VICTORY_SPANS_QUICK").is_none_or(|v| v != "0"))
 }
 
+/// Whether to keep the persistent CPU-visible descriptor mirror used by
+/// legacy descriptor-table generations. Selecting Legacy enables it
+/// automatically; Original keeps the extra heap opt-in.
+fn legacy_mirror_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let explicit = std::env::var("VICTORY_LEGACY_DESCRIPTOR_MIRROR")
+            .is_ok_and(|value| value.trim() == "1");
+        let selected = std::env::var("VICTORY_D3D12_PATH")
+            .is_ok_and(|value| value.trim().eq_ignore_ascii_case("legacy"));
+        explicit || selected
+    })
+}
+
 /// The spans of every view heap made ([`HostHeap::placed`]), for the
 /// texture code, which has no heap at hand ([`next_start`],
 /// [`first_viewed`]).
@@ -1721,11 +1735,7 @@ impl HostHeap {
         // Keep the extra heap and per-write copies opt-in until the legacy
         // renderer is ready to consume generations. The original path pays
         // no additional descriptor-memory or copy cost by default.
-        static LEGACY_MIRROR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let legacy_source = if *LEGACY_MIRROR.get_or_init(|| {
-            std::env::var("VICTORY_LEGACY_DESCRIPTOR_MIRROR")
-                .is_ok_and(|value| value.trim() == "1")
-        }) {
+        let legacy_source = if legacy_mirror_enabled() {
             match make(size, D3D12_DESCRIPTOR_HEAP_FLAG_NONE) {
                 Ok(heap) => Some(heap),
                 Err(error) => {
