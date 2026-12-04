@@ -226,12 +226,19 @@ mesh-shader support. There is no legacy shader-model/resource-binding path or
 mesh-shader lowering fallback yet. Lowering the device check by itself would
 not make those pipelines valid.
 
-The first compatibility step adds a startup diagnostic for the reported
-shader model and mesh-shader tier; wave-lane ranges and directly-indexed root
-signature acceptance are already logged/checked separately. Next work is to
-use one capability description to select a real legacy path, then implement
-descriptor-table binding and mesh-shader fallback where possible. This is
-source groundwork, not evidence that any older GPU now runs the title.
+The runtime now stores one per-device `D3D12Capabilities` snapshot:
+shader model, mesh-shader tier, and wave-lane range. Mesh-shader checks consume
+that snapshot instead of a process-wide `OnceLock`, which could accidentally
+reuse the first device's answer if a second device is created (for example in
+tests). Missing feature queries remain unknown/unsupported rather than being
+guessed. Explicit adapter selection and the default-adapter fallback both
+validate Shader Model 6.6 before returning a device, so an older adapter fails
+early with a clear message instead of reaching pipeline creation and failing
+later.
+
+This is capability groundwork only. It does not add a legacy shader emitter,
+descriptor-table binding, or mesh-shader lowering fallback, and does not claim
+older GPU support.
 
 
 ### Preserve a separate high-performance D3D12 path
