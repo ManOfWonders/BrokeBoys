@@ -295,12 +295,13 @@ pub(crate) fn amd(device: &ID3D12Device) -> bool {
 
 /// Whether a record that does not fit in what is left of its list's budget
 /// takes the rest, so that every record after it runs empty too
-/// (`VICTORY_INDIRECT_REST=0`: it takes nothing, and the next one that fits
-/// runs). A list whose budget one garbage record empties loses all its later
-/// draws, and which record that is may differ from frame to frame. The frame
-/// line says how many records a frame are refused.
+/// (`VICTORY_INDIRECT_REST=1`: preserve the old fail-stop behavior).
+/// Default off: reject only the record that does not fit, then let later
+/// records use any remaining budget. This keeps the hard per-list work cap
+/// while avoiding one oversized or uninitialized indirect record suppressing
+/// unrelated later draws (notably distant world geometry).
 fn rest() -> u32 {
-    u32::from(std::env::var("VICTORY_INDIRECT_REST").map_or(true, |v| v != "0"))
+    u32::from(std::env::var("VICTORY_INDIRECT_REST").is_ok_and(|v| v != "0"))
 }
 
 /// The clamp compiled from `source` (ours, or in the benchmark the one it
