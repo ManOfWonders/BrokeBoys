@@ -3605,7 +3605,7 @@ impl HostHeap {
                 None,
                 source_count,
             )?;
-            let count = map.range_counts()[super::legacy::DescriptorKind::Sampler.index()];
+            let count = map.range_counts()[3];
             if count == 0 || count > 2048 {
                 tracing::warn!(count, "legacy sampler generation exceeds D3D12 heap limits");
                 return None;
@@ -3634,11 +3634,13 @@ impl HostHeap {
             // descriptor. All mapped sampler entries follow it.
             null_sampler(destination_start);
             for (copy, source_index) in plan {
+                let source_offset = source_index.checked_mul(self.step)? as usize;
+                let destination_offset = copy.destination_index.checked_mul(step)? as usize;
                 let source = D3D12_CPU_DESCRIPTOR_HANDLE {
-                    ptr: source_start.ptr.checked_add((source_index * self.step) as usize)?,
+                    ptr: source_start.ptr.checked_add(source_offset)?,
                 };
                 let destination = D3D12_CPU_DESCRIPTOR_HANDLE {
-                    ptr: destination_start.ptr.checked_add((copy.destination_index * step) as usize)?,
+                    ptr: destination_start.ptr.checked_add(destination_offset)?,
                 };
                 // SAFETY: both handles address live sampler heaps; source
                 // indices were checked against the persistent CPU mirror.
