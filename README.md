@@ -566,3 +566,6 @@ The legacy descriptor planner now has a view-shape metadata model that preserves
 
 
 Legacy descriptor shape metadata is now captured alongside descriptor classes for every title-visible slot. The snapshot is taken under the same all-slot write barrier as descriptor copying and resource retention, and includes explicit CBV and raw-buffer UAV metadata from the renderer helper paths. Shape data is exposed to generation builders by original title slot; dynamic scratch slots remain outside this title-heap snapshot. The combined GPU-visible resource heap and shader binding are still not enabled.
+
+
+Legacy descriptor metadata now tracks raw-twin SRV shapes independently from each slot's original view shape. Buffer-view and CBV raw twins are explicitly described as R32_TYPELESS buffer SRVs, while the original CBV/SRV/UAV shape remains in its own sidecar. Nullification clears both records. The generation snapshot lends both arrays under the same all-slot write barrier. This completes the metadata distinction needed for raw-twin null initialization; it does not yet build or bind the combined resource heap.
