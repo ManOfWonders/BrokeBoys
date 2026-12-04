@@ -496,3 +496,15 @@ This establishes the CPU/shader data-layout contract only. The shader emitter do
 D3D12 allows only one CBV/SRV/UAV descriptor heap to be bound at a time. The legacy planner therefore now includes `LegacyResourceHeapLayout`, which places the compact CBV, SRV and UAV ranges consecutively in one resource heap. Each range includes its own typed-null descriptor at local index zero. The per-class table base is the corresponding region offset; class-local remap indices remain valid when paired with that table base. Samplers are intentionally excluded because they occupy the separate sampler heap.
 
 The layout checks that all three resource ranges include at least their null entry, uses checked addition for region boundaries, and rejects local indices outside their class range. Unit tests cover non-overlap, combined indices, sampler separation, null slots, invalid indices and overflow. This is still CPU planning only: it does not allocate or populate GPU-visible heaps, create root signatures, upload remap data, or establish submission-safe descriptor generations. The source descriptor snapshot and mutation synchronization remain unresolved prerequisites.
+
+
+### Legacy descriptor generation synchronization audit (2026-12-04)
+
+The new combined-resource-heap layout is not sufficient to build a safe live generation. The current host descriptor sidecars do not yet provide one atomic snapshot boundary:
+
+- `HostHeap::mirror` serializes a title-slot update with its striped `made` lock, but writes the descriptor, raw twin, retained resource and `legacy_kinds` sidecar at different points in that operation.
+- `legacy_kinds` has its own mutex, while raw-twin presence is stored in separate atomics. `HostHeap::legacy_map` holds the kinds mutex while it samples the twin atomics, but it does not acquire the slot locks or prevent a descriptor rewrite between those reads.
+- Other descriptor-writing helpers, including the list-local copy path and constant-buffer helpers, update descriptors and/or twin state through different code paths. They must be included in any common generation protocol rather than assuming the mirror path is the only writer.
+- A map and its copy plan also need the exact source descriptor contents and referenced resources to remain valid until the typed heap copies complete. A stable class map alone cannot guarantee that.
+
+Do not submit a map made by the current `legacy_map` to GPU work. The next implementation prerequisite is a shared per-heap/per-slot write protocol that covers every descriptor write, class update, raw-twin update and resource hold, followed by immutable generation construction and submission retirement. Taking the existing kinds mutex alone, sampling the atomics twice, or adding an epoch that some writer paths do not increment would create a false sense of consistency. This audit intentionally adds no speculative synchronization or runtime behavior.
