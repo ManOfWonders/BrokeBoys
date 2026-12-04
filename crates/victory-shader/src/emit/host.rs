@@ -85,7 +85,7 @@ fn adapter_desc(device: &ID3D12Device) -> windows::core::Result<DXGI_ADAPTER_DES
     }
 }
 
-fn supports_original_shader_model(model: u32) -> bool {
+fn supports_original_shader_model(model: i32) -> bool {
     model >= D3D_SHADER_MODEL_6_6.0
 }
 
