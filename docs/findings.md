@@ -375,3 +375,8 @@ The Auto and Original selections therefore remain on the original renderer,
 and Legacy must continue to fail closed. Do not lower the shader-model guard
 until the complete alternate emitter and binding implementation exists.
 
+
+
+### Automatic adapter selection guard (2026-12-04)
+
+Source audit found that the default high-performance adapter enumeration accepted a device after checking only Shader Model 6.6, while explicit adapter selection and the final default-device fallback also checked whether the active runtime could serialize the directly-indexed descriptor-heap root-signature flags. That could select an SM 6.6-capable adapter/runtime pair whose runtime still rejects every pipeline's binding model. Automatic enumeration now calls the same complete `require_original_shader_model` guard before accepting a candidate and continues searching when the guard fails. This is an adapter-selection correctness fix, not a legacy renderer implementation. The SM 6.6 emitter, `createHandleFromHeap` operations, directly-indexed root signatures, and mesh-shader requirements remain unchanged.
