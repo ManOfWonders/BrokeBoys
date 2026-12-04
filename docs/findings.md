@@ -482,3 +482,10 @@ This is a CPU planning primitive only. It does not create shader-visible D3D12 h
 The LegacyDescriptorCopy::source_heap_index helper now translates a planned source slot into the actual source-heap index. Ordinary copies resolve to the title slot; raw-twin copies resolve to raw_base + source_slot. A missing raw-twin region and integer overflow return None, preventing a bad plan from silently addressing an unrelated descriptor.
 
 This remains a CPU planning primitive. The runtime still lacks immutable typed descriptor heap generations, GPU remap-buffer upload/binding, submission-retained generation ownership, and shader-side index translation. The Legacy renderer remains disabled and no Windows build or GPU validation was performed.
+
+
+### Legacy shader-remap word indexing (2026-12-04)
+
+The descriptor planner now defines LegacySlotRemap::WORDS_PER_SLOT and checked word-index calculation for each class lane, with a distinct fifth lane for raw-twin SRVs. LegacyDescriptorMap::mapping_word_index additionally rejects source slots outside the captured map. Tests cover all four class lanes, the raw lane, out-of-range source slots, and integer overflow.
+
+This establishes the CPU/shader data-layout contract only. The shader emitter does not consume it yet, and there is still no uploaded remap buffer, descriptor-table root binding, immutable GPU heap generation, or submission-retained generation ownership. Legacy remains disabled; no Windows build or GPU test has been run.
