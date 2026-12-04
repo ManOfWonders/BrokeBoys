@@ -100,11 +100,42 @@ fn shader_model(device: &ID3D12Device) -> windows::core::Result<D3D_SHADER_MODEL
     Ok(sm.HighestShaderModel)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum D3D12Path {
+    Auto,
+    Original,
+    Legacy,
+}
+
+fn selected_d3d12_path(value: Option<&str>) -> Result<D3D12Path, String> {
+    match value.unwrap_or("auto").trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => Ok(D3D12Path::Auto),
+        "original" => Ok(D3D12Path::Original),
+        "legacy" => Ok(D3D12Path::Legacy),
+        other => Err(format!(
+            "invalid VICTORY_D3D12_PATH={other:?}; expected auto, original, or legacy"
+        )),
+    }
+}
+
 /// Create the device used by the runtime and offline pipeline checks.
 /// An explicit DXGI index or name in `VICTORY_D3D12_ADAPTER` takes priority.
 /// Otherwise prefer a high-performance SM 6.6 adapter, then try DXGI's
 /// default if there is no suitable enumerated adapter.
 pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
+    let path = selected_d3d12_path(std::env::var("VICTORY_D3D12_PATH").ok().as_deref())
+        .map_err(|message| windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, message))?;
+    if path == D3D12Path::Legacy {
+        return Err(windows::core::Error::new(
+            DXGI_ERROR_UNSUPPORTED,
+            "VICTORY_D3D12_PATH=legacy was requested, but the legacy shader, descriptor-table, and mesh fallback path is not implemented yet. Use auto or original; legacy support will be enabled only after its pipelines exist.",
+        ));
+    }
+    if path == D3D12Path::Original {
+        tracing::info!(path = "original", "manual D3D12 path selection");
+    } else {
+        tracing::info!(path = "auto", "D3D12 path selection");
+    }
     let requested = std::env::var("VICTORY_D3D12_ADAPTER").unwrap_or_default();
     let requested = requested.trim();
     // SAFETY: plain adapter queries and device creation.
@@ -153,6 +184,16 @@ pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
         }
         create(None)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn d3d12_path_selection_is_case_insensitive_and_defaults_to_auto() {
+    assert_eq!(selected_d3d12_path(None).unwrap(), D3D12Path::Auto);
+    assert_eq!(selected_d3d12_path(Some("AUTO")).unwrap(), D3D12Path::Auto);
+    assert_eq!(selected_d3d12_path(Some("Original")).unwrap(), D3D12Path::Original);
+    assert_eq!(selected_d3d12_path(Some("legacy")).unwrap(), D3D12Path::Legacy);
+    assert!(selected_d3d12_path(Some("fastest")).is_err());
 }
 
 #[cfg(test)]
