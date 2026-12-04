@@ -79,7 +79,7 @@ The project is actively being optimized. Some changes are already in the source 
 
 ## Known issues and work still in progress
 
-- Trees, signs and far objects flicker in the distance in some places.
+- **Distant trees, signs and far objects:** a targeted indirect-draw budget fix is implemented in `crates/victory-gpu/src/indirect.rs`. It skips an oversized record without suppressing later draws in the same list. This is a plausible fix for the flicker, but it is **awaiting in-game tester confirmation** and remains an open issue until verified.
 - Lighting is too bright or too dark after walking indoors, until the title has
   run for a while; rooms with little direct light are too dark without `-RayTracing`.
 - Textures of what just came into view appear late while the title streams.
