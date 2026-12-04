@@ -76,6 +76,20 @@ pub(crate) struct LegacyDescriptorCopy {
     pub(crate) raw_twin: bool,
 }
 
+impl LegacyDescriptorCopy {
+    /// Resolves the source descriptor index in the existing mixed host heap.
+    /// Raw twins live at `raw_base + source_slot`; `None` means this heap has
+    /// no raw-twin region. Checked addition keeps malformed/oversized heap
+    /// metadata from wrapping into an unrelated descriptor slot.
+    pub(crate) fn source_heap_index(&self, raw_base: Option<u32>) -> Option<u32> {
+        if self.raw_twin {
+            raw_base?.checked_add(self.source_slot)
+        } else {
+            Some(self.source_slot)
+        }
+    }
+}
+
 /// Immutable CPU snapshot of source slots and their compact typed-range
 /// addresses. Raw twins are separate SRV entries: a CBV or structured/typed
 /// buffer's raw twin must not be confused with the title's original view.
@@ -342,6 +356,28 @@ mod tests {
                 0, 0, 0, 0, 0,
             ]
         );
+    }
+
+    #[test]
+    fn copy_sources_resolve_normal_and_raw_twin_heap_indices_safely() {
+        use super::LegacyDescriptorCopy;
+
+        let normal = LegacyDescriptorCopy {
+            source_slot: 7,
+            destination_index: 2,
+            kind: K::Srv,
+            raw_twin: false,
+        };
+        let twin = LegacyDescriptorCopy {
+            raw_twin: true,
+            ..normal
+        };
+
+        assert_eq!(normal.source_heap_index(None), Some(7));
+        assert_eq!(normal.source_heap_index(Some(100)), Some(7));
+        assert_eq!(twin.source_heap_index(Some(100)), Some(107));
+        assert_eq!(twin.source_heap_index(None), None);
+        assert_eq!(twin.source_heap_index(Some(u32::MAX)), None);
     }
 
     #[test]
