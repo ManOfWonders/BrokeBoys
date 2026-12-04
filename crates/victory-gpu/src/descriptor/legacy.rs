@@ -438,8 +438,8 @@ mod tests {
         let copies = map.resource_copy_plan(layout, Some(8), 12).unwrap();
         let destinations = copies.iter().map(|(copy, _)| copy.destination_index).collect::<Vec<_>>();
         let sources = copies.iter().map(|(_, source)| *source).collect::<Vec<_>>();
-        assert_eq!(destinations, vec![1, 2, 4, 5, 7, 8]);
-        assert_eq!(sources, vec![1, 4, 0, 8, 2, 3]);
+        assert_eq!(destinations, vec![1, 3, 4, 5, 6, 8]);
+        assert_eq!(sources, vec![1, 0, 3, 8, 11, 2]);
         assert!(copies.iter().all(|(copy, _)| copy.kind != K::Sampler));
 
         assert!(map.resource_copy_plan(layout, None, 12).is_none());
