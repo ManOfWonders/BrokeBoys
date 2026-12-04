@@ -615,3 +615,18 @@ ranges each reserve their own null descriptor, and those null entries count
 toward the limit. This is a planner guard only: it does not allocate a D3D12
 heap, create compatible typed null descriptors, upload the slot-remap buffer,
 or make descriptor generations safe across in-flight submissions.
+
+
+## Unified legacy resource-generation planning
+
+The legacy descriptor planner now has a single checked resource-generation
+entry point. It joins the compact CBV/SRV/UAV heap layout, bounded source-heap
+indices (including raw-buffer twin sources), destination heap offsets, and
+per-entry view shapes into one immutable plan. If any source index, raw-twin
+region, shape, or typed destination is incomplete, the entire plan is rejected
+rather than returning a partial copy list.
+
+This closes a consistency gap between the earlier independent copy-plan and
+shape-validation calls. It is still CPU-side planning: the D3D12 resource heap,
+typed null descriptor creation, GPU remap upload/binding, and submission
+retention are not implemented by this plan.
