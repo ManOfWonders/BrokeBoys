@@ -140,6 +140,9 @@ impl Made {
 pub(crate) struct LegacySamplerGeneration {
     pub(crate) heap: ID3D12DescriptorHeap,
     pub(crate) gpu: D3D12_GPU_DESCRIPTOR_HANDLE,
+    /// Immutable five-dword-per-source-slot descriptor remap for this snapshot.
+    pub(crate) remap: ID3D12Resource,
+    pub(crate) remap_gpu: u64,
     _resources: Vec<ID3D12Resource>,
 }
 
@@ -3605,6 +3608,22 @@ impl HostHeap {
                 None,
                 source_count,
             )?;
+            // Upload the exact remap snapshot paired with this descriptor
+            // generation. Five dwords per source slot are consumed by the
+            // future legacy shader lowering path.
+            let words = map.mapping_words();
+            let bytes = words.len().checked_mul(std::mem::size_of::<u32>())?;
+            let (remap, remap_data) = host()?.upload_buffer(u64::try_from(bytes).ok()?);
+            if remap_data.is_null() {
+                return None;
+            }
+            // SAFETY: upload_buffer maps at least max(bytes, 1) writable bytes;
+            // words is the immutable map captured under the same write barrier.
+            unsafe {
+                std::ptr::copy_nonoverlapping(words.as_ptr(), remap_data.cast::<u32>(), words.len());
+            }
+            let remap_gpu = unsafe { remap.GetGPUVirtualAddress() };
+            crate::host::name(&remap, || "legacy descriptor slot remap".to_owned());
             let count = map.range_counts()[3];
             if count == 0 || count > 2048 {
                 tracing::warn!(count, "legacy sampler generation exceeds D3D12 heap limits");
@@ -3656,6 +3675,8 @@ impl HostHeap {
             Some(LegacySamplerGeneration {
                 heap,
                 gpu: destination_gpu,
+                remap,
+                remap_gpu,
                 _resources: resources,
             })
         })?
