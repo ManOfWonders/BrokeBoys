@@ -78,14 +78,19 @@ record clear the class. Deferred records retain their class while the existing m
 uses its typed null. Dynamic CBV/UAV helper writes annotate the class when the index lies
 inside the title-slot region.
 
-`HostHeap::legacy_map()` creates a CPU-only mapping snapshot from that sidecar. The sidecar
-does not own resources and does not change the existing descriptor resource holds or
-submission-retirement behavior. This is the first live-mirroring connection, **not** the
-legacy descriptor-table implementation: it does not populate compact D3D12 heaps, upload a
-GPU mapping buffer, map raw-buffer twins into their own SRV range, or make the snapshot safe
-for in-flight GPU consumption. The map can change when the title rewrites a slot, so the
-next stage must introduce immutable map/descriptor generations and retain each generation
-until every submission that references it has completed.
+`HostHeap::legacy_map()` creates a CPU-only mapping snapshot from that sidecar and the
+existing raw-twin presence bits. Raw twins are represented as distinct SRV entries; the
+planner exports five dwords per source slot (CBV, ordinary SRV, UAV, sampler and raw-twin
+SRV). This prevents the raw byte-address view of a buffer from aliasing its original typed
+or structured descriptor in the mapping model.
+
+The sidecar does not own resources and does not change existing descriptor resource holds
+or submission-retirement behavior. This is still **not** the legacy descriptor-table
+implementation: compact shader-visible D3D12 heaps are not populated, the remap words are
+not uploaded to a GPU buffer, shaders do not consume them, and the snapshot is not safe for
+in-flight GPU use. The class and twin bits are sampled separately; the next stage must
+capture a consistent immutable generation, copy its descriptors and mapping together, and
+retain that generation until every referencing submission has completed.
 
 ## Automated checks to add
 
