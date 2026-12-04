@@ -359,3 +359,19 @@ and compare frame captures and the existing per-category timing counters.
   path and its measured contribution still need to be traced before changing
   synchronization or resource lifetimes.
 
+
+## Legacy renderer implementation checkpoint (2026-12-04)
+
+The original-path device guard now validates two independent requirements at
+device selection: Shader Model 6.6 and D3D12 runtime serialization of a root
+signature carrying both directly-indexed descriptor-heap flags. This avoids
+waiting until the first workload pipeline to discover a runtime that rejects
+the binding model.
+
+This is only an early-validation improvement. Shader emission still uses
+SM 6.6 and `createHandleFromHeap`; pipeline root signatures still require
+direct heap indexing; there is no descriptor-table rewrite or mesh fallback.
+The Auto and Original selections therefore remain on the original renderer,
+and Legacy must continue to fail closed. Do not lower the shader-model guard
+until the complete alternate emitter and binding implementation exists.
+
