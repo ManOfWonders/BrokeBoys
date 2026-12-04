@@ -232,3 +232,48 @@ signature acceptance are already logged/checked separately. Next work is to
 use one capability description to select a real legacy path, then implement
 descriptor-table binding and mesh-shader fallback where possible. This is
 source groundwork, not evidence that any older GPU now runs the title.
+
+
+### Preserve a separate high-performance D3D12 path
+
+Compatibility work must not turn the current renderer into a lowest-common-
+denominator implementation. Keep the existing Shader Model 6.6, directly indexed
+resource/sampler heaps, and mesh-shader pipeline path as the preferred fast path
+whenever the runtime and adapter support it. The legacy path is a separate
+translation/binding/pipeline choice, selected from queried capabilities.
+
+The shader emitter currently writes Shader Model 6.6 metadata and uses
+`createHandleFromHeap` for dynamically indexed resource and sampler heaps. The
+host pipeline path also sets both directly-indexed root-signature flags, while
+mesh programs are emitted as mesh shaders and dispatched through mesh pipelines.
+These are linked requirements: merely changing the device's minimum shader
+model or removing root-signature flags cannot make the existing DXIL work on a
+legacy runtime.
+
+The legacy implementation therefore needs a distinct shader-emission mode that
+uses supported shader-model metadata and a binding model compatible with
+root-signature descriptor tables. Resource indexing, non-uniform indexing,
+sampler selection, descriptor lifetime, and heap bounds must be preserved. Mesh
+shaders need a separately validated lowering strategy; where the console mesh
+program cannot be represented correctly as a vertex/geometry/compute sequence,
+that workload must remain unsupported on the legacy path rather than produce
+incorrect output.
+
+Selection rules:
+
+- Query shader model, mesh-shader tier, wave-operation limits, and whether the
+  active runtime can serialize the required root-signature flags.
+- Choose the high-performance path when its complete requirements are met.
+- Otherwise choose the legacy path only when all features required by that
+  workload are available and the relevant fallback exists.
+- Keep an explicit diagnostic override separate from capability detection; it
+  must never pretend an unsupported feature exists.
+- Key translated-shader and pipeline caches by the selected path so artifacts
+  from one binding model cannot be reused by the other.
+
+Validation must compare both paths independently. For the fast path, confirm
+that the same shader model, descriptor indexing, mesh pipeline, and performance
+behavior remain in use. For the legacy path, validate representative compute,
+vertex/pixel, dynamic resource-indexing, sampler, and mesh workloads on each
+claimed GPU generation. Current status: this is an implementation plan based on
+source inspection, not completed legacy support or hardware validation.
