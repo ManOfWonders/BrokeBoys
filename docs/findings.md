@@ -597,3 +597,10 @@ Added a unit test confirming the raw-twin shape is distinct from the original CB
 `LegacyDescriptorMap::checked_resource_shapes` validates normal and raw-twin sidecars against every planned resource copy. It rejects incomplete sidecars, unknown SRV/UAV format or dimension, invalid CBV buffer metadata, and raw-twin shapes that differ from the canonical R32_TYPELESS buffer SRV. Unit tests cover the accepted mixed CBV/SRV/UAV plus raw-twin plan and each rejection path.
 
 This does not provide the null descriptor required when shader indexing lands on a missing or wrong-class slot: that null must match the shader operation's expected view dimension/format, which is not inferable from the source slot alone. The next integration still needs compiler-provided operation shape, typed-null entries/remap selection, GPU resource heap construction, root-table binding and submission-safe ownership. No build or hardware tests were run.
+
+
+### Legacy D3D12 descriptor-shape validation (2026-12-04)
+
+The CPU legacy resource-copy planner now rejects descriptor shapes that cannot represent the requested D3D12 view class and dimension. CBVs must be buffer-backed; SRVs must have a recognized SRV dimension (including the acceleration-structure dimension) and agree with the buffer flag; UAVs are restricted to D3D12's supported buffer, 1D, 1D-array, 2D, 2D-array and 3D dimensions. This catches malformed sidecar metadata before a future generation builder attempts descriptor creation. Unit tests cover invalid dimensions and buffer/dimension mismatches.
+
+This is input validation only. It does not create typed-null descriptors or shader-visible resource heaps, solve operation-specific null shapes, bind descriptor tables, or retain generations through submission completion. Legacy remains disabled. No Windows build or hardware test was run.
