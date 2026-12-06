@@ -601,3 +601,8 @@ null shapes for missing or wrong-class indices), the shader-visible resource
 heap builder, descriptor-table shader lowering and root-signature integration,
 and submission-safe generation binding/retirement. Legacy remains fail-closed;
 no Windows build, Rust tests, or GPU validation were run for this change.
+
+
+### Legacy typed-null planning
+
+The CPU descriptor planner now builds a deterministic, deduplicated catalogue of shape-compatible CBV/SRV/UAV null descriptors from one coherent descriptor snapshot. Null entries are appended after ordinary descriptors in their own typed ranges, preserving index zero and sharing an entry only when both descriptor class and the complete ten-dword view shape match. Raw-buffer twins are planned independently from their original CBV/SRV/UAV view. The expanded per-class counts are checked against the D3D12 shader-visible heap limit before allocation. This is still planning only: shader operations must supply their expected view shape, and no GPU null descriptors, resource heap, remap binding, or runtime legacy path is enabled.
