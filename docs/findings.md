@@ -634,3 +634,10 @@ retention are not implemented by this plan.
 ## Full descriptor-word preservation for legacy typed nulls
 
 The legacy descriptor shape sidecar now retains the full ten-dword SRV/UAV view description alongside format, dimension and buffer classification. The previous three-field shape was not enough to reconstruct a D3D12 descriptor safely: array extents, mip ranges, plane slices, sample counts and flags can affect descriptor validity and semantics. The planner requires complete descriptor words for SRV/UAV shapes and rejects missing descriptions. Canonical raw-buffer twins carry an explicit R32_TYPELESS buffer-SRV description; CBVs remain buffer-shaped without pretending they are SRV/UAV descriptors. This still does not solve shader-operation-specific nulls for missing or wrong-class indices, nor does it build/bind the resource heap. No Windows build or Rust tests were run.
+
+
+### Shape-compatible legacy typed-null catalogue (2026-12-05)
+
+`LegacyDescriptorMap::checked_typed_null_plan` now builds a deterministic catalogue of null entries keyed by descriptor class plus the complete `LegacyDescriptorShape`. It consumes the same validated normal/raw-twin shape plan used by resource-generation planning, deduplicates identical shapes, and assigns appended indices after the ordinary descriptors in each typed range. It returns expanded range counts and rejects a result that exceeds the D3D12 resource-heap descriptor limit. Tests cover duplicate 2D shapes sharing one entry, distinct array dimensions receiving separate entries, class separation, and a CBV's raw-twin SRV being planned independently.
+
+This closes the CPU-side catalogue gap only. It does not infer a shader operation's expected view shape, rewrite the five-dword source-slot remap to select these null indices, create D3D12 null descriptors, allocate/bind a resource heap, or retain a generation through GPU completion. Until those pieces are connected, index zero remains the only shader fallback and the Legacy path stays unavailable. No Rust tests, Windows build, or GPU validation were run.
