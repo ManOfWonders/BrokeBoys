@@ -157,7 +157,7 @@ impl LegacyOperationRemapBuffer {
     ) -> Option<Self> {
         // Empty remap plans have no shader-visible meaning and must not
         // request a zero-byte D3D12 upload allocation.
-        if plan.words.is_empty() || plan.entries.is_empty() {
+        if !plan.is_well_formed() {
             return None;
         }
         let word_count = u32::try_from(plan.words.len()).ok()?;
