@@ -685,3 +685,17 @@ This closes a CPU-side bounds/integrity gap in the remap staging work. It does
 **not** implement shader-side lookup, a shader-visible resource heap, native
 descriptor-table binding, or submission retirement. Those remain blocking
 integration tasks; no Windows build, Rust test run, or GPU validation is claimed.
+
+## Legacy descriptor-table register-space isolation (2026-12-06)
+
+The typed CBV/SRV/UAV table planner now has a constructor that accepts
+register spaces already occupied by the shader's user-data, root-descriptor,
+or static-sampler bindings. It rejects any candidate table space that collides
+with those reserved spaces, in addition to rejecting collisions among the
+three table classes themselves. The original constructor remains available
+for callers with no pre-existing bindings to reserve.
+
+This is root-signature planning validation only. It does not serialize or bind
+a native legacy root signature, and no descriptor-table shader translation is
+claimed. Regression coverage checks both rejected collisions and a valid
+non-overlapping layout.
