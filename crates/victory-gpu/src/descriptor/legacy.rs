@@ -411,9 +411,8 @@ impl LegacyOperationRemapPlan {
         let mut words = Vec::new();
         let mut entries: Vec<LegacyOperationRemapEntry> = Vec::new();
         for &request in requests {
-            if let Some(existing) = entries.iter().find(|entry| entry.request == request) {
+            if entries.iter().any(|entry| entry.request == request) {
                 // Identical operation contracts share the same immutable slice.
-                let _ = existing;
                 continue;
             }
             let mapping = map.checked_operation_mapping_words(
@@ -425,6 +424,11 @@ impl LegacyOperationRemapPlan {
             entries.push(LegacyOperationRemapEntry { request, word_offset });
         }
         Some(Self { words, entries, source_count })
+    }
+
+    /// Finds the packed operation index for an exact shader-operation contract.
+    pub(crate) fn operation_index(&self, request: LegacyOperationRemapRequest) -> Option<usize> {
+        self.entries.iter().position(|entry| entry.request == request)
     }
 
     /// Returns the packed-buffer word index for an operation/source-slot pair.
@@ -1134,6 +1138,7 @@ mod tests {
 
         assert_eq!(plan.entries.len(), 1);
         assert_eq!(plan.words.len(), 2);
+        assert_eq!(plan.operation_index(request), Some(0));
         assert_eq!(plan.resolve(0, 0), Some(map.resolve(0, K::Srv)));
         assert_eq!(plan.resolve(0, 1), Some(nulls.resolve(K::Srv, shape).unwrap()));
         assert_eq!(plan.resolve(1, 0), None);
