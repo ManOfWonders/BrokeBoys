@@ -137,6 +137,52 @@ impl Made {
 
 /// One immutable shader-visible sampler heap generation. Callers must retain
 /// this object for every command list that binds it, through GPU completion.
+/// Immutable upload-heap copy of an operation-specific remap plan. Keep
+/// this object alive for every submitted list whose shaders read the mapping.
+pub(crate) struct LegacyOperationRemapBuffer {
+    pub(crate) resource: ID3D12Resource,
+    pub(crate) gpu: u64,
+    pub(crate) source_count: u32,
+    pub(crate) operation_count: u32,
+}
+
+impl LegacyOperationRemapBuffer {
+    /// Uploads a fully validated CPU plan into an immutable GPU-readable
+    /// upload buffer. This does not bind a root parameter or establish GPU
+    /// submission retirement; the caller owns those integration duties.
+    pub(crate) fn upload(
+        plan: &super::legacy::LegacyOperationRemapPlan,
+    ) -> Option<Self> {
+        let byte_count = plan.words.len().checked_mul(std::mem::size_of::<u32>())?;
+        let (resource, mapped) = host()?.upload_buffer(u64::try_from(byte_count).ok()?);
+        if mapped.is_null() {
+            return None;
+        }
+        if !plan.words.is_empty() {
+            // SAFETY: upload_buffer maps at least max(byte_count, 1) writable
+            // bytes; plan.words is immutable for the duration of this copy.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    plan.words.as_ptr(),
+                    mapped.cast::<u32>(),
+                    plan.words.len(),
+                );
+            }
+        }
+        let gpu = unsafe { resource.GetGPUVirtualAddress() };
+        if gpu == 0 {
+            return None;
+        }
+        crate::host::name(&resource, || "legacy operation descriptor remap".to_owned());
+        Some(Self {
+            resource,
+            gpu,
+            source_count: plan.source_count(),
+            operation_count: u32::try_from(plan.entries.len()).ok()?,
+        })
+    }
+}
+
 pub(crate) struct LegacySamplerGeneration {
     pub(crate) heap: ID3D12DescriptorHeap,
     pub(crate) gpu: D3D12_GPU_DESCRIPTOR_HANDLE,
