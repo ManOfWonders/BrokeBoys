@@ -144,6 +144,8 @@ pub(crate) struct LegacyOperationRemapBuffer {
     pub(crate) gpu: u64,
     pub(crate) source_count: u32,
     pub(crate) operation_count: u32,
+    pub(crate) word_count: u32,
+    pub(crate) byte_count: u64,
 }
 
 impl LegacyOperationRemapBuffer {
@@ -153,8 +155,16 @@ impl LegacyOperationRemapBuffer {
     pub(crate) fn upload(
         plan: &super::legacy::LegacyOperationRemapPlan,
     ) -> Option<Self> {
+        // Empty remap plans have no shader-visible meaning and must not
+        // request a zero-byte D3D12 upload allocation.
+        if plan.words.is_empty() || plan.entries.is_empty() {
+            return None;
+        }
+        let word_count = u32::try_from(plan.words.len()).ok()?;
+        let operation_count = u32::try_from(plan.entries.len()).ok()?;
         let byte_count = plan.words.len().checked_mul(std::mem::size_of::<u32>())?;
-        let (resource, mapped) = host()?.upload_buffer(u64::try_from(byte_count).ok()?);
+        let byte_count_u64 = u64::try_from(byte_count).ok()?;
+        let (resource, mapped) = host()?.upload_buffer(byte_count_u64);
         if mapped.is_null() {
             return None;
         }
@@ -178,7 +188,9 @@ impl LegacyOperationRemapBuffer {
             resource,
             gpu,
             source_count: plan.source_count(),
-            operation_count: u32::try_from(plan.entries.len()).ok()?,
+            operation_count,
+            word_count,
+            byte_count: byte_count_u64,
         })
     }
 }
