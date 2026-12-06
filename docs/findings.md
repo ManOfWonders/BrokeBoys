@@ -670,3 +670,18 @@ Added `LegacyHeapOperationInventory` on the GPU side to preserve and deduplicate
 Hardened `LegacyOperationRemapBuffer::upload`: empty plans are rejected rather than requesting a zero-byte D3D12 allocation, and word count, operation count, and byte size are checked before copying. The buffer records those sizes for future binding/bounds validation.
 
 Tests cover exact-signature deduplication, preservation of differing props and indexing modes, stable operation IDs, typed table offsets, sampler separation, and register-space collisions. Integration remains outstanding: the lowered inventory is not yet consumed by GPU heap-generation construction; descriptor operation signatures still need a proven mapping to full view shapes, and native root tables/heap binding plus submission retirement remain unimplemented. No Rust tests or Windows build were run.
+
+## Legacy remap-plan safety follow-up (2026-12-05)
+
+The packed operation-remap builder now checks the complete appended range against
+the 32-bit GPU word-index limit before extending the plan. It also checks that
+each operation's source-slot slice remains in bounds when resolving an index.
+Before GPU upload, the plan is revalidated for non-empty contents, representable
+word count, complete per-operation slices, and duplicate operation contracts.
+Regression coverage exercises truncated plans, duplicate entries, and out-of-range
+lookups.
+
+This closes a CPU-side bounds/integrity gap in the remap staging work. It does
+**not** implement shader-side lookup, a shader-visible resource heap, native
+descriptor-table binding, or submission retirement. Those remain blocking
+integration tasks; no Windows build, Rust test run, or GPU validation is claimed.
