@@ -553,10 +553,7 @@ impl Shader {
             flags::RESOURCE_HEAP
         };
         self.nonuniform_handles += u32::from(nonuniform);
-        let operation = HeapOperation { sampler, nonuniform, bounded, props };
-        if !self.heap_operations.contains(&operation) {
-            self.heap_operations.push(operation);
-        }
+        self.record_heap_operation(HeapOperation { sampler, nonuniform, bounded, props });
         let (s, n) = (self.m.bool(sampler), self.m.bool(nonuniform));
         let h = self.op(
             block,
@@ -567,6 +564,15 @@ impl Shader {
             &[index, s, n],
         );
         self.annotate(block, h, props.0, props.1)
+    }
+
+    /// Adds one unique dynamic heap-operation signature in first-use order.
+    /// Keeping the original properties avoids guessing a native view format
+    /// or dimension during the later legacy translation pass.
+    fn record_heap_operation(&mut self, operation: HeapOperation) {
+        if !self.heap_operations.contains(&operation) {
+            self.heap_operations.push(operation);
+        }
     }
 
     /// The finished container.
@@ -1052,5 +1058,39 @@ impl Shader {
             list.push(Some(self.m.md_node(ops)));
         }
         Some(self.m.md_node(list))
+    }
+}
+
+#[cfg(test)]
+mod heap_operation_tests {
+    use super::{HeapOperation, Shader};
+
+    #[test]
+    fn heap_operation_inventory_deduplicates_exact_signatures() {
+        let mut shader = Shader::new(false);
+        let a = HeapOperation {
+            sampler: false, nonuniform: true, bounded: false, props: (11, 0),
+        };
+        let b = HeapOperation {
+            sampler: false, nonuniform: true, bounded: false, props: (11, 4),
+        };
+        shader.record_heap_operation(a);
+        shader.record_heap_operation(a);
+        shader.record_heap_operation(b);
+        assert_eq!(shader.heap_operations, vec![a, b]);
+    }
+
+    #[test]
+    fn heap_operation_inventory_keeps_binding_modes_and_raw_bounds_distinct() {
+        let mut shader = Shader::new(false);
+        let ordinary = HeapOperation {
+            sampler: false, nonuniform: false, bounded: false, props: (11, 0),
+        };
+        let bounded = HeapOperation { bounded: true, ..ordinary };
+        let sampler = HeapOperation { sampler: true, ..ordinary };
+        shader.record_heap_operation(ordinary);
+        shader.record_heap_operation(bounded);
+        shader.record_heap_operation(sampler);
+        assert_eq!(shader.heap_operations, vec![ordinary, bounded, sampler]);
     }
 }
