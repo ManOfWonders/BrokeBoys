@@ -513,21 +513,47 @@ impl LegacyTypedNullPlan {
         shapes: &[Option<LegacyDescriptorShape>],
         raw_shapes: &[Option<LegacyDescriptorShape>],
     ) -> Option<LegacyTypedNullPlan> {
+        self.checked_typed_null_plan_with_requirements(shapes, raw_shapes, &[])
+    }
+
+    /// Extends the descriptor-derived null catalogue with shapes required by
+    /// shader operations, including operations whose source slot is absent or
+    /// whose runtime descriptor is not present in this snapshot. Callers must
+    /// derive these requirements from the translated operation metadata; this
+    /// method deliberately does not guess a view shape from a resource class.
+    pub(crate) fn checked_typed_null_plan_with_requirements(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        required: &[(DescriptorKind, LegacyDescriptorShape)],
+    ) -> Option<LegacyTypedNullPlan> {
         let shape_plan = self.checked_resource_shapes(shapes, raw_shapes)?;
         let mut range_counts = self.range_counts();
         let mut entries: Vec<LegacyTypedNullEntry> = Vec::new();
 
-        for (copy, shape) in shape_plan {
-            let existing = entries
-                .iter()
-                .find(|entry| entry.kind == copy.kind && entry.shape == shape)
-                .map(|entry| entry.index);
-            if existing.is_some() {
-                continue;
+        let mut add = |kind: DescriptorKind, shape: LegacyDescriptorShape| -> Option<()> {
+            if !shape.is_valid_for(kind) {
+                return None;
             }
-            let index = *range_counts.get(copy.kind.index())?;
-            range_counts[copy.kind.index()] = index.checked_add(1)?;
-            entries.push(LegacyTypedNullEntry { kind: copy.kind, index, shape });
+            if entries.iter().any(|entry| entry.kind == kind && entry.shape == shape) {
+                return Some(());
+            }
+            let index = *range_counts.get(kind.index())?;
+            range_counts[kind.index()] = index.checked_add(1)?;
+            entries.push(LegacyTypedNullEntry { kind, index, shape });
+            Some(())
+        };
+
+        for (copy, shape) in shape_plan {
+            add(copy.kind, shape)?;
+        }
+        for &(kind, shape) in required {
+            // Samplers use their own null sampler policy; the resource shape
+            // descriptor model intentionally excludes sampler descriptions.
+            if kind == DescriptorKind::Sampler {
+                return None;
+            }
+            add(kind, shape)?;
         }
 
         // Validate the expanded shader-visible resource heap against D3D12's
@@ -850,6 +876,46 @@ mod tests {
         assert_eq!(plan.resolve(K::Srv, buffer_uav), None);
         assert_eq!(plan.resolve(K::Uav, buffer_uav), Some(2));
         assert_eq!(plan.range_counts(), [1, 6, 3, 1]);
+    }
+
+    #[test]
+    fn typed_null_plan_includes_operation_shapes_not_present_in_source_heap() {
+        use super::LegacyDescriptorShape as Shape;
+
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv)]);
+        let source_shape = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let operation_shape = Shape {
+            format: Some(28), dimension: Some(5), buffer: false,
+            descriptor_words: Some([28, 5, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let plan = map.checked_typed_null_plan_with_requirements(
+            &[Some(source_shape)], &[None],
+            &[(K::Srv, operation_shape)],
+        ).unwrap();
+
+        assert_eq!(plan.resolve(K::Srv, source_shape), Some(2));
+        assert_eq!(plan.resolve(K::Srv, operation_shape), Some(3));
+        assert_eq!(plan.range_counts(), [1, 4, 1, 1]);
+    }
+
+    #[test]
+    fn typed_null_plan_rejects_invalid_operation_shape_requirements() {
+        use super::LegacyDescriptorShape as Shape;
+
+        let map = LegacyDescriptorMap::new(&[]);
+        let invalid_srv = Shape {
+            format: Some(28), dimension: Some(99), buffer: false,
+            descriptor_words: Some([28, 99, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        assert!(map.checked_typed_null_plan_with_requirements(
+            &[], &[], &[(K::Srv, invalid_srv)]
+        ).is_none());
+        assert!(map.checked_typed_null_plan_with_requirements(
+            &[], &[], &[(K::Sampler, Shape::default())]
+        ).is_none());
     }
 
     #[test]
