@@ -630,3 +630,7 @@ This closes a consistency gap between the earlier independent copy-plan and
 shape-validation calls. It is still CPU-side planning: the D3D12 resource heap,
 typed null descriptor creation, GPU remap upload/binding, and submission
 retention are not implemented by this plan.
+
+## Full descriptor-word preservation for legacy typed nulls
+
+The legacy descriptor shape sidecar now retains the full ten-dword SRV/UAV view description alongside format, dimension and buffer classification. The previous three-field shape was not enough to reconstruct a D3D12 descriptor safely: array extents, mip ranges, plane slices, sample counts and flags can affect descriptor validity and semantics. The planner requires complete descriptor words for SRV/UAV shapes and rejects missing descriptions. Canonical raw-buffer twins carry an explicit R32_TYPELESS buffer-SRV description; CBVs remain buffer-shaped without pretending they are SRV/UAV descriptors. This still does not solve shader-operation-specific nulls for missing or wrong-class indices, nor does it build/bind the resource heap. No Windows build or Rust tests were run.
