@@ -583,3 +583,21 @@ This closes a metadata-validation gap but does not yet initialize the combined h
 #### Legacy descriptor-shape validation (2026-12-04)
 
 The CPU resource-copy planner now validates D3D12 view dimensions and buffer/dimension consistency before a future generation builder can use the captured shape metadata. It rejects unsupported SRV/UAV dimensions and invalid buffer flags instead of passing malformed metadata into descriptor creation. This is a validation safeguard only; operation-specific typed-null selection, the shader-visible CBV/SRV/UAV generation, descriptor-table binding, shader remapping and submission retirement are still unfinished. Legacy remains disabled.
+
+### Full D3D12 view metadata for legacy typed-null planning
+
+Legacy descriptor shape snapshots now preserve the complete ten-dword SRV/UAV
+view description in addition to format, dimension and buffer classification.
+This is necessary because valid null views also depend on fields such as mip
+ranges, array sizes, plane slices, sample counts and flags. The checked
+resource-generation planner now rejects SRV/UAV entries whose complete view
+description is unavailable, rather than accepting a shape that cannot safely
+reconstruct a compatible typed null descriptor. CBV and canonical raw-buffer
+twin metadata remain explicitly represented.
+
+This is still a prerequisite, not a working legacy renderer. The next blocking
+work remains shape-correct typed-null population (including operation-specific
+null shapes for missing or wrong-class indices), the shader-visible resource
+heap builder, descriptor-table shader lowering and root-signature integration,
+and submission-safe generation binding/retirement. Legacy remains fail-closed;
+no Windows build, Rust tests, or GPU validation were run for this change.
