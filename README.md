@@ -57,6 +57,8 @@ report template. The listed GPU models are test targets, not confirmed compatibi
 
 The legacy descriptor planner also enforces D3D12's 1,000,000-descriptor limit for the combined CBV/SRV/UAV heap, counting each typed-null entry. This is a CPU-side safety check, not an implemented legacy renderer. It now also produces a single checked resource-generation plan joining bounded source copies, compact destination offsets, raw twins, and view shapes; actual D3D12 heap creation and shader binding remain unfinished.
 
+Operation-remap planning now validates that every packed operation slice fits the 32-bit GPU word-index space, and rechecks slice bounds and duplicate operation contracts before upload. Malformed or truncated plans are rejected instead of being exposed to a shader. This is a planner/upload safety improvement only; it does not yet connect DXIL operations to remap lookups or create the legacy resource heap.
+
 ## Current status
 
 The project is actively being optimized. Some changes are already in the source and launch options; others remain experimental or need runtime validation. **Lower-end hardware validation is still untested and remains in progress.** We will update this README as changes are verified.
