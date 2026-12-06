@@ -849,6 +849,56 @@ impl LegacyTypedNullPlan {
 }
 
 
+/// A typed descriptor-table binding derived from the final combined heap
+/// layout. Register spaces are supplied by the shader/root-signature layer;
+/// this planner does not silently choose spaces that might collide with the
+/// existing root descriptors or immediate samplers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyDescriptorTableBinding {
+    pub(crate) kind: DescriptorKind,
+    pub(crate) heap_base: u32,
+    pub(crate) descriptor_count: u32,
+    pub(crate) register_space: u32,
+}
+
+/// Three disjoint typed resource tables over one combined CBV/SRV/UAV heap.
+/// Samplers are deliberately excluded and remain a separate D3D12 heap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyDescriptorTablePlan {
+    pub(crate) bindings: [LegacyDescriptorTableBinding; 3],
+}
+
+impl LegacyDescriptorTablePlan {
+    pub(crate) fn new(
+        layout: LegacyResourceHeapLayout,
+        register_spaces: [u32; 3],
+    ) -> Option<Self> {
+        if register_spaces[0] == register_spaces[1]
+            || register_spaces[0] == register_spaces[2]
+            || register_spaces[1] == register_spaces[2]
+        {
+            return None;
+        }
+        let kinds = [DescriptorKind::Cbv, DescriptorKind::Srv, DescriptorKind::Uav];
+        let bindings = std::array::from_fn(|index| LegacyDescriptorTableBinding {
+            kind: kinds[index],
+            heap_base: layout.base(kinds[index]).unwrap_or(u32::MAX),
+            descriptor_count: layout.count(kinds[index]).unwrap_or(0),
+            register_space: register_spaces[index],
+        });
+        if bindings.iter().any(|binding| {
+            binding.heap_base == u32::MAX || binding.descriptor_count == 0
+        }) {
+            return None;
+        }
+        Some(Self { bindings })
+    }
+
+    pub(crate) fn binding(&self, kind: DescriptorKind) -> Option<LegacyDescriptorTableBinding> {
+        self.bindings.iter().find(|binding| binding.kind == kind).copied()
+    }
+}
+
 /// Complete immutable resource-generation plan: source copies and
 /// shape-compatible null descriptors share one expanded heap layout. The
 /// copy destinations are calculated only after null entries have been
@@ -915,6 +965,11 @@ impl LegacyResourceHeapLayout {
             return None;
         }
         self.bases[lane].checked_add(local_index)
+    }
+
+    /// Number of descriptors in one typed range, including its null entries.
+    pub(crate) fn count(&self, kind: DescriptorKind) -> Option<u32> {
+        self.counts.get(kind.index()).copied()
     }
 
     /// Number of descriptors required by the combined resource heap.
@@ -1318,6 +1373,25 @@ mod tests {
         assert_eq!(plan.resolve(K::Cbv, cbv), Some(2));
         assert_eq!(plan.resolve(K::Srv, raw), Some(2));
         assert_eq!(plan.range_counts(), [3, 3, 1, 1]);
+    }
+
+    #[test]
+    fn typed_descriptor_table_plan_uses_disjoint_final_heap_ranges() {
+        use super::{LegacyDescriptorTablePlan, LegacyResourceHeapLayout};
+        let layout = LegacyResourceHeapLayout::new([2, 4, 3, 1]).unwrap();
+        let plan = LegacyDescriptorTablePlan::new(layout, [10, 11, 12]).unwrap();
+        assert_eq!(plan.binding(K::Cbv).unwrap().heap_base, 0);
+        assert_eq!(plan.binding(K::Srv).unwrap().heap_base, 2);
+        assert_eq!(plan.binding(K::Uav).unwrap().heap_base, 6);
+        assert_eq!(plan.binding(K::Srv).unwrap().descriptor_count, 4);
+        assert_eq!(plan.binding(K::Sampler), None);
+    }
+
+    #[test]
+    fn typed_descriptor_table_plan_rejects_colliding_register_spaces() {
+        use super::{LegacyDescriptorTablePlan, LegacyResourceHeapLayout};
+        let layout = LegacyResourceHeapLayout::new([1, 1, 1, 1]).unwrap();
+        assert!(LegacyDescriptorTablePlan::new(layout, [10, 10, 12]).is_none());
     }
 
     #[test]
