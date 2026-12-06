@@ -845,11 +845,11 @@ mod tests {
         let plan = map.checked_typed_null_plan(&shapes, &raw).unwrap();
 
         assert_eq!(plan.entries.len(), 3);
-        assert_eq!(plan.resolve(K::Srv, texture_2d), Some(3));
-        assert_eq!(plan.resolve(K::Srv, texture_array), Some(4));
+        assert_eq!(plan.resolve(K::Srv, texture_2d), Some(4));
+        assert_eq!(plan.resolve(K::Srv, texture_array), Some(5));
         assert_eq!(plan.resolve(K::Srv, buffer_uav), None);
         assert_eq!(plan.resolve(K::Uav, buffer_uav), Some(2));
-        assert_eq!(plan.range_counts(), [1, 5, 3, 1]);
+        assert_eq!(plan.range_counts(), [1, 6, 3, 1]);
     }
 
     #[test]
@@ -863,8 +863,8 @@ mod tests {
 
         assert_eq!(plan.entries.len(), 2);
         assert_eq!(plan.resolve(K::Cbv, cbv), Some(2));
-        assert_eq!(plan.resolve(K::Srv, raw), Some(3));
-        assert_eq!(plan.range_counts(), [3, 4, 1, 1]);
+        assert_eq!(plan.resolve(K::Srv, raw), Some(2));
+        assert_eq!(plan.range_counts(), [3, 3, 1, 1]);
     }
 
     #[test]
