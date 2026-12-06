@@ -180,6 +180,27 @@ pub(crate) struct LegacyResourceGenerationEntry {
     pub(crate) shape: LegacyDescriptorShape,
 }
 
+/// One shape-specific null descriptor appended to a typed resource range.
+/// Index zero remains reserved for the range's legacy fallback; these entries
+/// let later shader lowering select a null whose view dimension/format matches
+/// the operation rather than treating one generic SRV/UAV null as universal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyTypedNullEntry {
+    pub(crate) kind: DescriptorKind,
+    pub(crate) index: u32,
+    pub(crate) shape: LegacyDescriptorShape,
+}
+
+/// Deterministic, deduplicated catalogue of null descriptors required by the
+/// shapes present in one coherent source snapshot. This is planning only:
+/// shader operations must still identify their expected shape, and a GPU heap
+/// builder must create each entry before this catalogue can be consumed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyTypedNullPlan {
+    pub(crate) entries: Vec<LegacyTypedNullEntry>,
+    range_counts: [u32; 4],
+}
+
 /// Immutable, internally consistent plan for one combined resource heap.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LegacyResourceGenerationPlan {
@@ -347,6 +368,22 @@ impl LegacyDescriptorMap {
         words
     }
 
+impl LegacyTypedNullPlan {
+    /// Expanded per-class descriptor counts, including ordinary descriptors,
+    /// the reserved index-zero slot, and all deduplicated shape-specific nulls.
+    pub(crate) fn range_counts(&self) -> [u32; 4] {
+        self.range_counts
+    }
+
+    /// Looks up the null index matching one shader operation's expected view.
+    pub(crate) fn resolve(&self, kind: DescriptorKind, shape: LegacyDescriptorShape) -> Option<u32> {
+        self.entries
+            .iter()
+            .find(|entry| entry.kind == kind && entry.shape == shape)
+            .map(|entry| entry.index)
+    }
+}
+
     /// Number of entries required by each typed descriptor range, including
     /// its reserved null descriptor at index zero.
     pub(crate) fn range_counts(&self) -> [u32; 4] {
@@ -465,6 +502,38 @@ impl LegacyDescriptorMap {
             }
         }
         Some(result)
+    }
+
+    /// Plans one compatible null descriptor for each distinct resource-view
+    /// shape in the coherent snapshot. Entries are appended after ordinary
+    /// descriptors in each typed range, leaving index zero untouched. Equal
+    /// shapes share one null entry; different dimensions/formats never alias.
+    pub(crate) fn checked_typed_null_plan(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+    ) -> Option<LegacyTypedNullPlan> {
+        let shape_plan = self.checked_resource_shapes(shapes, raw_shapes)?;
+        let mut range_counts = self.range_counts();
+        let mut entries: Vec<LegacyTypedNullEntry> = Vec::new();
+
+        for (copy, shape) in shape_plan {
+            let existing = entries
+                .iter()
+                .find(|entry| entry.kind == copy.kind && entry.shape == shape)
+                .map(|entry| entry.index);
+            if existing.is_some() {
+                continue;
+            }
+            let index = *range_counts.get(copy.kind.index())?;
+            range_counts[copy.kind.index()] = index.checked_add(1)?;
+            entries.push(LegacyTypedNullEntry { kind: copy.kind, index, shape });
+        }
+
+        // Validate the expanded shader-visible resource heap against D3D12's
+        // descriptor-count limit before any native allocation is attempted.
+        LegacyResourceHeapLayout::new(range_counts)?;
+        Some(LegacyTypedNullPlan { entries, range_counts })
     }
 
     /// Builds one resource generation plan from the same mapping and
@@ -750,6 +819,52 @@ mod tests {
         let mut wrong_raw = raw_shapes;
         wrong_raw[0] = Some(shapes[0].unwrap());
         assert!(map.checked_resource_shapes(&shapes, &wrong_raw).is_none());
+    }
+
+    #[test]
+    fn typed_null_plan_deduplicates_exact_shapes_and_separates_dimensions() {
+        use super::LegacyDescriptorShape as Shape;
+
+        let map = LegacyDescriptorMap::new(&[
+            Some(K::Srv), Some(K::Srv), Some(K::Srv), Some(K::Uav),
+        ]);
+        let texture_2d = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let texture_array = Shape {
+            format: Some(28), dimension: Some(5), buffer: false,
+            descriptor_words: Some([28, 5, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let buffer_uav = Shape {
+            format: Some(42), dimension: Some(1), buffer: true,
+            descriptor_words: Some([42, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+        };
+        let shapes = [Some(texture_2d), Some(texture_2d), Some(texture_array), Some(buffer_uav)];
+        let raw = [None; 4];
+        let plan = map.checked_typed_null_plan(&shapes, &raw).unwrap();
+
+        assert_eq!(plan.entries.len(), 3);
+        assert_eq!(plan.resolve(K::Srv, texture_2d), Some(3));
+        assert_eq!(plan.resolve(K::Srv, texture_array), Some(4));
+        assert_eq!(plan.resolve(K::Srv, buffer_uav), None);
+        assert_eq!(plan.resolve(K::Uav, buffer_uav), Some(2));
+        assert_eq!(plan.range_counts(), [1, 5, 3, 1]);
+    }
+
+    #[test]
+    fn typed_null_plan_keeps_raw_twin_shape_distinct_from_original_view() {
+        use super::LegacyDescriptorShape as Shape;
+
+        let map = LegacyDescriptorMap::new_with_raw_twins(&[Some(K::Cbv)], &[true]);
+        let cbv = Shape { buffer: true, ..Shape::default() };
+        let raw = Shape::raw_buffer();
+        let plan = map.checked_typed_null_plan(&[Some(cbv)], &[Some(raw)]).unwrap();
+
+        assert_eq!(plan.entries.len(), 2);
+        assert_eq!(plan.resolve(K::Cbv, cbv), Some(2));
+        assert_eq!(plan.resolve(K::Srv, raw), Some(3));
+        assert_eq!(plan.range_counts(), [3, 4, 1, 1]);
     }
 
     #[test]
