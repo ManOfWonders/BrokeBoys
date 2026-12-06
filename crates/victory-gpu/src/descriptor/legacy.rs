@@ -954,12 +954,14 @@ mod tests {
         let words = map.checked_operation_mapping_words(
             K::Srv, tex2d, false, &shapes, &raw_shapes, &nulls
         ).unwrap();
-        assert_eq!(words, vec![1, 2, 2, 2]);
+        let null_tex2d = nulls.resolve(K::Srv, tex2d).unwrap();
+        assert_eq!(words, vec![map.resolve(0, K::Srv), null_tex2d, null_tex2d, null_tex2d]);
 
         let raw_words = map.checked_operation_mapping_words(
             K::Srv, raw, true, &shapes, &raw_shapes, &nulls
         ).unwrap();
-        assert_eq!(raw_words, vec![2, 2, 2, 2]);
+        let null_raw = nulls.resolve(K::Srv, raw).unwrap();
+        assert_eq!(raw_words, vec![map.resolve_raw_twin(0), null_raw, null_raw, map.resolve_raw_twin(3)]);
     }
 
     #[test]
