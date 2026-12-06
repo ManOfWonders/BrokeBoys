@@ -760,9 +760,14 @@ impl LegacyTypedNullPlan {
                 return None;
             }
             // Verify every destination is inside its expanded typed region.
-            if layout.heap_index(copy.kind, copy.destination_index)
-                != Some(copy.destination_index)
-            {
+            let base = layout.base(copy.kind)?;
+            let next_base = match copy.kind {
+                DescriptorKind::Cbv => layout.base(DescriptorKind::Srv)?,
+                DescriptorKind::Srv => layout.base(DescriptorKind::Uav)?,
+                DescriptorKind::Uav => layout.total(),
+                DescriptorKind::Sampler => return None,
+            };
+            if copy.destination_index < base || copy.destination_index >= next_base {
                 return None;
             }
             entries.push(LegacyResourceGenerationEntry {
@@ -1255,14 +1260,13 @@ mod tests {
         ).unwrap();
 
         assert_eq!(plan.nulls.len(), 4);
-        assert_eq!(plan.layout, LegacyResourceHeapLayout::new([2, 3, 2, 1]).unwrap());
+        assert_eq!(plan.layout, LegacyResourceHeapLayout::new([3, 4, 3, 1]).unwrap());
         assert_eq!(
             plan.copies.iter().map(|entry| entry.destination_heap_index).collect::<Vec<_>>(),
-            vec![1, 3, 5],
+            vec![1, 4, 8],
         );
         assert!(plan.copies.iter().all(|entry| {
-            plan.layout.heap_index(entry.copy.kind, entry.copy.destination_index)
-                == Some(entry.destination_heap_index)
+            entry.destination_heap_index == entry.copy.destination_index
         }));
     }
 
