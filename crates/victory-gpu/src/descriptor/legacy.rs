@@ -562,6 +562,53 @@ impl LegacyTypedNullPlan {
         Some(LegacyTypedNullPlan { entries, range_counts })
     }
 
+    /// Builds the source-slot remap for one shader operation shape. A slot
+    /// is kept only when both its descriptor class and its complete view shape
+    /// match the operation; absent, wrong-class, unknown, or differently
+    /// shaped slots are redirected to that operation's compatible typed null.
+    /// Raw-twin operations use the independently captured raw SRV shape and
+    /// raw-twin destination index. The returned table is immutable and must be
+    /// uploaded/retained as part of the same descriptor generation.
+    pub(crate) fn checked_operation_mapping_words(
+        &self,
+        kind: DescriptorKind,
+        expected: LegacyDescriptorShape,
+        raw_twin: bool,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        nulls: &LegacyTypedNullPlan,
+    ) -> Option<Vec<u32>> {
+        if kind == DescriptorKind::Sampler
+            || !expected.is_valid_for(kind)
+            || shapes.len() != self.slots.len()
+            || raw_shapes.len() != self.slots.len()
+        {
+            return None;
+        }
+        let null_index = nulls.resolve(kind, expected)?;
+        let mut words = Vec::with_capacity(self.slots.len());
+        for slot in 0..self.slots.len() {
+            let source_shape = if raw_twin {
+                raw_shapes[slot]
+            } else {
+                shapes[slot]
+            };
+            let mapped = if source_shape == Some(expected) {
+                if raw_twin {
+                    self.raw_twins[slot]
+                } else {
+                    self.slots[slot]
+                        .filter(|address| address.kind == kind)
+                        .map(|address| address.index)
+                }
+            } else {
+                None
+            };
+            words.push(mapped.unwrap_or(null_index));
+        }
+        Some(words)
+    }
+
     /// Builds one resource generation plan from the same mapping and
     /// shape snapshot. Rejects the whole generation if any descriptor source,
     /// typed destination or shape is incomplete; callers never receive a
@@ -876,6 +923,64 @@ mod tests {
         assert_eq!(plan.resolve(K::Srv, buffer_uav), None);
         assert_eq!(plan.resolve(K::Uav, buffer_uav), Some(2));
         assert_eq!(plan.range_counts(), [1, 6, 3, 1]);
+    }
+
+    #[test]
+    fn operation_mapping_routes_missing_wrong_class_and_wrong_shape_to_typed_null() {
+        use super::LegacyDescriptorShape as Shape;
+
+        let map = LegacyDescriptorMap::new_with_raw_twins(
+            &[Some(K::Srv), Some(K::Uav), None, Some(K::Srv)],
+            &[true, false, false, true],
+        );
+        let tex2d = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let tex_array = Shape {
+            format: Some(28), dimension: Some(5), buffer: false,
+            descriptor_words: Some([28, 5, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let raw = Shape::raw_buffer();
+        let shapes = [Some(tex2d), Some(Shape {
+            format: Some(42), dimension: Some(1), buffer: true,
+            descriptor_words: Some([42, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+        }), None, Some(tex_array)];
+        let raw_shapes = [Some(raw), None, None, Some(raw)];
+        let nulls = map.checked_typed_null_plan_with_requirements(
+            &shapes, &raw_shapes, &[(K::Srv, tex2d)]
+        ).unwrap();
+
+        let words = map.checked_operation_mapping_words(
+            K::Srv, tex2d, false, &shapes, &raw_shapes, &nulls
+        ).unwrap();
+        assert_eq!(words, vec![1, 2, 2, 2]);
+
+        let raw_words = map.checked_operation_mapping_words(
+            K::Srv, raw, true, &shapes, &raw_shapes, &nulls
+        ).unwrap();
+        assert_eq!(raw_words, vec![2, 2, 2, 2]);
+    }
+
+    #[test]
+    fn operation_mapping_rejects_incomplete_metadata_or_missing_null_shape() {
+        use super::LegacyDescriptorShape as Shape;
+
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv)]);
+        let shape = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let nulls = map.checked_typed_null_plan(&[Some(shape)], &[None]).unwrap();
+        assert!(map.checked_operation_mapping_words(
+            K::Srv, shape, false, &[], &[None], &nulls
+        ).is_none());
+        assert!(map.checked_operation_mapping_words(
+            K::Uav, shape, false, &[Some(shape)], &[None], &nulls
+        ).is_none());
+        assert!(map.checked_operation_mapping_words(
+            K::Sampler, shape, false, &[Some(shape)], &[None], &nulls
+        ).is_none());
     }
 
     #[test]
