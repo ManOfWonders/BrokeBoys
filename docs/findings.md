@@ -659,3 +659,14 @@ Added `LegacyOperationRemapPlan`, which packs these per-operation tables into on
 Added `checked_complete_resource_generation_plan`, which first reserves all source-derived and shader-required null shapes, then computes the expanded combined resource-heap layout, then validates/captures every source copy and its absolute destination. This avoids calculating descriptor destinations before null entries have expanded the typed ranges. Regression tests cover wrong-class/shape fallback, raw-twin mapping, packed-operation deduplication and bounds, invalid requirements, expanded layout offsets, and incomplete source rejection.
 
 Remaining integration: shader lowering must derive exact operation contracts from DXIL and load the corresponding remap slice; native resource heap creation must initialize index-zero safety descriptors and every planned null entry, copy live descriptors, create class-specific root-table handles, and retain the heap/remap/resources until submissions retire. The original renderer remains unchanged and Legacy is not enabled. No Rust tests or Windows build were run.
+
+
+### DXIL heap-operation inventory and typed root-table planning (2026-12-05)
+
+Added `HeapOperation` recording to the DXIL `Shader` emitter. Every dynamic heap handle records the exact `(sampler, nonuniform, bounded, props)` signature; identical signatures are deduplicated in first-use order. `Lowered` carries this inventory alongside the DXIL bytes. The original `props` pair is retained verbatim because it does not uniquely encode every native D3D12 view dimension/format and must not be used to fabricate a descriptor shape.
+
+Added `LegacyHeapOperationInventory` on the GPU side to preserve and deduplicate these signatures with separate resource/sampler counts and stable operation lookup. Added `LegacyDescriptorTablePlan`, which derives disjoint CBV/SRV/UAV table bases and counts from the final combined heap layout, requires distinct caller-selected register spaces, and deliberately excludes the separate sampler heap. Added a count accessor for typed ranges.
+
+Hardened `LegacyOperationRemapBuffer::upload`: empty plans are rejected rather than requesting a zero-byte D3D12 allocation, and word count, operation count, and byte size are checked before copying. The buffer records those sizes for future binding/bounds validation.
+
+Tests cover exact-signature deduplication, preservation of differing props and indexing modes, stable operation IDs, typed table offsets, sampler separation, and register-space collisions. Integration remains outstanding: the lowered inventory is not yet consumed by GPU heap-generation construction; descriptor operation signatures still need a proven mapping to full view shapes, and native root tables/heap binding plus submission retirement remain unimplemented. No Rust tests or Windows build were run.
