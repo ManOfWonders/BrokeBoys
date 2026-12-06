@@ -223,6 +223,17 @@ pub fn raw_views() -> u32 {
     RAW_VIEWS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// One dynamic descriptor-heap handle emitted by DXIL lowering. The
+/// original `props` pair is retained verbatim: DXIL resource properties do
+/// not by themselves define a complete native D3D12 view shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct HeapOperation {
+    pub(crate) sampler: bool,
+    pub(crate) nonuniform: bool,
+    pub(crate) bounded: bool,
+    pub(crate) props: (u32, u32),
+}
+
 pub(crate) struct Shader {
     pub m: Module,
     pub t: Types,
@@ -250,6 +261,8 @@ pub(crate) struct Shader {
     pub flags: u64,
     /// Heap handles made with a non-uniform index.
     pub nonuniform_handles: u32,
+    /// Exact signatures of dynamic descriptor heap handles emitted by this shader.
+    pub heap_operations: Vec<HeapOperation>,
     /// A compute shader with this thread-group size.
     pub threads: Option<[u32; 3]>,
     /// The wave size a compute shader requires (`WaveSize`).
@@ -306,6 +319,7 @@ impl Shader {
             root_uavs: Vec::new(),
             flags: 0,
             nonuniform_handles: 0,
+            heap_operations: Vec::new(),
             threads: None,
             wave_size: None,
             lds_dwords: 0,
@@ -539,6 +553,10 @@ impl Shader {
             flags::RESOURCE_HEAP
         };
         self.nonuniform_handles += u32::from(nonuniform);
+        let operation = HeapOperation { sampler, nonuniform, bounded, props };
+        if !self.heap_operations.contains(&operation) {
+            self.heap_operations.push(operation);
+        }
         let (s, n) = (self.m.bool(sampler), self.m.bool(nonuniform));
         let h = self.op(
             block,
