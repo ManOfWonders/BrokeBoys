@@ -1314,6 +1314,46 @@ mod tests {
     }
 
     #[test]
+    fn packed_operation_remap_plan_detects_truncated_and_duplicate_slices() {
+        use super::{
+            LegacyDescriptorShape as Shape, LegacyOperationRemapPlan,
+            LegacyOperationRemapRequest,
+        };
+
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv), None]);
+        let shape = Shape {
+            format: Some(28),
+            dimension: Some(4),
+            buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let shapes = [Some(shape), None];
+        let raw = [None, None];
+        let nulls = map.checked_typed_null_plan_with_requirements(
+            &shapes, &raw, &[(K::Srv, shape)],
+        ).unwrap();
+        let request = LegacyOperationRemapRequest {
+            kind: K::Srv,
+            shape,
+            raw_twin: false,
+        };
+        let mut plan = LegacyOperationRemapPlan::build(
+            &map, &shapes, &raw, &nulls, &[request],
+        ).unwrap();
+        assert!(plan.is_well_formed());
+
+        plan.words.pop();
+        assert!(!plan.is_well_formed());
+        assert_eq!(plan.word_index(0, 1), None);
+
+        let mut duplicate = LegacyOperationRemapPlan::build(
+            &map, &shapes, &raw, &nulls, &[request],
+        ).unwrap();
+        duplicate.entries.push(duplicate.entries[0]);
+        assert!(!duplicate.is_well_formed());
+    }
+
+    #[test]
     fn packed_operation_remap_plan_rejects_size_mismatch_and_invalid_request() {
         use super::{LegacyDescriptorShape as Shape, LegacyOperationRemapPlan, LegacyOperationRemapRequest};
 
