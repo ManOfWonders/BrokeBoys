@@ -514,7 +514,7 @@ impl LegacyOperationRemapPlan {
             }
             expected_offset = end;
         }
-        usize::try_from(expected_offset).is_ok_and(|end| end == self.words.len())
+        usize::try_from(expected_offset).ok() == Some(self.words.len())
     }
 
     /// Returns the packed-buffer word index for an operation/source-slot pair.
