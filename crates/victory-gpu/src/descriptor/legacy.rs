@@ -368,6 +368,59 @@ impl LegacyDescriptorMap {
         words
     }
 
+/// Dynamic DXIL heap operation metadata, copied verbatim from lowering.
+/// This is intentionally not a descriptor shape: `props` does not contain
+/// enough information to synthesize every native SRV/UAV description.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct LegacyHeapOperationSignature {
+    pub(crate) sampler: bool,
+    pub(crate) nonuniform: bool,
+    pub(crate) bounded: bool,
+    pub(crate) props: (u32, u32),
+}
+
+/// Stable, deduplicated inventory of a shader's dynamic heap operations.
+/// First-use ordering is retained so shader-side operation IDs can be stable.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct LegacyHeapOperationInventory {
+    pub(crate) entries: Vec<LegacyHeapOperationSignature>,
+    pub(crate) resource_count: u32,
+    pub(crate) sampler_count: u32,
+}
+
+impl LegacyHeapOperationInventory {
+    pub(crate) fn from_signatures(
+        signatures: impl IntoIterator<Item = LegacyHeapOperationSignature>,
+    ) -> Option<Self> {
+        let mut entries = Vec::new();
+        let mut resource_count = 0u32;
+        let mut sampler_count = 0u32;
+        for signature in signatures {
+            if entries.contains(&signature) {
+                continue;
+            }
+            if signature.sampler {
+                sampler_count = sampler_count.checked_add(1)?;
+            } else {
+                resource_count = resource_count.checked_add(1)?;
+            }
+            entries.push(signature);
+        }
+        Some(Self { entries, resource_count, sampler_count })
+    }
+
+    pub(crate) fn operation_index(
+        &self,
+        signature: LegacyHeapOperationSignature,
+    ) -> Option<u32> {
+        u32::try_from(self.entries.iter().position(|entry| *entry == signature)?).ok()
+    }
+
+    pub(crate) fn get(&self, operation: u32) -> Option<LegacyHeapOperationSignature> {
+        self.entries.get(usize::try_from(operation).ok()?).copied()
+    }
+}
+
 /// One shader operation's resource view requirement. `raw_twin` selects
 /// the independently mapped raw-buffer SRV view rather than the source slot's
 /// ordinary descriptor.
@@ -1076,6 +1129,33 @@ mod tests {
         assert_eq!(plan.resolve(K::Srv, buffer_uav), None);
         assert_eq!(plan.resolve(K::Uav, buffer_uav), Some(2));
         assert_eq!(plan.range_counts(), [1, 6, 3, 1]);
+    }
+
+    #[test]
+    fn heap_operation_inventory_deduplicates_and_preserves_first_use_order() {
+        use super::{LegacyHeapOperationInventory, LegacyHeapOperationSignature as Sig};
+        let resource = Sig { sampler: false, nonuniform: true, bounded: false, props: (11, 0) };
+        let sampler = Sig { sampler: true, nonuniform: false, bounded: false, props: (14, 0) };
+        let bounded = Sig { bounded: true, ..resource };
+        let inventory = LegacyHeapOperationInventory::from_signatures(
+            [resource, sampler, resource, bounded]
+        ).unwrap();
+        assert_eq!(inventory.entries, vec![resource, sampler, bounded]);
+        assert_eq!(inventory.resource_count, 2);
+        assert_eq!(inventory.sampler_count, 1);
+        assert_eq!(inventory.operation_index(sampler), Some(1));
+        assert_eq!(inventory.get(2), Some(bounded));
+        assert_eq!(inventory.get(3), None);
+    }
+
+    #[test]
+    fn heap_operation_inventory_keeps_props_verbatim_and_checks_count_overflow() {
+        use super::{LegacyHeapOperationInventory, LegacyHeapOperationSignature as Sig};
+        let a = Sig { sampler: false, nonuniform: false, bounded: false, props: (11, 0) };
+        let b = Sig { props: (11, 1), ..a };
+        let inventory = LegacyHeapOperationInventory::from_signatures([a, b]).unwrap();
+        assert_eq!(inventory.entries, vec![a, b]);
+        assert_eq!(inventory.resource_count, 2);
     }
 
     #[test]
