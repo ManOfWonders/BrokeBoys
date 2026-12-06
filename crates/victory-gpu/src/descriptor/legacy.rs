@@ -472,7 +472,12 @@ impl LegacyOperationRemapPlan {
                 request.kind, request.shape, request.raw_twin, shapes, raw_shapes, nulls,
             )?;
             let word_offset = u32::try_from(words.len()).ok()?;
-            words.len().checked_add(mapping.len())?;
+            let end = words.len().checked_add(mapping.len())?;
+            // The GPU lookup uses a 32-bit word index. Keep the complete
+            // packed range representable before appending any data.
+            u32::try_from(end).ok()?;
+            let mapping_words = u32::try_from(mapping.len()).ok()?;
+            word_offset.checked_add(mapping_words)?;
             words.extend(mapping);
             entries.push(LegacyOperationRemapEntry { request, word_offset });
         }
@@ -484,13 +489,38 @@ impl LegacyOperationRemapPlan {
         self.entries.iter().position(|entry| entry.request == request)
     }
 
+    /// Whether every operation owns a complete, in-bounds source-slot slice.
+    /// This is checked again at upload so a future alternate plan constructor
+    /// cannot expose a truncated or overlapping remap to a GPU shader.
+    pub(crate) fn is_well_formed(&self) -> bool {
+        if self.words.is_empty()
+            || self.entries.is_empty()
+            || u32::try_from(self.words.len()).is_err()
+        {
+            return false;
+        }
+        for (i, entry) in self.entries.iter().enumerate() {
+            if self.entries[..i].iter().any(|prior| prior.request == entry.request) {
+                return false;
+            }
+            let Some(end) = entry.word_offset.checked_add(self.source_count) else {
+                return false;
+            };
+            if usize::try_from(end).map_or(true, |end| end > self.words.len()) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Returns the packed-buffer word index for an operation/source-slot pair.
     pub(crate) fn word_index(&self, operation: usize, source_slot: u32) -> Option<u32> {
         if source_slot >= self.source_count {
             return None;
         }
         let entry = self.entries.get(operation)?;
-        entry.word_offset.checked_add(source_slot)
+        let index = entry.word_offset.checked_add(source_slot)?;
+        (usize::try_from(index).ok()? < self.words.len()).then_some(index)
     }
 
     /// Reads a planned remapped descriptor index without permitting an
@@ -1275,6 +1305,7 @@ mod tests {
         assert_eq!(plan.words.len(), 2);
         assert_eq!(plan.operation_index(request), Some(0));
         assert_eq!(plan.resolve(0, 0), Some(map.resolve(0, K::Srv)));
+        assert!(plan.is_well_formed());
         assert_eq!(plan.resolve(0, 1), Some(nulls.resolve(K::Srv, shape).unwrap()));
         assert_eq!(plan.resolve(1, 0), None);
         assert_eq!(plan.resolve(0, 2), None);
