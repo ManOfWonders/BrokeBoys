@@ -59,6 +59,8 @@ The legacy descriptor planner also enforces D3D12's 1,000,000-descriptor limit f
 
 Operation-remap planning now validates that every packed operation slice fits the 32-bit GPU word-index space, and rechecks slice bounds and duplicate operation contracts before upload. Malformed or truncated plans are rejected instead of being exposed to a shader. This is a planner/upload safety improvement only; it does not yet connect DXIL operations to remap lookups or create the legacy resource heap.
 
+The typed descriptor-table planner can also reserve register spaces already used by user data, root descriptors, or static samplers, rejecting conflicts before root-signature construction. Native root-signature serialization and actual table binding are still outstanding.
+
 ## Current status
 
 The project is actively being optimized. Some changes are already in the source and launch options; others remain experimental or need runtime validation. **Lower-end hardware validation is still untested and remains in progress.** We will update this README as changes are verified.
