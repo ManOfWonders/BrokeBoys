@@ -368,6 +368,86 @@ impl LegacyDescriptorMap {
         words
     }
 
+/// One shader operation's resource view requirement. `raw_twin` selects
+/// the independently mapped raw-buffer SRV view rather than the source slot's
+/// ordinary descriptor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyOperationRemapRequest {
+    pub(crate) kind: DescriptorKind,
+    pub(crate) shape: LegacyDescriptorShape,
+    pub(crate) raw_twin: bool,
+}
+
+/// Location of one operation's contiguous source-slot remap within a packed
+/// immutable operation-remap buffer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyOperationRemapEntry {
+    pub(crate) request: LegacyOperationRemapRequest,
+    pub(crate) word_offset: u32,
+}
+
+/// Packed operation-specific remap words. Each operation owns one u32 per
+/// title source slot, so an absent or incompatible descriptor can resolve to
+/// that operation's exact typed null without corrupting other operations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyOperationRemapPlan {
+    pub(crate) words: Vec<u32>,
+    pub(crate) entries: Vec<LegacyOperationRemapEntry>,
+    source_count: u32,
+}
+
+impl LegacyOperationRemapPlan {
+    pub(crate) fn build(
+        map: &LegacyDescriptorMap,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        nulls: &LegacyTypedNullPlan,
+        requests: &[LegacyOperationRemapRequest],
+    ) -> Option<Self> {
+        let source_count = u32::try_from(map.source_count()).ok()?;
+        if shapes.len() != map.source_count() || raw_shapes.len() != map.source_count() {
+            return None;
+        }
+        let mut words = Vec::new();
+        let mut entries: Vec<LegacyOperationRemapEntry> = Vec::new();
+        for &request in requests {
+            if let Some(existing) = entries.iter().find(|entry| entry.request == request) {
+                // Identical operation contracts share the same immutable slice.
+                let _ = existing;
+                continue;
+            }
+            let mapping = map.checked_operation_mapping_words(
+                request.kind, request.shape, request.raw_twin, shapes, raw_shapes, nulls,
+            )?;
+            let word_offset = u32::try_from(words.len()).ok()?;
+            words.len().checked_add(mapping.len())?;
+            words.extend(mapping);
+            entries.push(LegacyOperationRemapEntry { request, word_offset });
+        }
+        Some(Self { words, entries, source_count })
+    }
+
+    /// Returns the packed-buffer word index for an operation/source-slot pair.
+    pub(crate) fn word_index(&self, operation: usize, source_slot: u32) -> Option<u32> {
+        if source_slot >= self.source_count {
+            return None;
+        }
+        let entry = self.entries.get(operation)?;
+        entry.word_offset.checked_add(source_slot)
+    }
+
+    /// Reads a planned remapped descriptor index without permitting an
+    /// out-of-range operation or source slot to alias another operation.
+    pub(crate) fn resolve(&self, operation: usize, source_slot: u32) -> Option<u32> {
+        let word = usize::try_from(self.word_index(operation, source_slot)?).ok()?;
+        self.words.get(word).copied()
+    }
+
+    pub(crate) fn source_count(&self) -> u32 {
+        self.source_count
+    }
+}
+
 impl LegacyTypedNullPlan {
     /// Expanded per-class descriptor counts, including ordinary descriptors,
     /// the reserved index-zero slot, and all deduplicated shape-specific nulls.
@@ -962,6 +1042,52 @@ mod tests {
         ).unwrap();
         let null_raw = nulls.resolve(K::Srv, raw).unwrap();
         assert_eq!(raw_words, vec![map.resolve_raw_twin(0), null_raw, null_raw, map.resolve_raw_twin(3)]);
+    }
+
+    #[test]
+    fn packed_operation_remap_plan_shares_identical_contracts_and_bounds_indices() {
+        use super::{LegacyDescriptorShape as Shape, LegacyOperationRemapPlan, LegacyOperationRemapRequest};
+
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv), None]);
+        let shape = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let shapes = [Some(shape), None];
+        let raw = [None, None];
+        let nulls = map.checked_typed_null_plan_with_requirements(
+            &shapes, &raw, &[(K::Srv, shape)]
+        ).unwrap();
+        let request = LegacyOperationRemapRequest { kind: K::Srv, shape, raw_twin: false };
+        let plan = LegacyOperationRemapPlan::build(
+            &map, &shapes, &raw, &nulls, &[request, request]
+        ).unwrap();
+
+        assert_eq!(plan.entries.len(), 1);
+        assert_eq!(plan.words.len(), 2);
+        assert_eq!(plan.resolve(0, 0), Some(map.resolve(0, K::Srv)));
+        assert_eq!(plan.resolve(0, 1), Some(nulls.resolve(K::Srv, shape).unwrap()));
+        assert_eq!(plan.resolve(1, 0), None);
+        assert_eq!(plan.resolve(0, 2), None);
+        assert_eq!(plan.word_index(0, 1), Some(1));
+        assert_eq!(plan.word_index(0, u32::MAX), None);
+    }
+
+    #[test]
+    fn packed_operation_remap_plan_rejects_size_mismatch_and_invalid_request() {
+        use super::{LegacyDescriptorShape as Shape, LegacyOperationRemapPlan, LegacyOperationRemapRequest};
+
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv)]);
+        let shape = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let shapes = [Some(shape)];
+        let raw = [None];
+        let nulls = map.checked_typed_null_plan(&shapes, &raw).unwrap();
+        let bad = LegacyOperationRemapRequest { kind: K::Uav, shape, raw_twin: false };
+        assert!(LegacyOperationRemapPlan::build(&map, &[], &raw, &nulls, &[]).is_none());
+        assert!(LegacyOperationRemapPlan::build(&map, &shapes, &raw, &nulls, &[bad]).is_none());
     }
 
     #[test]
