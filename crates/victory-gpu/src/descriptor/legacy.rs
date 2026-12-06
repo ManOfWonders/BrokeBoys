@@ -907,9 +907,21 @@ impl LegacyDescriptorTablePlan {
         layout: LegacyResourceHeapLayout,
         register_spaces: [u32; 3],
     ) -> Option<Self> {
+        Self::new_avoiding(layout, register_spaces, &[])
+    }
+
+    /// Builds the three typed tables only when their register spaces are
+    /// mutually distinct and do not collide with spaces already occupied by
+    /// user data, root descriptors, or static samplers.
+    pub(crate) fn new_avoiding(
+        layout: LegacyResourceHeapLayout,
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+    ) -> Option<Self> {
         if register_spaces[0] == register_spaces[1]
             || register_spaces[0] == register_spaces[2]
             || register_spaces[1] == register_spaces[2]
+            || register_spaces.iter().any(|space| reserved_spaces.contains(space))
         {
             return None;
         }
@@ -1460,6 +1472,18 @@ mod tests {
         assert_eq!(plan.binding(K::Uav).unwrap().heap_base, 6);
         assert_eq!(plan.binding(K::Srv).unwrap().descriptor_count, 4);
         assert_eq!(plan.binding(K::Sampler), None);
+    }
+
+    #[test]
+    fn typed_descriptor_table_plan_rejects_existing_reserved_spaces() {
+        use super::{LegacyDescriptorTablePlan, LegacyResourceHeapLayout};
+        let layout = LegacyResourceHeapLayout::new([2, 4, 3, 1]).unwrap();
+        assert!(LegacyDescriptorTablePlan::new_avoiding(
+            layout, [10, 11, 12], &[0, 11, 20],
+        ).is_none());
+        assert!(LegacyDescriptorTablePlan::new_avoiding(
+            layout, [10, 11, 12], &[0, 20],
+        ).is_some());
     }
 
     #[test]
