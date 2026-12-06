@@ -47,13 +47,16 @@ pub(crate) fn kind_of_view(view: &super::View) -> DescriptorKind {
 }
 
 /// The view shape needed to initialize a compatible typed null descriptor.
-/// Format and D3D12 view dimension are preserved from the title's descriptor
-/// words; absent descriptions remain explicitly unknown rather than guessing.
+/// Preserve the complete ten-dword D3D12 SRV/UAV description, not just its
+/// format and dimension: array sizes, mip ranges, plane slices, sample counts,
+/// and flags are part of a valid null view too. Absent descriptions remain
+/// explicitly unknown rather than guessing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct LegacyDescriptorShape {
     pub(crate) format: Option<u32>,
     pub(crate) dimension: Option<u32>,
     pub(crate) buffer: bool,
+    pub(crate) descriptor_words: Option<[u32; 10]>,
 }
 
 impl LegacyDescriptorShape {
@@ -63,6 +66,7 @@ impl LegacyDescriptorShape {
             format: Some(39), // DXGI_FORMAT_R32_TYPELESS
             dimension: Some(1), // D3D12_SRV_DIMENSION_BUFFER
             buffer: true,
+            descriptor_words: Some([39, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
         }
     }
 
@@ -93,12 +97,14 @@ impl LegacyDescriptorShape {
             DescriptorKind::Srv => {
                 let Some(dimension) = self.dimension else { return false };
                 self.format.is_some()
+                    && self.descriptor_words.is_some()
                     && (1..=11).contains(&dimension)
                     && self.buffer == (dimension == 1)
             }
             DescriptorKind::Uav => {
                 let Some(dimension) = self.dimension else { return false };
                 self.format.is_some()
+                    && self.descriptor_words.is_some()
                     && matches!(dimension, 1..=5 | 8)
                     && self.buffer == (dimension == 1)
             }
@@ -114,6 +120,7 @@ impl LegacyDescriptorShape {
             format: Some(words[0]),
             dimension: Some(words[1]),
             buffer: buffer || words[1] == 1,
+            descriptor_words: Some(*words),
         }
     }
 }
@@ -602,12 +609,17 @@ mod tests {
         use super::{DescriptorKind as K, LegacyDescriptorShape as S};
 
         let map = LegacyDescriptorMap::new(&[Some(K::Srv), Some(K::Uav)]);
-        let valid_srv = S { format: Some(28), dimension: Some(4), buffer: false };
+        let valid_words = Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]);
+        let valid_srv = S { format: Some(28), dimension: Some(4), buffer: false, descriptor_words: valid_words };
         let invalid_srv = S { dimension: Some(99), ..valid_srv };
-        let valid_uav = S { format: Some(28), dimension: Some(4), buffer: false };
+        let valid_uav = S { format: Some(28), dimension: Some(4), buffer: false, descriptor_words: valid_words };
         let invalid_uav = S { dimension: Some(6), ..valid_uav };
 
         assert!(map.checked_resource_shapes(&[Some(valid_srv), Some(valid_uav)], &[None, None]).is_some());
+        assert!(map.checked_resource_shapes(
+            &[Some(S { descriptor_words: None, ..valid_srv }), Some(valid_uav)],
+            &[None, None],
+        ).is_none());
         assert!(map.checked_resource_shapes(&[Some(invalid_srv), Some(valid_uav)], &[None, None]).is_none());
         assert!(map.checked_resource_shapes(&[Some(valid_srv), Some(invalid_uav)], &[None, None]).is_none());
         assert!(map.checked_resource_shapes(
@@ -622,6 +634,7 @@ mod tests {
             format: None,
             dimension: None,
             buffer: true,
+            ..Default::default()
         };
         let raw = super::LegacyDescriptorShape::raw_buffer();
         assert_ne!(original, raw);
@@ -638,6 +651,7 @@ mod tests {
         assert!(buffer.buffer);
         assert_eq!(buffer.format, Some(39));
         assert_eq!(buffer.dimension, Some(1));
+        assert_eq!(buffer.descriptor_words, Some([39, 1, 0, 0, 0, 0, 0, 0, 0, 0]));
 
         let texture = super::LegacyDescriptorShape::from_view(
             &super::View::Shader(usize::MAX, Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0])),
@@ -645,12 +659,14 @@ mod tests {
         assert!(!texture.buffer);
         assert_eq!(texture.format, Some(28));
         assert_eq!(texture.dimension, Some(4));
+        assert_eq!(texture.descriptor_words, Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]));
 
         let unknown = super::LegacyDescriptorShape::from_view(
             &super::View::Shader(usize::MAX, None),
         );
         assert_eq!(unknown.format, None);
         assert_eq!(unknown.dimension, None);
+        assert_eq!(unknown.descriptor_words, None);
         assert!(!unknown.buffer);
     }
 
@@ -663,9 +679,9 @@ mod tests {
             &[true, false, false],
         );
         let shapes = [
-            Some(S { format: None, dimension: None, buffer: true }),
-            Some(S { format: Some(28), dimension: Some(4), buffer: false }),
-            Some(S { format: Some(42), dimension: Some(1), buffer: true }),
+            Some(S { format: None, dimension: None, buffer: true, ..Default::default() }),
+            Some(S { format: Some(28), dimension: Some(4), buffer: false, descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]) }),
+            Some(S { format: Some(42), dimension: Some(1), buffer: true, descriptor_words: Some([42, 1, 0, 0, 0, 0, 0, 0, 0, 0]) }),
         ];
         let raw_shapes = [Some(S::raw_buffer()), None, None];
         let plan: LegacyResourceGenerationPlan = map
@@ -716,9 +732,9 @@ mod tests {
             &[true, false, false],
         );
         let shapes = [
-            Some(super::LegacyDescriptorShape { format: None, dimension: None, buffer: true }),
-            Some(super::LegacyDescriptorShape { format: Some(28), dimension: Some(4), buffer: false }),
-            Some(super::LegacyDescriptorShape { format: Some(42), dimension: Some(1), buffer: true }),
+            Some(super::LegacyDescriptorShape { format: None, dimension: None, buffer: true, ..Default::default() }),
+            Some(super::LegacyDescriptorShape { format: Some(28), dimension: Some(4), buffer: false, descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]) }),
+            Some(super::LegacyDescriptorShape { format: Some(42), dimension: Some(1), buffer: true, descriptor_words: Some([42, 1, 0, 0, 0, 0, 0, 0, 0, 0]) }),
         ];
         let raw_shapes = [Some(super::LegacyDescriptorShape::raw_buffer()), None, None];
         let plan = map.checked_resource_shapes(&shapes, &raw_shapes).unwrap();
@@ -729,7 +745,7 @@ mod tests {
         missing[1] = None;
         assert!(map.checked_resource_shapes(&missing, &raw_shapes).is_none());
         let mut unknown_dimension = shapes;
-        unknown_dimension[2] = Some(super::LegacyDescriptorShape { format: Some(42), dimension: None, buffer: true });
+        unknown_dimension[2] = Some(super::LegacyDescriptorShape { format: Some(42), dimension: None, buffer: true, ..Default::default() });
         assert!(map.checked_resource_shapes(&unknown_dimension, &raw_shapes).is_none());
         let mut wrong_raw = raw_shapes;
         wrong_raw[0] = Some(shapes[0].unwrap());
