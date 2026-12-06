@@ -3122,7 +3122,7 @@ impl HostHeap {
         self.put(index);
         self.clear_twin(index);
         self.keep(index, None);
-        self.note_legacy(index, Some(super::legacy::DescriptorKind::Uav), Some(super::legacy::LegacyDescriptorShape { format: Some(39), dimension: Some(1), buffer: true }), None);
+        self.note_legacy(index, Some(super::legacy::DescriptorKind::Uav), Some(super::legacy::LegacyDescriptorShape::raw_buffer()), None);
     }
 
     /// The shader-visible handle of slot `index`.
@@ -3157,7 +3157,7 @@ impl HostHeap {
                 .CreateConstantBufferView(Some(&desc), self.at(index))
         };
         self.put(index);
-        self.note_legacy(index, Some(super::legacy::DescriptorKind::Cbv), Some(super::legacy::LegacyDescriptorShape { format: None, dimension: None, buffer: true }), Some(super::legacy::LegacyDescriptorShape::raw_buffer()));
+        self.note_legacy(index, Some(super::legacy::DescriptorKind::Cbv), Some(super::legacy::LegacyDescriptorShape { format: None, dimension: None, buffer: true, ..Default::default() }), Some(super::legacy::LegacyDescriptorShape::raw_buffer()));
         // A program that reads it as raw bytes reads its twin.
         let twin = self.twin(index).filter(|_| desc.SizeInBytes > 0);
         if let Some(twin) = twin {
