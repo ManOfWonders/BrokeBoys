@@ -728,12 +728,76 @@ impl LegacyTypedNullPlan {
         Some(LegacyResourceGenerationPlan { layout, entries })
     }
 
+    /// Builds one complete resource heap generation from the source snapshot
+    /// and shader-operation null requirements. All validation happens before
+    /// a caller allocates a native heap or issues descriptor copies.
+    pub(crate) fn checked_complete_resource_generation_plan(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        raw_base: Option<u32>,
+        source_heap_count: u32,
+        required_nulls: &[(DescriptorKind, LegacyDescriptorShape)],
+    ) -> Option<LegacyCompleteResourceGenerationPlan> {
+        let null_plan = self.checked_typed_null_plan_with_requirements(
+            shapes, raw_shapes, required_nulls,
+        )?;
+        let layout = LegacyResourceHeapLayout::new(null_plan.range_counts())?;
+        let shape_plan = self.checked_resource_shapes(shapes, raw_shapes)?;
+        let copies = self.resource_copy_plan(layout, raw_base, source_heap_count)?;
+        if shape_plan.len() != copies.len() {
+            return None;
+        }
+
+        let mut entries = Vec::with_capacity(copies.len());
+        for ((copy, source_heap_index), (shape_copy, shape)) in
+            copies.into_iter().zip(shape_plan.into_iter())
+        {
+            if copy.source_slot != shape_copy.source_slot
+                || copy.kind != shape_copy.kind
+                || copy.raw_twin != shape_copy.raw_twin
+            {
+                return None;
+            }
+            // Verify every destination is inside its expanded typed region.
+            if layout.heap_index(copy.kind, copy.destination_index)
+                != Some(copy.destination_index)
+            {
+                return None;
+            }
+            entries.push(LegacyResourceGenerationEntry {
+                destination_heap_index: copy.destination_index,
+                copy,
+                source_heap_index,
+                shape,
+            });
+        }
+
+        Some(LegacyCompleteResourceGenerationPlan {
+            layout,
+            copies: entries,
+            nulls: null_plan.entries,
+        })
+    }
+
     /// Source heap slot count represented by this mapping.
     pub(crate) fn source_count(&self) -> usize {
         self.slots.len()
     }
 }
 
+
+/// Complete immutable resource-generation plan: source copies and
+/// shape-compatible null descriptors share one expanded heap layout. The
+/// copy destinations are calculated only after null entries have been
+/// reserved, so adding null variants cannot shift a live descriptor into the
+/// wrong typed range.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyCompleteResourceGenerationPlan {
+    pub(crate) layout: LegacyResourceHeapLayout,
+    pub(crate) copies: Vec<LegacyResourceGenerationEntry>,
+    pub(crate) nulls: Vec<LegacyTypedNullEntry>,
+}
 
 /// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
 /// descriptor-table root signature. D3D12 binds only one resource heap at a
@@ -1164,6 +1228,57 @@ mod tests {
         assert_eq!(plan.resolve(K::Cbv, cbv), Some(2));
         assert_eq!(plan.resolve(K::Srv, raw), Some(2));
         assert_eq!(plan.range_counts(), [3, 3, 1, 1]);
+    }
+
+    #[test]
+    fn complete_generation_plan_places_copies_after_shape_null_reservations() {
+        use super::{LegacyDescriptorShape as Shape, LegacyResourceHeapLayout};
+
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv), Some(K::Cbv), Some(K::Uav)]);
+        let srv = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let cbv = Shape { buffer: true, ..Shape::default() };
+        let uav = Shape {
+            format: Some(42), dimension: Some(1), buffer: true,
+            descriptor_words: Some([42, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+        };
+        let shapes = [Some(srv), Some(cbv), Some(uav)];
+        let raw = [None; 3];
+        let required = [(K::Srv, Shape {
+            format: Some(28), dimension: Some(5), buffer: false,
+            descriptor_words: Some([28, 5, 0, 0, 0, 1, 0, 0, 0, 0]),
+        })];
+        let plan = map.checked_complete_resource_generation_plan(
+            &shapes, &raw, None, 3, &required,
+        ).unwrap();
+
+        assert_eq!(plan.nulls.len(), 4);
+        assert_eq!(plan.layout, LegacyResourceHeapLayout::new([2, 3, 2, 1]).unwrap());
+        assert_eq!(
+            plan.copies.iter().map(|entry| entry.destination_heap_index).collect::<Vec<_>>(),
+            vec![1, 3, 5],
+        );
+        assert!(plan.copies.iter().all(|entry| {
+            plan.layout.heap_index(entry.copy.kind, entry.copy.destination_index)
+                == Some(entry.destination_heap_index)
+        }));
+    }
+
+    #[test]
+    fn complete_generation_plan_rejects_incomplete_shapes_and_bad_sources() {
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv)]);
+        let shape = super::LegacyDescriptorShape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        assert!(map.checked_complete_resource_generation_plan(
+            &[None], &[None], None, 1, &[]
+        ).is_none());
+        assert!(map.checked_complete_resource_generation_plan(
+            &[Some(shape)], &[None], None, 0, &[]
+        ).is_none());
     }
 
     #[test]
