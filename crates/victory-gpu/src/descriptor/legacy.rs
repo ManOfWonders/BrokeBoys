@@ -499,8 +499,11 @@ impl LegacyOperationRemapPlan {
         {
             return false;
         }
+        let mut expected_offset = 0u32;
         for (i, entry) in self.entries.iter().enumerate() {
-            if self.entries[..i].iter().any(|prior| prior.request == entry.request) {
+            if self.entries[..i].iter().any(|prior| prior.request == entry.request)
+                || entry.word_offset != expected_offset
+            {
                 return false;
             }
             let Some(end) = entry.word_offset.checked_add(self.source_count) else {
@@ -509,8 +512,9 @@ impl LegacyOperationRemapPlan {
             if usize::try_from(end).map_or(true, |end| end > self.words.len()) {
                 return false;
             }
+            expected_offset = end;
         }
-        true
+        usize::try_from(expected_offset).is_ok_and(|end| end == self.words.len())
     }
 
     /// Returns the packed-buffer word index for an operation/source-slot pair.
