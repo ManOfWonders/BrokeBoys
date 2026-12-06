@@ -50,6 +50,8 @@ enum Val {
 
 pub(crate) struct Lowered {
     pub dxil: Vec<u8>,
+    /// Dynamic descriptor heap operation signatures, preserving DXIL props.
+    pub heap_operations: Vec<super::shader::HeapOperation>,
     /// Bit n: immediate sampler n is a comparison sampler.
     pub cmp_samplers: u64,
     pub root_cbvs: Vec<u8>,
@@ -2856,6 +2858,7 @@ impl<'a> Lower<'a> {
         let root_uavs = self.s.root_uavs.iter().map(|r| r.0).collect();
         let cmp_samplers = self.s.cmp_samplers;
         let wave_size = self.s.wave_size;
+        let heap_operations = self.s.heap_operations.clone();
         Ok(Lowered {
             wave_size,
             cmp_samplers,
@@ -2867,6 +2870,7 @@ impl<'a> Lower<'a> {
             #[cfg(test)]
             wave_ops: self.s.flags & flags::WAVE_OPS != 0,
             dxil: self.s.finish(),
+            heap_operations,
             user_data,
             samplers: self.samplers,
         })
