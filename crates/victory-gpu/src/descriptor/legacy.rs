@@ -390,6 +390,57 @@ pub(crate) struct LegacyHeapOperationInventory {
 }
 
 impl LegacyHeapOperationInventory {
+    /// Builds a stable bridge from the shader's first-use operation IDs to
+    /// resource-remap IDs. Descriptor shapes are supplied explicitly by the
+    /// caller; DXIL props are preserved for matching but never decoded here.
+    pub(crate) fn checked_binding_plan(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        contracts: &[(LegacyHeapOperationSignature, LegacyOperationRemapRequest)],
+    ) -> Option<LegacyHeapOperationBindingPlan> {
+        if operations.len() != self.entries.len() {
+            return None;
+        }
+        let mut contract_signatures = Vec::with_capacity(contracts.len());
+        for (signature, request) in contracts {
+            if signature.sampler || request.kind == DescriptorKind::Sampler
+                || contract_signatures.contains(signature)
+            {
+                return None;
+            }
+            contract_signatures.push(*signature);
+        }
+        let mut operation_to_remap = Vec::with_capacity(operations.len());
+        let mut requests = Vec::new();
+        for (index, operation) in operations.iter().enumerate() {
+            let signature = LegacyHeapOperationSignature {
+                sampler: operation.sampler,
+                nonuniform: operation.nonuniform,
+                bounded: operation.bounded,
+                props: operation.props,
+            };
+            if self.entries.get(index).copied()? != signature {
+                return None;
+            }
+            if operation.sampler {
+                operation_to_remap.push(None);
+                continue;
+            }
+            let (_, request) = contracts.iter().find(|(candidate, _)| *candidate == signature)?;
+            let remap_index = if let Some(existing) = requests.iter().position(|item| item == request) {
+                existing
+            } else {
+                requests.push(*request);
+                requests.len() - 1
+            };
+            operation_to_remap.push(Some(u32::try_from(remap_index).ok()?));
+        }
+        if contract_signatures.len() != operations.iter().filter(|op| !op.sampler).count() {
+            return None;
+        }
+        Some(LegacyHeapOperationBindingPlan { operation_to_remap, requests })
+    }
+
     pub(crate) fn from_signatures(
         signatures: impl IntoIterator<Item = LegacyHeapOperationSignature>,
     ) -> Option<Self> {
@@ -420,6 +471,15 @@ impl LegacyHeapOperationInventory {
     pub(crate) fn get(&self, operation: u32) -> Option<LegacyHeapOperationSignature> {
         self.entries.get(usize::try_from(operation).ok()?).copied()
     }
+}
+
+/// Explicit association between shader operation IDs and packed resource
+/// remap IDs. Sampler operations are retained as None because their remaps
+/// live in the separate sampler generation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyHeapOperationBindingPlan {
+    pub(crate) operation_to_remap: Vec<Option<u32>>,
+    pub(crate) requests: Vec<LegacyOperationRemapRequest>,
 }
 
 /// One shader operation's resource view requirement. `raw_twin` selects
@@ -1462,6 +1522,42 @@ mod tests {
         assert!(map.checked_operation_mapping_words(
             K::Sampler, shape, false, &[Some(shape)], &[None], &nulls
         ).is_none());
+    }
+
+    #[test]
+    fn heap_operation_binding_plan_preserves_shader_ids_and_requires_explicit_shapes() {
+        use super::{
+            DescriptorKind as K, LegacyDescriptorShape as Shape,
+            LegacyHeapOperationInventory, LegacyHeapOperationSignature as Sig,
+            LegacyOperationRemapRequest,
+        };
+        use victory_shader::emit::HostHeapOperation;
+
+        let operations = [
+            HostHeapOperation { sampler: false, nonuniform: true, bounded: false, props: (11, 4) },
+            HostHeapOperation { sampler: true, nonuniform: false, bounded: true, props: (0, 0) },
+            HostHeapOperation { sampler: false, nonuniform: false, bounded: false, props: (11, 8) },
+        ];
+        let signatures = operations.iter().map(|op| Sig {
+            sampler: op.sampler, nonuniform: op.nonuniform, bounded: op.bounded, props: op.props,
+        });
+        let inventory = LegacyHeapOperationInventory::from_signatures(signatures).unwrap();
+        let srv = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let uav = Shape {
+            format: Some(42), dimension: Some(1), buffer: true,
+            descriptor_words: Some([42, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+        };
+        let contracts = [
+            (inventory.entries[0], LegacyOperationRemapRequest { kind: K::Srv, shape: srv, raw_twin: false }),
+            (inventory.entries[2], LegacyOperationRemapRequest { kind: K::Uav, shape: uav, raw_twin: false }),
+        ];
+        let plan = inventory.checked_binding_plan(&operations, &contracts).unwrap();
+        assert_eq!(plan.operation_to_remap, vec![Some(0), None, Some(1)]);
+        assert_eq!(plan.requests, vec![contracts[0].1, contracts[1].1]);
+        assert!(inventory.checked_binding_plan(&operations, &contracts[..1]).is_none());
     }
 
     #[test]
