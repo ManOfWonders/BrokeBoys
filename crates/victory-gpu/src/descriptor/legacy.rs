@@ -491,7 +491,11 @@ pub(crate) fn checked_shader_operation_sources<'a>(
     for source in sources {
         let index = usize::try_from(source.operation_index).ok()?;
         let operation = operations.get(index)?;
-        if source.source.heap_accesses().is_none_or(|accesses| accesses.is_empty()) {
+        if source
+            .source
+            .heap_accesses()
+            .map_or(true, |accesses| accesses.is_empty())
+        {
             return None;
         }
         validated.push(source);
