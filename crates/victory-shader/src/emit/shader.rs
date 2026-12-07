@@ -586,8 +586,14 @@ impl Shader {
             &[bind, register, nonuniform],
         );
         let handle = self.annotate(block, handle, 11, 0);
+        let count = self.m.i32(source_count);
+        let in_bounds = self.m.cmp(block, super::bitcode::pred::IULT, source_slot, count);
+        // Make the memory access itself safe: selecting the null after an
+        // out-of-range load would still issue an invalid remap-buffer read.
+        let zero = self.m.i32(0);
+        let safe_slot = self.m.select(block, in_bounds, source_slot, zero);
         let four = self.m.i32(4);
-        let slot_byte = self.m.bin(block, super::bitcode::Bin::Mul, source_slot, four);
+        let slot_byte = self.m.bin(block, super::bitcode::Bin::Mul, safe_slot, four);
         let base = self.m.i32(byte_offset);
         let address = self.m.bin(block, super::bitcode::Bin::Add, slot_byte, base);
         let undef = self.m.undef(self.t.i32);
@@ -603,8 +609,6 @@ impl Shader {
         );
         let loaded = self.m.extract(block, loaded, 0);
         let loaded = self.m.cast(block, super::bitcode::Cast::Bitcast, loaded, self.t.i32);
-        let count = self.m.i32(source_count);
-        let in_bounds = self.m.cmp(block, super::bitcode::pred::IULT, source_slot, count);
         let null = self.m.i32(typed_null);
         Some(self.m.select(block, in_bounds, loaded, null))
     }
