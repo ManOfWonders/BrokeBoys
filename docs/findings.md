@@ -811,3 +811,9 @@ the corresponding descriptor-table bindings or remap loads, and no command
 list binds the returned root signature/heaps. The root signature's parameter
 indices must be carried into the future pipeline binding plan. No Windows
 compile or D3D12 serialization/runtime validation was run.
+
+## Legacy operation remap word-offset bridge (2026-12-07)
+
+The operation-ID binding plan now resolves each resource operation to the word offset of its corresponding packed source-slot remap slice. Resolution validates the packed plan, requires a one-to-one request/entry set, rejects missing contracts and leaves sampler operations as `None` for their separate generation. The returned offsets are bases only: the shader must still add a dynamic source slot after checking it against the source-count bound. A regression test covers resource/sampler/resource ordering and rejects a mismatched packed request.
+
+This is still CPU-side planning. No shader remap load, dynamic-index bounds check in DXIL, descriptor-table handle construction, command-list binding, or submission retirement was added. No Rust tests or Windows build were run.
