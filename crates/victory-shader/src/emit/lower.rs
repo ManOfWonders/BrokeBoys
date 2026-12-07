@@ -3531,6 +3531,11 @@ impl<'a> Lower<'a> {
     // swizzle bits read 0); the computed part of the offset is taken as
     // whole descriptors (32-byte multiples), as `heap_index` does.
     fn heap_view_address(&mut self, site: Site) -> Result<Option<(V, V)>, Why> {
+        // VIEW_ADDRESSES and SLOT_STRIDES are keyed by the title's original
+        // source slot, not by a compact CBV/SRV/UAV table index. A legacy
+        // emitter must preserve this slot for these sidecar lookups; applying
+        // the descriptor-class remap here would read another view's address
+        // or stride. The raw-twin transform is likewise not appropriate.
         use super::shader::{SLOT_STRIDES, SLOT_STRIDES_COUNT, VIEW_ADDRESSES};
         let Some(a) = self.scalar.get(&site).copied() else {
             return Ok(None);
@@ -8064,6 +8069,10 @@ impl<'a> Lower<'a> {
     /// device losses of runs n03 and n04) reads a structured one of 8 byte
     /// elements at 8 as raw bytes per lane.
     fn raw_twin(&mut self, src: &Source, index: V, sampler: bool, props: (u32, u32)) -> (V, bool) {
+        // Legacy translation must remap from the original title source slot
+        // before this transform. The returned index is the physical slot in
+        // the existing SM 6.6 mirror (possibly its raw-twin region), not a
+        // source-slot key and must never be used to index the legacy remap.
         // Raw and constant buffers (DXIL resource kinds 11 and 13).
         const RAW: u32 = 11;
         const CONSTANT: u32 = 13;
