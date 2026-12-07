@@ -792,3 +792,22 @@ The shader-to-remap bridge now also validates the operation inventory against
 the shader's first-use IDs and maps each resource operation to a stable packed
 remap ID. Sampler operations are deliberately left for their separate heap.
 This still does not change emitted shader instructions.
+
+
+## Legacy descriptor-table root signature builder (2026-12-07)
+
+Added `Host::root_signature_for_legacy` and its `LegacyRootTables` input
+contract in `victory-shader`. It serializes a root signature without either
+directly-indexed-heap flag, preserving stage user constants and existing root
+CBV/SRV/UAV views, then adds one combined CBV/SRV/UAV descriptor-table
+parameter, one separate sampler-table parameter, and a root SRV for the
+immutable operation-remap upload. Descriptor ranges, offsets, register spaces,
+and remap register are caller supplied; the builder rejects empty ranges,
+zero-sized ranges, invalid append offsets, and a remap/root-SRV register
+collision in the same register space. Static samplers remain supported.
+
+This is the native root-signature construction layer only. No shader yet emits
+the corresponding descriptor-table bindings or remap loads, and no command
+list binds the returned root signature/heaps. The root signature's parameter
+indices must be carried into the future pipeline binding plan. No Windows
+compile or D3D12 serialization/runtime validation was run.
