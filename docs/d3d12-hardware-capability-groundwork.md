@@ -1,6 +1,6 @@
-# D3D12 hardware capability groundwork and legacy renderer development log
+# Recent Developments
 
-This document contains the detailed D3D12 capability groundwork, renderer-selection notes, implementation history, and technical checkpoints moved out of the main README. The main README retains the project overview, current status, launch instructions, credits, and license.
+This is the project's central development log. It records the technical history and, going forward, every meaningful code change, implementation added, test authored or run, documentation change, and verification result. Entries distinguish source-level work from builds, tests, and real-hardware validation; an implementation is never described as complete merely because its scaffolding exists. The main README provides the project overview, a prominent link to this log, getting-started and launch information, credits, and license.
 
 **Status note:** the Legacy renderer remains unfinished and unsupported unless a later entry explicitly records a verified change. Source-level groundwork is not proof of Windows build or hardware compatibility.
 
@@ -172,8 +172,6 @@ The shader IR now has a dedicated `descriptor_table_handle` primitive that emits
 
 ---
 
-# Recent Developments
-
 ## Complete work inventory (2026-11-28 to 2026-12-04)
 
 This section records the work carried out during the recent BrokeBoys optimization and compatibility pass. It distinguishes implemented source changes from design work and items that still need a Windows build or a real game session.
@@ -197,3 +195,42 @@ This section records the work carried out during the recent BrokeBoys optimizati
 - Documented why some memory remains live: host command-list/allocator backing, staging uploads retained until safe, and GPU-side texture copies still referenced by lists or descriptors. The measured figures in `docs/findings.md` are observations from their stated test machine, not expected values for every PC.
 - Kept diagnostic switches for memory maps and card accounting so future runs can identify host-memory and GPU-resource ownership rather than relying on guesses.
 
+
+
+## Recent implementation updates (2026-12-05 to 2026-12-07)
+
+This section continues the permanent change log. The entries below describe code that was added during this period and explicitly identify the remaining integration or validation work.
+
+### Native legacy resource-generation builder
+
+- Added a host-side builder in `crates/victory-gpu/src/descriptor/host.rs` for a shader-visible combined CBV/SRV/UAV heap. It builds from a coherent legacy source snapshot, copies live descriptors into planned typed ranges, initializes the three typed-null index-zero entries, creates appended shape-specific null SRV/UAV descriptors, and retains referenced resources in the returned generation.
+- Corrected and tested the canonical raw-buffer SRV shape metadata in `crates/victory-gpu/src/descriptor/legacy.rs`, including the RAW flag and element-count fields.
+- The builder remains unused by pipeline creation and command recording. Descriptor generation binding, shader remapping, submission-safe retirement, Windows compilation, and runtime validation remain outstanding.
+
+### Operation inventory and remap contract bridge
+
+- Added a checked mapping from lowered dynamic heap operations to stable remap IDs. Each non-sampler operation requires an explicit descriptor class and complete view-shape contract; samplers remain assigned to their separate heap.
+- Added a combined shader-binding generation plan that pairs descriptor-generation planning with operation IDs.
+- Added checked offsets from operation IDs into packed remap words. The bridge rejects malformed plans, missing or mismatched contracts, duplicate requests, and invalid slices; sampler operations intentionally have no resource-remap word offset.
+- These are CPU-side contracts only. Shader emission does not yet consume the operation offsets.
+
+### Native legacy root-signature construction
+
+- Added `Host::root_signature_for_legacy` in `crates/victory-shader/src/emit/host.rs`. It builds a root signature without directly-indexed-heap flags, accepts caller-provided resource and sampler descriptor-table ranges, preserves existing user constants/root views/static samplers, and adds a root SRV for the remap upload.
+- The builder validates range classes/counts and register-space collisions. It is not yet connected to pipeline selection or command-list root-table binding; parameter indices and generation ownership still need to be carried through the pipeline binding plan.
+
+### Legacy descriptor-table handle primitive
+
+- Added `Shader::descriptor_table_handle` in `crates/victory-shader/src/emit/shader.rs`. It emits DXIL `createHandleFromBinding` with caller-supplied register index/bounds, register space, resource class, non-uniform flag, and resource properties.
+- The primitive rejects invalid register ranges and resource classes and tracks non-uniform handles. A regression test covers valid and invalid ranges/classes and non-uniform accounting.
+- This is only handle construction. It does not load a remapped descriptor index, enforce dynamic source-slot bounds, or connect any existing lowering path to descriptor tables.
+
+### Verification status for these updates
+
+- Regression tests were authored for planner contracts, operation-ID/word-offset mapping, root/handle validation, and the descriptor handle primitive.
+- No Windows build, Rust test run, D3D12 runtime test, or in-game hardware validation is recorded for these updates. The Legacy selector therefore remains fail-closed and unsupported.
+- The next work must safely load remap entries from the GPU-visible remap buffer, cover or explicitly reject every relevant lowered descriptor-source form (including raw twins and non-uniform paths), then integrate pipeline/root-signature/heap binding and submission-fence retirement before enabling the path.
+
+## Change-log policy
+
+Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
