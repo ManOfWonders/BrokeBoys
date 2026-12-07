@@ -817,3 +817,9 @@ compile or D3D12 serialization/runtime validation was run.
 The operation-ID binding plan now resolves each resource operation to the word offset of its corresponding packed source-slot remap slice. Resolution validates the packed plan, requires a one-to-one request/entry set, rejects missing contracts and leaves sampler operations as `None` for their separate generation. The returned offsets are bases only: the shader must still add a dynamic source slot after checking it against the source-count bound. A regression test covers resource/sampler/resource ordering and rejects a mismatched packed request.
 
 This is still CPU-side planning. No shader remap load, dynamic-index bounds check in DXIL, descriptor-table handle construction, command-list binding, or submission retirement was added. No Rust tests or Windows build were run.
+
+## Legacy shader descriptor-table handle primitive (2026-12-07)
+
+`victory-shader` now exposes a dedicated shader-IR primitive for creating a descriptor handle through `createHandleFromBinding` (DXIL opcode 217). The caller supplies the binding's lower/upper register bounds, register space, DXIL resource class, non-uniform flag and original resource-properties annotation. Invalid static ranges and resource-class values are rejected; non-uniform use is reflected in the shader's non-uniform handle count. The method intentionally takes an already-resolved absolute register index and does not reinterpret a source heap index.
+
+This does **not** yet emit the remap-buffer load or source-slot bounds check, nor does it connect the primitive to `Lower::handle`, pipeline construction, root-signature parameter indices or command-list descriptor-table binding. It is not used by the current shader translation path. No Rust tests, Windows build or runtime validation were run.
