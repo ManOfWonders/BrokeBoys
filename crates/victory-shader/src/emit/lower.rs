@@ -54,6 +54,8 @@ enum Val {
 /// the host's legacy remap planner.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HeapOperationSource {
+    /// Stable first-use index into Lowered::heap_operations.
+    pub operation_index: u32,
     pub operation: super::shader::HeapOperation,
     pub site: Site,
     pub source: Source,
@@ -8026,13 +8028,25 @@ impl<'a> Lower<'a> {
         let handle = self.s.heap_handle_at(
             self.cur, index, sampler, nonuniform, props, bounded,
         );
-        let provenance = HeapOperationSource {
-            operation,
-            site,
-            source: src.clone(),
-        };
-        if !self.heap_operation_sources.contains(&provenance) {
-            self.heap_operation_sources.push(provenance);
+        // heap_handle_at records the operation in first-use order. Retain
+        // that stable ID so the host planner can join provenance to its
+        // operation inventory without guessing from source order.
+        if let Some(operation_index) = self
+            .s
+            .heap_operations
+            .iter()
+            .position(|candidate| *candidate == operation)
+            .and_then(|index| u32::try_from(index).ok())
+        {
+            let provenance = HeapOperationSource {
+                operation_index,
+                operation,
+                site,
+                source: src.clone(),
+            };
+            if !self.heap_operation_sources.contains(&provenance) {
+                self.heap_operation_sources.push(provenance);
+            }
         }
         handle
     }
