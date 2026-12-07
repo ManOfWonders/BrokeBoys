@@ -325,6 +325,14 @@ This section continues the permanent change log. The entries below describe code
 - This still does not bind the upload's GPU virtual address to the legacy root SRV, bind descriptor heaps/tables to command lists, or retain the buffer/resource heap as a single fence-retired generation. No live shader path calls the new helper yet; Legacy remains disabled.
 - Tests authored: none for the Windows host upload wrapper in this change. Tests executed: none. No build, DXIL validation, Windows runtime, or GPU test was performed.
 
+
+
+### Audit original-slot versus raw-twin address metadata (2026-12-07)
+
+- `crates/victory-shader/src/emit/lower.rs`: documented two distinct index domains that a future legacy lowering must not conflate. The `raw_twin` helper transforms a title source slot into a physical slot in the current SM 6.6 host mirror; a legacy remap must instead consume the original title slot and carry the raw-twin choice as a separate operation contract.
+- The `heap_view_address` helper indexes `VIEW_ADDRESSES` and `SLOT_STRIDES` sidecar arrays by the original title source slot. These sidecars are not class-local descriptor-table indices and must not be rewritten through the CBV/SRV/UAV remap. Applying either transformation would select the wrong view metadata.
+- This is a source audit/documentation safeguard, not an address-remap implementation. A real legacy emitter still needs to carry the unmodified slot alongside the raw-twin flag and preserve the sidecar lookup semantics. No tests were added or executed; no build or runtime validation was performed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
