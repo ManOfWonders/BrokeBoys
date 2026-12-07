@@ -48,10 +48,23 @@ enum Val {
     Missing(Why),
 }
 
+/// Provenance for a dynamic descriptor-table operation. The operation
+/// signature is the same deduplicated contract emitted into DXIL metadata;
+/// site and source retain the title-side descriptor selection needed by
+/// the host's legacy remap planner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HeapOperationSource {
+    pub operation: super::shader::HeapOperation,
+    pub site: Site,
+    pub source: Source,
+}
+
 pub(crate) struct Lowered {
     pub dxil: Vec<u8>,
     /// Dynamic descriptor heap operation signatures, preserving DXIL props.
     pub heap_operations: Vec<super::shader::HeapOperation>,
+    /// Title-side source provenance for dynamic descriptor operations.
+    pub heap_operation_sources: Vec<HeapOperationSource>,
     /// Bit n: immediate sampler n is a comparison sampler.
     pub cmp_samplers: u64,
     pub root_cbvs: Vec<u8>,
@@ -303,6 +316,8 @@ struct Lower<'a> {
     exports: HashMap<Site, &'a Export>,
     interps: HashMap<Site, &'a Interp>,
     handles: HashMap<(usize, Site, u8, bool, (u32, u32)), V>,
+    /// Dynamic descriptor operations paired with their title-side source trees.
+    heap_operation_sources: Vec<HeapOperationSource>,
     /// Element strides read from the host's table by heap slot
     /// ([`super::shader::SLOT_STRIDES`]), by block and descriptor load.
     strides: HashMap<(usize, Site, u8), V>,
@@ -2090,6 +2105,7 @@ impl<'a> Lower<'a> {
                 m
             },
             handles: HashMap::new(),
+            heap_operation_sources: Vec::new(),
             strides: HashMap::new(),
             edges: HashMap::new(),
             exported: vec![false; p.blocks.len()],
@@ -2859,6 +2875,7 @@ impl<'a> Lower<'a> {
         let cmp_samplers = self.s.cmp_samplers;
         let wave_size = self.s.wave_size;
         let heap_operations = self.s.heap_operations.clone();
+        let heap_operation_sources = self.heap_operation_sources;
         Ok(Lowered {
             wave_size,
             cmp_samplers,
@@ -2871,6 +2888,7 @@ impl<'a> Lower<'a> {
             wave_ops: self.s.flags & flags::WAVE_OPS != 0,
             dxil: self.s.finish(),
             heap_operations,
+            heap_operation_sources,
             user_data,
             samplers: self.samplers,
         })
@@ -7898,9 +7916,9 @@ impl<'a> Lower<'a> {
                 // A waterfall loop's load at the first lane's offset reads
                 // each lane's own entry (see `resource::Waterfall`).
                 let per_lane = self.x.res.waterfall.loads.contains(load);
-                let h = self
-                    .s
-                    .heap_handle_at(self.cur, index, sampler, per_lane, props, bounded);
+                let h = self.descriptor_heap_handle(
+                    site, src, index, sampler, per_lane, props, bounded,
+                );
                 self.handles.insert(key, h);
                 Ok(h)
             }
@@ -7948,7 +7966,9 @@ impl<'a> Lower<'a> {
                 let _ = site;
                 let phi = self.descriptor_phi(*block, args, sampler, 8)?;
                 let (index, bounded) = self.raw_twin(src, phi, sampler, props);
-                Ok(self.s.heap_handle_at(self.cur, index, sampler, false, props, bounded))
+                Ok(self.descriptor_heap_handle(
+                    site, src, index, sampler, false, props, bounded,
+                ))
             }
             Source::Select { scc, args } => {
                 // The heap index of each choice, picked by SCC (uniform).
@@ -7975,9 +7995,45 @@ impl<'a> Lower<'a> {
                 // index, non-uniform.
                 let index = self.lane_heap_index(src, sampler)?;
                 let (index, bounded) = self.raw_twin(src, index, sampler, props);
-                Ok(self.s.heap_handle_at(self.cur, index, sampler, true, props, bounded))
+                Ok(self.descriptor_heap_handle(
+                    site, src, index, sampler, true, props, bounded,
+                ))
             }
         }
+    }
+
+    /// Emits a dynamic heap handle and records the source tree that
+    /// produced its title slot. Keeping the original tree is essential:
+    /// a flattened list of leaves cannot reproduce Phi/Select/LanePhi
+    /// semantics or distinguish a uniform from a per-lane selection.
+    fn descriptor_heap_handle(
+        &mut self,
+        site: Site,
+        src: &Source,
+        index: V,
+        sampler: bool,
+        nonuniform: bool,
+        props: (u32, u32),
+        bounded: bool,
+    ) -> V {
+        let operation = super::shader::HeapOperation {
+            sampler,
+            nonuniform,
+            bounded,
+            props,
+        };
+        let handle = self.s.heap_handle_at(
+            self.cur, index, sampler, nonuniform, props, bounded,
+        );
+        let provenance = HeapOperationSource {
+            operation,
+            site,
+            source: src.clone(),
+        };
+        if !self.heap_operation_sources.contains(&provenance) {
+            self.heap_operation_sources.push(provenance);
+        }
+        handle
     }
 
     /// The heap index to read descriptor `src` at, `index` being the title's:
