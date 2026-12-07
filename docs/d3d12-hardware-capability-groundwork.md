@@ -239,6 +239,13 @@ This section continues the permanent change log. The entries below describe code
 - This is a shader-emission primitive, not yet a complete legacy translation path. The `Lower::handle` call sites do not yet pass operation IDs/offsets into it; descriptor-source variants, raw-twin mapping, non-uniform/waterfall behavior, descriptor-table handle construction, pipeline/root-signature binding, and submission-safe generation retirement still need integration. Legacy remains disabled.
 - Tests were authored but not executed. No Windows build, DXIL validation, D3D12 runtime test, or in-game test was run for this change.
 
+
+### Complete remap-buffer byte-range validation (2026-12-07)
+
+- Tightened `Shader::legacy_remap_word` in `crates/victory-shader/src/emit/shader.rs` to validate the last possible source-slot word offset, not only the operation's base offset. The full address calculation must fit the 32-bit byte-offset domain used by DXIL `rawBufferLoad`; otherwise shader emission fails closed before generating the load.
+- Added a regression case where the base word offset is representable but the source-slot span would overflow the 32-bit byte address.
+- Tests were authored but not executed. This closes a static arithmetic gap only; the remap emitter is still not connected to `Lower::handle`, and descriptor-table binding, pipeline integration, submission retirement, compilation, and runtime validation remain outstanding.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
