@@ -66,7 +66,8 @@ impl LegacyDescriptorShape {
             format: Some(39), // DXGI_FORMAT_R32_TYPELESS
             dimension: Some(1), // D3D12_SRV_DIMENSION_BUFFER
             buffer: true,
-            descriptor_words: Some([39, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+            // D3D12_BUFFER_SRV_FLAG_RAW occupies the buffer SRV flags dword.
+            descriptor_words: Some([39, 1, 0, 0, 0, 0, 1, 0, 0, 0]),
         }
     }
 
