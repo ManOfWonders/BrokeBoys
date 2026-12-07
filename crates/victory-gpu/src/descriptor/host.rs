@@ -3893,9 +3893,9 @@ impl HostHeap {
                             unsafe { host.device.CreateConstantBufferView(Some(&desc), target) };
                         }
                         super::legacy::DescriptorKind::Srv => {
-                            let words = null.shape.descriptor_words.as_ref()?;
-                            let desc = srv_desc(words);
-                            // SAFETY: null SRV with the exact validated source shape.
+                            let desc = legacy_null_srv_desc(null.shape)?;
+                            // SAFETY: null SRV with the validated format/dimension
+                            // and sanitized one-mip/one-slice range.
                             unsafe {
                                 host.device.CreateShaderResourceView(
                                     None::<&ID3D12Resource>, Some(&desc), target,
@@ -3903,9 +3903,9 @@ impl HostHeap {
                             };
                         }
                         super::legacy::DescriptorKind::Uav => {
-                            let words = null.shape.descriptor_words.as_ref()?;
-                            let desc = uav_desc(words);
-                            // SAFETY: null UAV with the exact validated source shape.
+                            let desc = legacy_null_uav_desc(null.shape)?;
+                            // SAFETY: null UAV with the validated format/dimension
+                            // and sanitized one-mip/one-slice range.
                             unsafe {
                                 host.device.CreateUnorderedAccessView(
                                     None::<&ID3D12Resource>,
@@ -4137,6 +4137,69 @@ fn uav_desc(words: &[u32; 10]) -> D3D12_UNORDERED_ACCESS_VIEW_DESC {
             .cast::<D3D12_UNORDERED_ACCESS_VIEW_DESC>()
             .read_unaligned()
     }
+}
+
+/// A valid null SRV preserving the source view's format and dimension while
+/// reducing resource-dependent ranges to a minimal legal view.
+fn legacy_null_srv_desc(
+    shape: super::legacy::LegacyDescriptorShape,
+) -> Option<D3D12_SHADER_RESOURCE_VIEW_DESC> {
+    let source = shape.descriptor_words?;
+    let dimension = shape.dimension?;
+    let mut words = [0u32; 10];
+    words[0] = source[0];
+    words[1] = dimension;
+    words[2] = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    match dimension {
+        1 => {
+            // Buffer: one element at offset zero; preserve stride and flags
+            // (notably D3D12_BUFFER_SRV_FLAG_RAW).
+            words[5] = 1;
+            words[6] = source[6];
+            words[7] = source[7];
+        }
+        2..=10 => {
+            // Match null_like's dimension-specific minimum mip/slice fields.
+            match dimension {
+                6 => {}
+                7 => words[5] = 1,
+                3 | 5 | 10 => (words[5], words[7]) = (1, 1),
+                _ => words[5] = 1,
+            }
+        }
+        11 => {
+            // Raytracing acceleration-structure location remains zero.
+        }
+        _ => return None,
+    }
+    Some(srv_desc(&words))
+}
+
+/// A valid null UAV preserving format/dimension with a minimal buffer or
+/// texture range. This avoids copying resource-specific offsets into a null.
+fn legacy_null_uav_desc(
+    shape: super::legacy::LegacyDescriptorShape,
+) -> Option<D3D12_UNORDERED_ACCESS_VIEW_DESC> {
+    let source = shape.descriptor_words?;
+    let dimension = shape.dimension?;
+    let mut words = [0u32; 10];
+    words[0] = source[0];
+    words[1] = dimension;
+    match dimension {
+        1 => {
+            // Buffer UAV: one element at offset zero, preserving stride/flags.
+            words[4] = 1;
+            words[5] = source[5];
+            words[8] = source[8];
+        }
+        2 => {}
+        3 => words[4] = 1,
+        4 => {}
+        5 => words[4] = 1,
+        8 => words[4] = u32::MAX,
+        _ => return None,
+    }
+    Some(uav_desc(&words))
 }
 
 /// A buffer view of title memory at `address` on its host copy: the first
