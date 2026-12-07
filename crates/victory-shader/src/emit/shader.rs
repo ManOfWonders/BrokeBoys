@@ -653,7 +653,6 @@ impl Shader {
             remap_space,
             0,
         )?;
-        let last_local = self.m.i32(table_count - 1);
         let count = self.m.i32(table_count);
         let in_table = self.m.cmp(block, super::bitcode::pred::IULT, mapped, count);
         let zero = self.m.i32(0);
