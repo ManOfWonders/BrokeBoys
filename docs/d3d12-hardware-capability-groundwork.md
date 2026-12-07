@@ -271,6 +271,14 @@ This section continues the permanent change log. The entries below describe code
 - Added regression coverage for mixed scalar/vector leaves, nested lane-phi branches, and rejection of built/immediate descriptors as heap slots.
 - This is the first source-inventory connection to `Lower::handle()`, not the final remap integration: no operation-specific remap word is loaded here yet, and raw-twin address/stride remapping, descriptor-table handles, and Legacy pipeline binding remain outstanding. Tests were authored but not executed; no build or hardware validation was performed.
 
+
+### Shader-lowering descriptor operation provenance (2026-12-07)
+
+- Added `HeapOperationSource` to `crates/victory-shader/src/emit/lower.rs` and exposed `Lowered::heap_operation_sources`. Each record pairs the exact dynamic heap-operation signature (sampler/resource class, uniformity, raw-twin bounded state, and DXIL properties) with the originating IR instruction site and the complete title-side `Source` tree.
+- Routed the dynamic descriptor cases in `Lower::handle()`—Loaded, Phi, Select, Fetched, Lanes, and LanePhi—through one helper that emits the existing SM 6.6 heap handle unchanged while retaining its provenance. Duplicate provenance records are suppressed.
+- Keeping the original source tree, rather than just flattening leaf loads, is intentional: a future legacy emitter must reproduce branch and per-lane selection semantics, and must not confuse a scalar source with a non-uniform vector source.
+- This creates the shader-side metadata bridge for the legacy planner, but does not yet emit the operation-specific remap lookup or descriptor-table handle. Sampler operations, built/root descriptors, title-memory helper handles, raw-twin address/stride lookup, and root/command binding still need separate treatment. Tests/builds and GPU validation were not executed in this environment.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
