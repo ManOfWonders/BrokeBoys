@@ -104,6 +104,34 @@ fn register_ranges_overlap(a_start: u32, a_count: u32, b_start: u32, b_count: u3
     a_start < b_end && b_start < a_end
 }
 
+/// Validates physical descriptor offsets within one root descriptor table.
+/// APPEND (u32::MAX) starts immediately after the preceding range.
+fn descriptor_table_offsets_valid(ranges: &[D3D12_DESCRIPTOR_RANGE1]) -> bool {
+    let mut occupied: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
+    let mut append_at = 0u32;
+    for range in ranges {
+        if range.NumDescriptors == 0 {
+            return false;
+        }
+        let start = if range.OffsetInDescriptorsFromTableStart == u32::MAX {
+            append_at
+        } else {
+            range.OffsetInDescriptorsFromTableStart
+        };
+        let Some(end) = start.checked_add(range.NumDescriptors) else {
+            return false;
+        };
+        if occupied.iter().any(|&(other_start, other_end)| {
+            start < other_end && other_start < end
+        }) {
+            return false;
+        }
+        occupied.push((start, end));
+        append_at = end;
+    }
+    true
+}
+
 fn supports_original_shader_model(model: i32) -> bool {
     model >= D3D_SHADER_MODEL_6_6.0
 }
@@ -293,6 +321,20 @@ fn legacy_register_range_overlap_is_checked_and_overflow_safe() {
     assert!(!register_ranges_overlap(4, 4, 8, 2));
     assert!(register_ranges_overlap(0, u32::MAX, u32::MAX, 1));
     assert!(register_ranges_overlap(u32::MAX, 1, 0, 1));
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_descriptor_table_heap_offsets_are_disjoint_and_append_checked() {
+    let range = |offset, count| D3D12_DESCRIPTOR_RANGE1 {
+        OffsetInDescriptorsFromTableStart: offset,
+        NumDescriptors: count,
+        ..Default::default()
+    };
+    assert!(descriptor_table_offsets_valid(&[range(0, 4), range(u32::MAX, 8)]));
+    assert!(!descriptor_table_offsets_valid(&[range(0, 4), range(2, 4)]));
+    assert!(!descriptor_table_offsets_valid(&[range(u32::MAX - 1, 4)]));
+    assert!(!descriptor_table_offsets_valid(&[range(0, 0)]));
 }
 
 #[cfg(test)]
@@ -608,6 +650,11 @@ impl Host {
         // Reject register-space collisions before asking D3D12 to serialize
         // the root signature. Descriptor-table offsets describe heap layout;
         // shader registers are a separate namespace and must be disjoint.
+        if !descriptor_table_offsets_valid(tables.resource_ranges)
+            || !descriptor_table_offsets_valid(tables.sampler_ranges)
+        {
+            return Err("legacy descriptor-table heap offsets overlap or overflow".into());
+        }
         for (ranges, label) in [
             (tables.resource_ranges, "resource"),
             (tables.sampler_ranges, "sampler"),
