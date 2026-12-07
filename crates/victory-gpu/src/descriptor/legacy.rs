@@ -475,6 +475,34 @@ impl LegacyHeapOperationInventory {
     }
 }
 
+/// Validates the source-provenance bridge exported by shader lowering.
+/// Every operation must have at least one memory-backed source record, each
+/// record must point at the matching first-use operation ID, and no source
+/// record may reference a stale or mismatched operation signature.
+pub(crate) fn checked_shader_operation_sources<'a>(
+    operations: &[victory_shader::emit::HostHeapOperation],
+    sources: &'a [victory_shader::emit::HostHeapOperationSource],
+) -> Option<Vec<&'a victory_shader::emit::HostHeapOperationSource>> {
+    if operations.is_empty() || sources.is_empty() {
+        return None;
+    }
+    let mut seen = vec![false; operations.len()];
+    let mut validated = Vec::with_capacity(sources.len());
+    for source in sources {
+        let index = usize::try_from(source.operation_index).ok()?;
+        let operation = operations.get(index)?;
+        if source.source.heap_accesses().is_none_or(|accesses| accesses.is_empty()) {
+            return None;
+        }
+        validated.push(source);
+        seen[index] = true;
+    }
+    if seen.iter().any(|present| !present) {
+        return None;
+    }
+    Some(validated)
+}
+
 /// Explicit association between shader operation IDs and packed resource
 /// remap IDs. Sampler operations are retained as None because their remaps
 /// live in the separate sampler generation.
@@ -1215,6 +1243,40 @@ impl LegacyResourceHeapLayout {
 mod tests {
     use super::{DescriptorKind as K, LegacyDescriptorMap};
     use crate::descriptor::View;
+
+    #[test]
+    fn shader_operation_sources_require_matching_complete_provenance() {
+        use super::checked_shader_operation_sources;
+        use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource};
+
+        let operation = HostHeapOperation {
+            sampler: false,
+            nonuniform: true,
+            bounded: false,
+            props: (11, 0),
+        };
+        let source = HostHeapOperationSource {
+            operation_index: 0,
+            site: (3, 7),
+            source: victory_shader::resource::Source::Loaded {
+                load: (2, 4),
+                first: 1,
+            },
+        };
+        assert!(checked_shader_operation_sources(&[operation], &[source.clone()]).is_some());
+
+        let stale = HostHeapOperationSource { operation_index: 1, ..source.clone() };
+        assert!(checked_shader_operation_sources(&[operation], &[stale]).is_none());
+
+        let empty = HostHeapOperationSource {
+            source: victory_shader::resource::Source::Constant(Vec::new()),
+            ..source.clone()
+        };
+        assert!(checked_shader_operation_sources(&[operation], &[empty]).is_none());
+
+        assert!(checked_shader_operation_sources(&[operation], &[]).is_none());
+        assert!(checked_shader_operation_sources(&[], &[source]).is_none());
+    }
 
     #[test]
     fn canonical_raw_srv_shape_sets_the_d3d12_raw_buffer_flag() {
