@@ -61,6 +61,8 @@ Operation-remap planning now validates that every packed operation slice fits th
 
 The typed descriptor-table planner can also reserve register spaces already used by user data, root descriptors, or static samplers, rejecting conflicts before root-signature construction. Native root-signature serialization and actual table binding are still outstanding.
 
+The shader translation boundary now carries each lowered dynamic descriptor-heap operation into `HostShader` as `HostHeapOperation`, preserving sampler/resource class, non-uniform and bounded-index flags, and the original two DXIL resource-property words. This closes the metadata hand-off gap without guessing a native descriptor format from incomplete DXIL properties. It is metadata transport only: the emitted DXIL still uses the original SM 6.6 heap operations, and no legacy remap lookup or descriptor-table rewrite is active yet.
+
 ## Current status
 
 The project is actively being optimized. Some changes are already in the source and launch options; others remain experimental or need runtime validation. **Lower-end hardware validation is still untested and remains in progress.** We will update this README as changes are verified.
