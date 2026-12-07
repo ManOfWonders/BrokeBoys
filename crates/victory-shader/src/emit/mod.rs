@@ -345,8 +345,6 @@ pub struct HostHeapOperation {
     pub props: (u32, u32),
 }
 
-/// A translated shader and what the host binds for it.
-#[derive(Debug, Clone, PartialEq, Eq)]
 /// Original title-side source for one dynamic descriptor operation.
 /// The operation index addresses HostShader::heap_operations and is stable
 /// within this lowered shader.
@@ -357,6 +355,8 @@ pub struct HostHeapOperationSource {
     pub source: crate::resource::Source,
 }
 
+/// A translated shader and what the host binds for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostShader {
     pub stage: HwStage,
     /// The DXIL container, hashed as D3D12 expects.
