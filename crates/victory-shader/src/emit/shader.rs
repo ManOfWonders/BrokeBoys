@@ -567,6 +567,11 @@ impl Shader {
         if source_count == 0 {
             return None;
         }
+        // DXIL raw-buffer offsets are 32-bit. Checking only the base
+        // offset is insufficient: the largest valid source slot must also
+        // fit after the per-slot byte offset is added.
+        let last_word = word_offset.checked_add(source_count.checked_sub(1)?)?;
+        last_word.checked_mul(4)?;
         let byte_offset = word_offset.checked_mul(4)?;
         let bind = [
             self.m.i32(remap_register),
@@ -1241,6 +1246,11 @@ mod heap_operation_tests {
         ).is_none());
         assert!(shader.legacy_remap_word(
             block, slot, 16, u32::MAX, 240, 9, 0,
+        ).is_none());
+        // The base word fits, but the final source-slot offset would wrap
+        // the 32-bit raw-buffer byte address.
+        assert!(shader.legacy_remap_word(
+            block, slot, u32::MAX, 1, 240, 9, 0,
         ).is_none());
     }
 }
