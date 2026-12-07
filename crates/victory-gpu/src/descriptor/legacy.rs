@@ -1498,13 +1498,14 @@ mod tests {
             &[Some(srv), Some(uav)], &[None, None], None, 2, &requests,
         ).unwrap();
 
-        assert_eq!(plan.resources.layout, plan.resources.layout);
+        assert_eq!(plan.resources.layout.count(K::Srv), Some(3));
+        assert_eq!(plan.resources.layout.count(K::Uav), Some(3));
         assert_eq!(plan.remaps.entries.len(), 2);
         assert!(plan.remaps.is_well_formed());
         assert_eq!(plan.remaps.resolve(0, 0), Some(1));
         assert_eq!(plan.remaps.resolve(0, 1), Some(2));
-        assert_eq!(plan.remaps.resolve(1, 0), Some(1));
-        assert_eq!(plan.remaps.resolve(1, 1), Some(2));
+        assert_eq!(plan.remaps.resolve(1, 0), Some(2));
+        assert_eq!(plan.remaps.resolve(1, 1), Some(1));
         assert!(plan.resources.nulls.iter().any(|null| null.kind == K::Srv && null.shape == srv));
         assert!(plan.resources.nulls.iter().any(|null| null.kind == K::Uav && null.shape == uav));
     }
