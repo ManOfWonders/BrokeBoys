@@ -549,9 +549,11 @@ impl Host {
             .collect();
         views.sort_unstable();
         views.dedup();
-        if views.iter().any(|(slot, kind)| {
-            *kind == 1 && u32::from(*slot) == tables.remap_register
-        }) {
+        if tables.remap_space == super::ROOT_CBV_SPACE
+            && views.iter().any(|(slot, kind)| {
+                *kind == 1 && u32::from(*slot) == tables.remap_register
+            })
+        {
             return Err("legacy remap root SRV register collides with a shader root view".into());
         }
         for (slot, kind) in views {
@@ -598,7 +600,7 @@ impl Host {
                 Descriptor: D3D12_ROOT_DESCRIPTOR1 {
                     ShaderRegister: tables.remap_register,
                     RegisterSpace: tables.remap_space,
-                    Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE,
+                    Flags: D3D12_ROOT_DESCRIPTOR_FLAG_NONE,
                 },
             },
             ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
