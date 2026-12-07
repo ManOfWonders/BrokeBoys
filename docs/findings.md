@@ -744,3 +744,23 @@ heap (including all null entries), a shader-side lowering pass that consumes
 the operation remaps, native root-signature table serialization and command
 binding, and fence-safe generation retirement. No Rust tests, Windows build,
 or GPU validation were run for this change.
+
+
+## Native legacy resource-heap generation (2026-12-07)
+
+Added the first native CBV/SRV/UAV generation builder. Under the descriptor
+mirror's all-slot write barrier it validates a complete source-copy plan,
+creates one shader-visible combined resource heap, copies each live descriptor
+from the persistent CPU-visible mirror into its checked typed-range destination,
+and retains the cloned resources represented by that snapshot. It initializes
+index zero in all three typed ranges and creates each appended shape-specific
+null SRV/UAV from the preserved ten-dword view description; CBV nulls use a
+zero-address constant-buffer view. The canonical raw-buffer twin SRV shape now
+preserves the D3D12 RAW flag in its descriptor words.
+
+The builder returns an immutable heap generation and GPU heap handle, but it
+is not yet called by pipeline construction or command recording. It does not
+create/bind a root signature, upload/bind operation remaps, or retire the
+generation against submission fences. The caller must retain the generation
+through GPU completion. No Rust tests, Windows build, or GPU validation were
+run; the native API code is source-authored but remains uncompiled here.
