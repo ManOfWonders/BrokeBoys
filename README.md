@@ -1,12 +1,17 @@
 # BrokeBoys — making VIctory work on lower-end PCs
 
 <p align="center">
-  <a href="docs/d3d12-hardware-capability-groundwork.md"><strong>📘 D3D12 HARDWARE & LEGACY RENDERER README</strong></a>
+  <a href="docs/d3d12-hardware-capability-groundwork.md"><strong>📘 RECENT DEVELOPMENTS — COMPLETE CODE & PROJECT CHANGE LOG</strong></a>
 </p>
 
 <p align="center">
   <img src="docs/assets/brokeboys-mood.jpg" alt="BrokeBoys mascot mood" width="180" />
 </p>
+
+## Recent Developments
+
+The complete development log is maintained in the separate **[Recent Developments document](docs/d3d12-hardware-capability-groundwork.md)**. It records the project's implementation history and every new meaningful code change, feature, fix, test, documentation update, and verification status. Check it for the detailed technical record; this main README stays focused on the project, setup, launch instructions, credits, and license.
+
 
 BrokeBoys is a work-in-progress fork of fxceless’s fork of victory + [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
 
@@ -423,7 +428,7 @@ reduces present-thread CPU work but does not remove the GPU wait or prove the
 watchdog issue fixed. The investigation and next steps are in
 [docs/findings.md](docs/findings.md).
 
-## Recent developments
+## Recent development summary
 
 The complete development inventory for 2026-11-28 through 2026-12-04 has been moved into the dedicated [Recent Developments](docs/d3d12-hardware-capability-groundwork.md#recent-developments) section of the D3D12 hardware capability and legacy renderer document. The main README keeps the project overview, launch guidance, credits and license.
 
