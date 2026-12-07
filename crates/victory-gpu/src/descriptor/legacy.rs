@@ -66,8 +66,10 @@ impl LegacyDescriptorShape {
             format: Some(39), // DXGI_FORMAT_R32_TYPELESS
             dimension: Some(1), // D3D12_SRV_DIMENSION_BUFFER
             buffer: true,
-            // D3D12_BUFFER_SRV_FLAG_RAW occupies the buffer SRV flags dword.
-            descriptor_words: Some([39, 1, 0, 0, 0, 0, 1, 0, 0, 0]),
+            // D3D12 SRV descriptors have a three-dword prefix. The buffer
+            // union then stores FirstElement (2 dwords), NumElements,
+            // StructureByteStride, Flags, and padding. Match null_buffer_view.
+            descriptor_words: Some([39, 1, 5768, 0, 0, 1, 0, 1, 0, 0]),
         }
     }
 
@@ -1182,7 +1184,9 @@ mod tests {
         let words = LegacyDescriptorShape::raw_buffer().descriptor_words.unwrap();
         assert_eq!(words[0], 39);
         assert_eq!(words[1], 1);
-        assert_eq!(words[6], 1);
+        assert_eq!(words[2], 5768);
+        assert_eq!(words[5], 1);
+        assert_eq!(words[7], 1);
     }
 
     #[test]
