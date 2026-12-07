@@ -720,3 +720,27 @@ This change does **not** rewrite the generated DXIL, lower its shader model,
 bind descriptor tables, or make `Legacy` selectable. It is an explicit
 metadata-transport step. Native descriptor-table integration and shader-side
 index remapping remain outstanding.
+
+
+## Legacy complete shader-generation contract (2026-12-07)
+
+The CPU-side legacy planner now exposes one combined generation plan that
+validates source descriptor copies, shape-compatible typed nulls, and every
+operation-specific remap against the same coherent source snapshot. The
+operation requests supply the exact class/shape requirements used to expand
+the null catalogue; the remap builder then consumes that same catalogue.
+This prevents callers from accidentally pairing a resource heap layout with
+remaps built against a different set of null descriptors.
+
+Raw-twin requests are now restricted to the canonical raw-buffer SRV contract.
+A raw twin is never a CBV or UAV table entry, and a non-canonical shape is
+rejected before mapping. Regression coverage checks invalid raw-twin requests
+and a mixed SRV/UAV generation whose operation remaps resolve live descriptors
+and incompatible slots to the correct typed nulls.
+
+This is still CPU planning, not native heap creation or renderer activation.
+The next blockers are native creation/population of the combined CBV/SRV/UAV
+heap (including all null entries), a shader-side lowering pass that consumes
+the operation remaps, native root-signature table serialization and command
+binding, and fence-safe generation retirement. No Rust tests, Windows build,
+or GPU validation were run for this change.
