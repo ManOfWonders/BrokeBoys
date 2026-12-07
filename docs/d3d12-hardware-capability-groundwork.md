@@ -297,6 +297,16 @@ This section continues the permanent change log. The entries below describe code
 - This closes a CPU planning gap only. It does not emit remap loads in `Lower::handle`, derive shapes automatically from a live title operation, build/bind the sampler generation, remap `heap_view_address` address/stride lookups, install root parameters on command lists, or retain generations until submission fences complete. The shader lowering stage still emits the original SM 6.6 handle path; Legacy remains disabled.
 - Test authored: the new regression test. Tests executed: none. No Rust build, DXIL validation, Windows runtime, or GPU test was performed.
 
+
+
+### Bind source provenance to the exact DXIL heap-operation signature (2026-12-07)
+
+- `crates/victory-shader/src/emit/mod.rs`: extended public `HostHeapOperationSource` with the exact operation contract (sampler/resource class, non-uniform flag, bounded-index flag, and original DXIL properties). The lowering-to-host conversion preserves that signature alongside the source tree and instruction site.
+- `crates/victory-gpu/src/descriptor/legacy.rs`: `checked_shader_operation_sources` now verifies that each provenance record's operation signature exactly equals the operation at its stable ID. A stale ID, mismatched signature, missing source, or non-memory-backed source fails closed.
+- Added regression coverage for a source record whose operation ID is valid but whose DXIL properties disagree with the shader's operation inventory.
+- This closes a metadata-integrity gap in the CPU bridge; it does not make dynamic resource indices safe to lower by itself. Full source-tree semantics, raw-twin remapping, `heap_view_address` address/stride metadata, sampler remapping, shader emission, command-list binding, and fence retirement remain outstanding.
+- Tests authored: signature-mismatch regression and the earlier complete-operation-plan regression. Tests executed: none. No build, DXIL validation, Windows runtime, or GPU test was performed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
