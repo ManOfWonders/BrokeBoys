@@ -1,0 +1,171 @@
+# D3D12 hardware capability groundwork and legacy renderer development log
+
+This document contains the detailed D3D12 capability groundwork, renderer-selection notes, implementation history, and technical checkpoints moved out of the main README. The main README retains the project overview, current status, launch instructions, credits, and license.
+
+**Status note:** the Legacy renderer remains unfinished and unsupported unless a later entry explicitly records a verified change. Source-level groundwork is not proof of Windows build or hardware compatibility.
+
+### D3D12 hardware capability groundwork
+
+- Added a per-device D3D12 capability snapshot in `crates/victory-gpu/src/host.rs`. It records the highest confirmed shader model, mesh-shader tier, and wave-lane minimum/maximum when the corresponding feature queries succeed.
+- The runtime logs the snapshot and derives mesh-shader and wave32 decisions from that device's own results. This replaces a process-wide cached mesh-shader answer that could be wrong if another adapter/device was created later.
+- Added tests for unknown feature-query results, Shader Model 6.6 without mesh support, and confirmed mesh support.
+- Added fail-fast Shader Model 6.6 validation to the current high-performance adapter path, including explicit adapter selection and default-adapter fallback. This avoids pretending that lowering a feature check alone would make SM 6.6 shaders work on older cards.
+- Added `D3D12Path Auto|Original|Legacy` to the PowerShell launcher and `VICTORY_D3D12_PATH` to the runtime selector. `Auto` uses the current capability path; `Original` requests the existing fast renderer; `Legacy` deliberately reports unsupported until its real implementation exists.
+- Kept the original renderer's Shader Model 6.6, directly indexed descriptor heaps and mesh-shader requirements unchanged. No RX 5700 XT, RTX 20-series or GTX generation is claimed as supported by the unfinished legacy path.
+
+### Renderer and world-rendering changes
+
+- Changed the default indirect-record budget behavior in `crates/victory-gpu/src/indirect.rs`: a record that does not fit is rejected individually, and later records may still use remaining budget. The hard per-list work cap remains. `VICTORY_INDIRECT_REST=1` restores the former fail-stop behavior. This is a plausible fix for some distant-object flicker, not yet confirmed in-game.
+- Adjusted the default indoor-light transition response in `crates/victory-gpu/src/ambient.rs` to `VICTORY_AMBIENT_SETTLE=250,3,1`. Abrupt estimated-light changes are followed immediately; stale title probe history is capped for one second before the cap eases back. Setting the third value to zero restores the old uncapped behavior.
+- Added parsing tests for the ambient settling options, including defaults, the explicit zero setting, missing values and invalid numeric values.
+- Documented the limit of the ambient approximation: it cannot invent off-screen indirect illumination that the screen-space estimate never observes. Dark rooms with little direct light may still need the title's ray-traced lighting.
+
+### Diagnostic capture and investigation tools
+
+- Changed diagnostic PNG capture so the present thread copies the half-resolution RGB bytes into CPU-owned memory, then queues PNG compression and file writing on a dedicated worker.
+- The image queue is deliberately bounded to two pending captures. If it fills, the newest capture is dropped and a warning is logged instead of blocking the title to compress it or building an unbounded memory backlog.
+- The worker receives no D3D12 objects; the readback buffer is mapped and copied before the worker sees the image bytes. This keeps GPU-resource lifetime and fence rules separate from CPU encoding.
+- This change reduces synchronous CPU compression and file-I/O work. The GPU readback still has to complete before its bytes can be copied, so this is a mitigation—not proof that frame capture no longer triggers the title watchdog.
+- Kept the texture-latency buckets in `texlate.rs` for memory-arrival, waited memory, first visibility, sharper-level arrival, full-mip arrival and late-noticed uploads. The next optimization should use these measurements to decide whether title streaming, detection, detiling/upload or GPU completion is the actual bottleneck.
+- Kept pipeline creation on worker threads and the used-pipeline recording/warm workflow. A new build or driver can change the pipeline fingerprint, so the warm set must be regenerated and checked; compiling every possible pipeline blindly is not the goal.
+
+### Work still not implemented or verified
+
+- The legacy D3D12 renderer is not implemented: lower shader-model code generation, descriptor-table resource binding, and a correct mesh-workload fallback are still required. The proposed direction is compute-shader lowering to ordinary vertex/index buffers and conventional indirect draws for workloads that can be represented correctly.
+- Texture streaming has not yet received a speculative larger prefetch budget; the existing timing counters should first identify the slow stage, because more prefetch can worsen RAM/VRAM pressure.
+- Pipeline warm coverage still needs measurement on a new build and driver.
+- Frame capture still performs a GPU readback and can synchronize with submission. The asynchronous encoder only removes PNG compression and disk writing from the title's present thread.
+- The flicker and lighting adjustments need repeatable in-game comparisons. No claim is made that all five reported rendering issues are fixed.
+- No Windows build, CI run, runtime launch, GPU benchmark or in-game validation has been completed for this work batch. Source changes and documentation commits are published, but hardware compatibility and performance remain unverified.
+
+---
+
+## Additional implementation checkpoints
+
+### Automatic adapter selection validation (2026-12-04)
+
+The automatic high-performance adapter search now validates the complete original-renderer requirements before accepting a device: Shader Model 6.6 **and** successful serialization of the directly indexed CBV/SRV/UAV and sampler heap root-signature flags. A device/runtime pair that exposes SM 6.6 but rejects those flags is skipped while the search continues to another hardware adapter. Explicit adapter selection still reports the requirement failure directly. This fixes an inconsistency in adapter selection; it does not add the legacy renderer or make older GPUs compatible.
+
+
+### Legacy descriptor-binding architecture checkpoint (2026-12-04)
+
+The descriptor-binding source audit is documented in `docs/findings.md`. The legacy path needs more than replacing `createHandleFromHeap`: the title's mirrored CBV/SRV/UAV heap has mixed descriptor types at arbitrary indices, while D3D12 descriptor-table ranges are typed and only one CBV/SRV/UAV heap can be bound at once. The implementation therefore needs a single compatibility heap with per-class regions, a lifetime-safe title-slot-to-region map, shader-side index remapping for uniform and non-uniform descriptor accesses, and typed root descriptor-table ranges. The current emitter and runtime do not implement that system. Legacy remains disabled and unsupported; Auto/Original continue to use the SM 6.6 path.
+
+
+### Legacy typed-descriptor copy planning (2026-12-04)
+
+The CPU descriptor planner now exposes a deterministic copy plan for each typed legacy range. Each operation identifies the original title slot, compact destination index, descriptor class, and whether the source is the separate raw-buffer twin slot. Null destination zero is intentionally excluded and must be initialized with a correctly typed null descriptor by the future GPU-generation builder. This is still planning metadata only: no D3D12 heap is created or populated, no remap upload is bound, and shader translation does not consume it. Legacy remains disabled.
+
+
+#### Legacy descriptor copy-source resolution (2026-12-04)
+
+The CPU-side legacy copy plan now resolves each copy's source index in the existing mixed host heap. Ordinary descriptors use their title slot; raw-buffer twins use the separately tracked raw-twin base plus that slot, with checked addition. A missing raw-twin region or an overflowing index is rejected instead of wrapping into another descriptor. This is still planning metadata only: it does not create typed D3D12 heaps, upload the remap table, bind descriptor tables, or enable the Legacy renderer.
+
+
+#### Legacy shader-remap word layout (2026-12-04)
+
+The CPU remap planner now exposes a checked word-index contract for its five-dword-per-source-slot upload record: CBV, ordinary SRV, UAV, sampler, and raw-twin SRV. Shader-side work can use the same class lane and raw-twin lane without duplicating magic offsets. Out-of-range source slots and arithmetic overflow are rejected. This is still CPU metadata; no GPU remap buffer or shader rewrite is connected yet.
+
+
+#### Unified legacy resource-heap range layout (2026-12-04)
+
+The CPU-side legacy descriptor planner now calculates non-overlapping CBV, SRV and UAV regions inside one combined shader-visible resource heap. Each region retains its own typed-null descriptor at local index zero; its base offset lets a descriptor table address the corresponding typed range without binding multiple CBV/SRV/UAV heaps. Samplers remain in their separate heap. The layout rejects empty typed ranges and checked-arithmetic overflow, and it validates class-local indices before converting them to combined-heap indices. This is still layout metadata only: no D3D12 heap is allocated or copied, no root descriptor tables are emitted, and no shader remap is connected.
+
+
+The legacy descriptor planner's whole-heap metadata snapshot now takes the host heap's striped slot-write locks in a stable order before reading descriptor classes and raw-twin state. This prevents those sidecars from being sampled across concurrent slot updates. It is not yet a GPU-safe descriptor generation: the locks are released after metadata capture, so the future generation builder must keep an equivalent barrier while copying source descriptors and retaining their resources.
+
+
+### Legacy descriptor-generation source requirement
+
+The CPU copy planner now bounds-checks every planned source descriptor index, including raw-twin offsets. The current mirrored host heap is shader-visible, so it cannot be used as the source of CPU-timeline D3D12 descriptor copies. A persistent CPU-visible descriptor mirror (or another valid source strategy) must be synchronized with title-slot and raw-twin writes before immutable legacy descriptor generations can be built. The per-thread staging descriptors are temporary scratch storage, not a generation-wide source heap. Legacy remains disabled until this and submission-safe generation ownership, shader remapping, typed root tables and mesh fallback are implemented.
+
+
+### Legacy descriptor CPU mirror (2026-12-04)
+
+The host descriptor heap can allocate a same-sized, non-shader-visible CPU mirror when `VICTORY_LEGACY_DESCRIPTOR_MIRROR=1` is set. Null initialization, staged descriptor writes, raw-twin writes, and list-local descriptor copies populate that mirror alongside the existing shader-visible heap. The feature is off by default, so the existing renderer pays no extra descriptor-memory or copy cost. If the optional allocation fails, the original renderer continues unchanged. The mirror is not bound to command lists; it is intended as a legal CPU-timeline descriptor-copy source for future immutable legacy generations. Its existence alone does not make snapshots submission-safe or enable legacy rendering.
+
+
+The host also exposes a lock-held source-snapshot callback for future generation construction. It keeps title-slot writes blocked while the class/raw-twin map is captured, resource references are cloned, and the caller copies descriptors from the CPU-only mirror. The callback must finish the copies and retain the resource clones before returning. This is not yet an active legacy generation or a supported Legacy launch mode.
+
+
+### Legacy descriptor generation preparation
+
+The opt-in persistent CPU-visible descriptor mirror now exposes its raw-twin region base to the generation callback, alongside the source heap, descriptor increment, coherent map and cloned resource holds. The planner also provides `checked_copy_plan`, which resolves every normal and raw-twin source index against the actual source heap length and rejects the whole plan if any entry is invalid. These are generation-builder prerequisites only; no typed shader-visible generation is bound by the renderer yet.
+
+
+Selecting `-D3D12Path Legacy` now automatically requests the persistent non-shader-visible descriptor source mirror needed by the legacy generation builder. `VICTORY_LEGACY_DESCRIPTOR_MIRROR=1` can also request that mirror while testing the Original path. This only prepares source descriptors; Legacy still fails closed until typed shader-visible heaps, descriptor-table shader remapping, root-signature integration and mesh fallback are complete.
+
+
+### First shader-visible legacy generation: sampler heap (2026-12-04)
+
+Added an initial real D3D12 generation builder for the sampler path. It allocates a shader-visible sampler heap, initializes typed slot zero with the project's point/clamp null sampler, validates the full copy plan against the persistent CPU-visible mirror, copies each sampler descriptor into its compact destination index, and carries cloned resource references in the returned generation. Construction runs inside `with_legacy_source`, so all title-visible descriptor write stripes remain held through the copies. The returned `LegacySamplerGeneration` owns the heap and must be retained by every command list that binds it until GPU completion. It is currently an unused building block: command-list binding, generation caching/retirement, and the combined CBV/SRV/UAV resource heap are not yet wired into the renderer.
+
+
+The sampler-generation builder now also allocates a mapped D3D12 upload buffer and writes the exact five-dword-per-title-slot remap snapshot into it. The generation owns that buffer and exposes its GPU virtual address alongside the sampler heap. This pairs the future shader remapping input with the same descriptor snapshot; it is not yet bound to a command list or consumed by translated shaders.
+
+
+The legacy descriptor planner now produces a single validated copy plan for the combined shader-visible CBV/SRV/UAV heap. It translates each class-local destination index into a disjoint absolute heap offset, includes raw-twin SRVs, excludes samplers, and rejects the whole plan if any source index is outside the persistent CPU-visible mirror. The actual resource heap builder is still gated on shape-correct null descriptors and shader/table binding integration.
+
+
+The legacy descriptor planner now has a view-shape metadata model that preserves format and D3D12 view dimension for CBV/SRV/UAV source records, distinguishes buffer views, and leaves missing descriptions explicitly unknown. This is groundwork for initializing compatible typed null descriptors; it does not yet populate the live descriptor snapshot or create the combined GPU-visible resource heap.
+
+
+Legacy descriptor shape metadata is now captured alongside descriptor classes for every title-visible slot. The snapshot is taken under the same all-slot write barrier as descriptor copying and resource retention, and includes explicit CBV and raw-buffer UAV metadata from the renderer helper paths. Shape data is exposed to generation builders by original title slot; dynamic scratch slots remain outside this title-heap snapshot. The combined GPU-visible resource heap and shader binding are still not enabled.
+
+
+Legacy descriptor metadata now tracks raw-twin SRV shapes independently from each slot's original view shape. Buffer-view and CBV raw twins are explicitly described as R32_TYPELESS buffer SRVs, while the original CBV/SRV/UAV shape remains in its own sidecar. Nullification clears both records. The generation snapshot lends both arrays under the same all-slot write barrier. This completes the metadata distinction needed for raw-twin null initialization; it does not yet build or bind the combined resource heap.
+
+
+### Legacy resource-shape validation (2026-12-04)
+
+The descriptor planner now validates the captured normal and raw-twin shape sidecars against every CBV/SRV/UAV copy operation before a resource generation can be built. It rejects sidecar length mismatches, missing shape records, SRV/UAV records without format or view dimension, non-buffer CBV metadata, and raw twins that do not match the canonical raw-buffer SRV shape. Tests cover valid mixed descriptors and each rejection case.
+
+This closes a metadata-validation gap but does not yet initialize the combined heap or solve typed-null selection for missing/wrong-class shader accesses. Those nulls must be chosen from the shader operation's required view shape, not guessed from an unrelated source slot. The new validation is not wired into command recording; Legacy remains disabled. No Windows build or GPU tests were run.
+
+
+#### Legacy descriptor-shape validation (2026-12-04)
+
+The CPU resource-copy planner now validates D3D12 view dimensions and buffer/dimension consistency before a future generation builder can use the captured shape metadata. It rejects unsupported SRV/UAV dimensions and invalid buffer flags instead of passing malformed metadata into descriptor creation. This is a validation safeguard only; operation-specific typed-null selection, the shader-visible CBV/SRV/UAV generation, descriptor-table binding, shader remapping and submission retirement are still unfinished. Legacy remains disabled.
+
+### Full D3D12 view metadata for legacy typed-null planning
+
+Legacy descriptor shape snapshots now preserve the complete ten-dword SRV/UAV
+view description in addition to format, dimension and buffer classification.
+This is necessary because valid null views also depend on fields such as mip
+ranges, array sizes, plane slices, sample counts and flags. The checked
+resource-generation planner now rejects SRV/UAV entries whose complete view
+description is unavailable, rather than accepting a shape that cannot safely
+reconstruct a compatible typed null descriptor. CBV and canonical raw-buffer
+twin metadata remain explicitly represented.
+
+This is still a prerequisite, not a working legacy renderer. The next blocking
+work remains shape-correct typed-null population (including operation-specific
+null shapes for missing or wrong-class indices), the shader-visible resource
+heap builder, descriptor-table shader lowering and root-signature integration,
+and submission-safe generation binding/retirement. Legacy remains fail-closed;
+no Windows build, Rust tests, or GPU validation were run for this change.
+
+
+### Legacy typed-null planning
+
+The CPU descriptor planner now builds a deterministic, deduplicated catalogue of shape-compatible CBV/SRV/UAV null descriptors from one coherent descriptor snapshot. Null entries are appended after ordinary descriptors in their own typed ranges, preserving index zero and sharing an entry only when both descriptor class and the complete ten-dword view shape match. Raw-buffer twins are planned independently from their original CBV/SRV/UAV view. The expanded per-class counts are checked against the D3D12 shader-visible heap limit before allocation. This is still planning only: shader operations must supply their expected view shape, and no GPU null descriptors, resource heap, remap binding, or runtime legacy path is enabled.
+
+
+The typed-null planner also accepts explicit shader-operation shape requirements via `checked_typed_null_plan_with_requirements`. This lets the generation plan reserve compatible null entries even when no live source descriptor in the snapshot has that shape. Requirements are validated by descriptor class and D3D12 view dimension, deduplicated against snapshot-derived entries, and included in the expanded heap-limit check. The shader translator must still derive and pass the exact requirements; this API does not guess them or wire them into shader remapping yet.
+
+
+The legacy descriptor planner now has operation-specific remap planning in addition to typed-null planning. Each shader-operation contract (descriptor class, complete view shape, and raw-twin selection) gets a packed source-slot remap; slots with missing, wrong-class, unknown, or mismatched shapes are redirected to that operation's compatible typed null. Identical contracts share a packed slice. The immutable plan can be uploaded to a GPU-readable upload buffer. A complete resource-generation planner now reserves all typed null entries first, computes the expanded combined CBV/SRV/UAV heap layout, validates every source descriptor, and calculates copy destinations against that expanded layout. These are source-side building blocks only: the shader translator does not yet derive operation contracts or consume the uploaded remap, and the native resource heap/root tables are not yet bound to command lists.
+
+
+The DXIL lowering stage now records a deduplicated inventory of dynamic descriptor-heap operations, preserving sampler/resource class, non-uniform indexing, bounded-index state, and the exact two-word DXIL resource-properties annotation. The inventory is returned with the lowered shader for subsequent legacy translation work. The GPU-side legacy planner now has a matching signature inventory and a typed CBV/SRV/UAV descriptor-table layout plan with caller-supplied, collision-checked register spaces. Remap upload rejects empty plans and checks word, operation, and byte counts before allocation. These pieces do not yet translate `createHandleFromHeap` into descriptor-table lookups or create/bind the native resource heap.
+
+The CPU planner now also produces a combined shader-generation plan: source descriptor copies, shape-compatible null entries, and operation-specific remaps are validated against the same source snapshot and null catalogue. Raw-twin operations are restricted to the canonical raw-buffer SRV contract, preventing a raw SRV index from being used as a CBV or UAV. Regression tests cover these planner contracts. This remains planning only; native resource-heap creation, shader-side remap emission, root-table binding, and submission retirement are still required before Legacy can be enabled.
+
+The GPU descriptor host now contains a native combined CBV/SRV/UAV generation builder. It creates a shader-visible heap from a coherent descriptor snapshot, copies live descriptors into their typed ranges, initializes all three index-zero null sentinels, creates appended shape-specific null descriptors with sanitized resource ranges, preserves format/dimension/stride/flags, and retains the snapshot's referenced resources. The canonical raw-buffer twin shape includes the correct D3D12 RAW flag and element count. This builder is not yet wired into pipeline creation or command recording; shader-side remap emission, root-table binding, fence-safe retirement, and runtime validation remain blocking.
+
+The shader operation inventory now has an explicit, checked bridge to resource-remap contracts. Every non-sampler operation must receive a caller-supplied descriptor class and full view shape; sampler operations remain assigned to their separate heap. The combined generation plan carries stable shader-operation-to-remap IDs. DXIL property words are not guessed into formats or dimensions. The shader emitter does not yet consume this bridge, so Legacy remains disabled.
+
+The shader host now also has a native legacy root-signature builder. It omits directly-indexed-heap flags and accepts caller-defined CBV/SRV/UAV and sampler descriptor-table ranges, preserves existing root views/static samplers, and adds a root SRV for the remap upload. The ranges and register spaces must be supplied by the generation/pipeline planner. Shader-side remap loads and command-list heap/root-table binding are still outstanding; this builder alone does not enable Legacy.
+
+The operation-ID bridge now also resolves each non-sampler operation to the exact word offset of its packed source-slot remap slice. It rejects mismatched or malformed packed plans and keeps sampler operations separate. This provides the CPU-side offset table needed by shader remap loads, but the emitter still does not consume it; source-slot bounds checks and actual descriptor-table handle construction remain unimplemented.
+The shader IR now has a dedicated `descriptor_table_handle` primitive that emits DXIL `createHandleFromBinding` with caller-supplied register bounds, register space, resource class, non-uniform flag, and resource properties. It rejects invalid static ranges/classes and tracks non-uniform handles. This is a handle-construction primitive only: callers must still load a remapped descriptor index from the generation's remap buffer and enforce source-slot bounds before invoking it. No existing shader path calls it yet.
