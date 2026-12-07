@@ -1315,7 +1315,7 @@ impl LegacyCompleteShaderOperationPlan<'_> {
                 let Ok(remap_index) = usize::try_from(remap_id) else { return false };
                 let Some(entry) = self.generation.remaps.entries.get(remap_index) else { return false };
                 if word_offset != Some(entry.word_offset)
-                    || entry.word_offset.checked_add(self.source_count).is_none_or(|end| {
+                    || entry.word_offset.checked_add(self.source_count).map_or(true, |end| {
                         usize::try_from(end).map_or(true, |end| end > self.generation.remaps.words.len())
                     })
                 {
