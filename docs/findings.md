@@ -754,9 +754,12 @@ creates one shader-visible combined resource heap, copies each live descriptor
 from the persistent CPU-visible mirror into its checked typed-range destination,
 and retains the cloned resources represented by that snapshot. It initializes
 index zero in all three typed ranges and creates each appended shape-specific
-null SRV/UAV from the preserved ten-dword view description; CBV nulls use a
-zero-address constant-buffer view. The canonical raw-buffer twin SRV shape now
-preserves the D3D12 RAW flag in its descriptor words.
+null SRV/UAV from the preserved ten-dword view description, sanitizing
+resource-dependent mip/slice/element ranges while preserving the view format,
+dimension, buffer stride and flags; CBV nulls use a zero-address
+constant-buffer view. The canonical raw-buffer twin SRV shape now preserves
+the default component mapping, one-element count and D3D12 RAW flag in their
+correct descriptor-word positions.
 
 The builder returns an immutable heap generation and GPU heap handle, but it
 is not yet called by pipeline construction or command recording. It does not
@@ -783,3 +786,9 @@ work must bind the remap upload as a root SRV, emit per-operation remap loads,
 and replace dynamic heap handles with descriptor-table handles while
 preserving non-uniform/waterfall semantics. Native root-signature layout and
 command-list binding must be coordinated with that translation.
+
+
+The shader-to-remap bridge now also validates the operation inventory against
+the shader's first-use IDs and maps each resource operation to a stable packed
+remap ID. Sampler operations are deliberately left for their separate heap.
+This still does not change emitted shader instructions.
