@@ -501,7 +501,9 @@ impl LegacyHeapOperationBindingPlan {
             || self.requests.len() != remaps.entries.len()
             || self.requests.iter().any(|request| {
                 self.requests.iter().filter(|other| *other == request).count() != 1
+                    || !remaps.entries.iter().any(|entry| entry.request == *request)
             })
+            || remaps.entries.iter().any(|entry| !self.requests.contains(&entry.request))
         {
             return None;
         }
