@@ -2287,4 +2287,62 @@ mod tests {
         assert_eq!(map.source_slot(K::Srv, 2), Some(0));
         assert_eq!(map.range_counts()[K::Srv.index()], 3);
     }
+
+    #[test]
+    fn complete_shader_operation_plan_joins_provenance_offsets_and_tables() {
+        use super::{
+            DescriptorKind, LegacyDescriptorShape, LegacyHeapOperationSignature,
+            LegacyOperationRemapRequest, LegacyDescriptorMap,
+        };
+        use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource};
+        use victory_shader::resource::Source;
+
+        let shape = LegacyDescriptorShape {
+            format: Some(28),
+            dimension: Some(4),
+            buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let signature = LegacyHeapOperationSignature {
+            sampler: false,
+            nonuniform: false,
+            bounded: false,
+            props: (11, 0),
+        };
+        let operations = [HostHeapOperation {
+            sampler: signature.sampler,
+            nonuniform: signature.nonuniform,
+            bounded: signature.bounded,
+            props: signature.props,
+        }];
+        let sources = [HostHeapOperationSource {
+            operation_index: 0,
+            site: (0, 0),
+            source: Source::Loaded { load: (0, 0), first: 0 },
+        }];
+        let request = LegacyOperationRemapRequest {
+            kind: DescriptorKind::Srv,
+            shape,
+            raw_twin: false,
+        };
+        let map = LegacyDescriptorMap::new(&[Some(DescriptorKind::Srv)]);
+        let plan = map.checked_complete_shader_operation_plan(
+            &[Some(shape)],
+            &[None],
+            None,
+            1,
+            &operations,
+            &sources,
+            &[(signature, request)],
+            [1, 2, 3],
+            &[0],
+        ).unwrap();
+
+        assert_eq!(plan.source_count, 1);
+        assert_eq!(plan.operation_to_remap, vec![Some(0)]);
+        assert_eq!(plan.operation_word_offsets, vec![Some(0)]);
+        assert_eq!(plan.sources.len(), 1);
+        assert_eq!(plan.tables.binding(DescriptorKind::Srv).unwrap().register_space, 2);
+        assert_eq!(plan.generation.remaps.resolve(0, 0), Some(1));
+    }
 }
