@@ -28,7 +28,7 @@ const FORMAT: u32 = 3;
 
 use victory_pipeline::{Cache, Converter};
 use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource, HostShader, StaticSampler, UserData};
-use victory_shader::resource::{Address, RootIndexedView, Source};
+use victory_shader::resource::{Address, CODE, MEMORY, RootIndexedView, Source};
 use victory_shader::{HwStage, RootType};
 
 static CACHE: OnceLock<Cache> = OnceLock::new();
@@ -324,7 +324,8 @@ fn encode_source(out: &mut Vec<u8>, source: &Source) {
         }
         Source::Built { address, bits, words } => {
             word(out, 1);
-            word(out, address.param as u32);
+            let param = match address.param { CODE => u32::MAX, MEMORY => u32::MAX - 1, value => value as u32 };
+            word(out, param);
             word(out, address.offset);
             match address.dynamic {
                 Some(value) => { word(out, 1); word(out, value.0); }
@@ -470,7 +471,12 @@ fn decode(bytes: &[u8]) -> Option<(HostShader, Vec<u8>)> {
             Some(match self.word()? {
                 0 => Source::Loaded { load: self.site()?, first: u8::try_from(self.word()?).ok()? },
                 1 => {
-                    let param = usize::try_from(self.word()?).ok()?;
+                    let encoded_param = self.word()?;
+                    let param = match encoded_param {
+                        u32::MAX => CODE,
+                        value if value == u32::MAX - 1 => MEMORY,
+                        value => usize::try_from(value).ok()?,
+                    };
                     let offset = self.word()?;
                     let dynamic = if self.boolean()? {
                         Some(victory_shader::ir::Value(self.word()?))
