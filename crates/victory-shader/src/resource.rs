@@ -106,7 +106,6 @@ pub enum HeapAccess {
 }
 
 impl Source {
-    /// The sources this one picks from (itself unless a phi).
     /// Enumerates every memory-backed descriptor leaf in source order.
     ///
     /// This is deliberately a preflight inventory, not a replacement for
@@ -145,6 +144,7 @@ impl Source {
         Some(accesses)
     }
 
+    /// The sources this one picks from (itself unless a phi).
     pub fn leaves(&self) -> Vec<&Source> {
         match self {
             Source::Phi { args, .. } | Source::Select { args, .. } | Source::Lanes { args, .. } => {
