@@ -234,7 +234,7 @@ This section continues the permanent change log. The entries below describe code
 ### Bounds-checked legacy remap-buffer load primitive (2026-12-07)
 
 - Added `Shader::legacy_remap_word` in `crates/victory-shader/src/emit/shader.rs`. It constructs a fixed-register raw SRV handle for the legacy remap root binding, emits a DXIL `rawBufferLoad` of the operation's packed remap word, and returns the loaded descriptor index only when the dynamic source slot is below the immutable snapshot's source count.
-- Out-of-range source slots select the caller-provided operation-specific typed-null index. The helper rejects an empty source snapshot and checked-multiplication overflow in the static packed-word offset.
+- The source-slot bounds check selects slot zero before issuing the remap-buffer load, so an invalid slot cannot trigger an out-of-range memory access; after the safe load, the result selects the caller-provided operation-specific typed-null index. The helper rejects an empty source snapshot and checked-multiplication overflow in the static packed-word offset.
 - Added a regression test covering valid emission, zero source-count rejection, and packed-offset overflow rejection.
 - This is a shader-emission primitive, not yet a complete legacy translation path. The `Lower::handle` call sites do not yet pass operation IDs/offsets into it; descriptor-source variants, raw-twin mapping, non-uniform/waterfall behavior, descriptor-table handle construction, pipeline/root-signature binding, and submission-safe generation retirement still need integration. Legacy remains disabled.
 - Tests were authored but not executed. No Windows build, DXIL validation, D3D12 runtime test, or in-game test was run for this change.
