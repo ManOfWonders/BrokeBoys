@@ -316,6 +316,15 @@ This section continues the permanent change log. The entries below describe code
 - This is a defensive CPU-side validation boundary, not runtime binding. The shader still emits SM 6.6 heap handles; Legacy remains disabled. The independent raw-twin address/stride lookup, two-phase shader translation, sampler generation integration, command-list root binding, and submission-fence ownership remain incomplete.
 - Tests authored: valid/mutated combined-plan regression. Tests executed: none. No build or runtime validation was performed.
 
+
+
+### Gate GPU remap upload on the complete shader binding contract (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/host.rs`: added `LegacyOperationRemapBuffer::upload_shader_plan`. The upload entry point first revalidates the combined shader plan against the shader's operation inventory, including provenance signatures, source coverage, remap IDs/offsets, source count, and typed table layout; only then does it allocate and populate the immutable upload buffer.
+- The lower-level remap-only upload helper remains available for isolated planner tests/internal uses, but the complete-plan entry point is the safe integration seam for future pipeline setup.
+- This still does not bind the upload's GPU virtual address to the legacy root SRV, bind descriptor heaps/tables to command lists, or retain the buffer/resource heap as a single fence-retired generation. No live shader path calls the new helper yet; Legacy remains disabled.
+- Tests authored: none for the Windows host upload wrapper in this change. Tests executed: none. No build, DXIL validation, Windows runtime, or GPU test was performed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
