@@ -3826,6 +3826,46 @@ impl HostHeap {
                         ptr: destination_start.ptr.checked_add(offset)?,
                     })
                 };
+
+                // Initialize each range's permanent index-zero fallback before
+                // any source copies. Operation-specific remaps use the
+                // shape-compatible nulls appended later in each range.
+                let cbv_null = destination(plan.layout.heap_index(
+                    super::legacy::DescriptorKind::Cbv, 0,
+                )?)?;
+                let cbv_desc = D3D12_CONSTANT_BUFFER_VIEW_DESC::default();
+                unsafe { host.device.CreateConstantBufferView(Some(&cbv_desc), cbv_null) };
+
+                let srv_null = destination(plan.layout.heap_index(
+                    super::legacy::DescriptorKind::Srv, 0,
+                )?)?;
+                let srv_desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
+                    Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                    ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+                    Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                        Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() },
+                    },
+                };
+                unsafe {
+                    host.device.CreateShaderResourceView(
+                        None::<&ID3D12Resource>, Some(&srv_desc), srv_null,
+                    )
+                };
+
+                let uav_null = destination(plan.layout.heap_index(
+                    super::legacy::DescriptorKind::Uav, 0,
+                )?)?;
+                let uav_desc = null_uav_desc(None);
+                unsafe {
+                    host.device.CreateUnorderedAccessView(
+                        None::<&ID3D12Resource>,
+                        None::<&ID3D12Resource>,
+                        Some(&uav_desc),
+                        uav_null,
+                    )
+                };
+
                 for entry in &plan.copies {
                     let source_offset = usize::try_from(entry.source_heap_index.checked_mul(self.step)?).ok()?;
                     let source = D3D12_CPU_DESCRIPTOR_HANDLE {
