@@ -484,6 +484,41 @@ pub(crate) struct LegacyHeapOperationBindingPlan {
     pub(crate) requests: Vec<LegacyOperationRemapRequest>,
 }
 
+impl LegacyHeapOperationBindingPlan {
+    /// Resolves each stable shader-operation ID to the word offset of its
+    /// source-slot remap slice. Sampler operations remain unbound here; their
+    /// descriptor map belongs to the separate sampler generation.
+    ///
+    /// This is the final CPU-side bridge needed by an emitter that loads
+    /// `remap_base + source_slot` from the GPU remap buffer. It deliberately
+    /// returns offsets, not descriptor indices: the source slot is dynamic
+    /// shader data and must be bounds-checked by the emitted shader.
+    pub(crate) fn checked_word_offsets(
+        &self,
+        remaps: &LegacyOperationRemapPlan,
+    ) -> Option<Vec<Option<u32>>> {
+        if !remaps.is_well_formed()
+            || self.requests.len() != remaps.entries.len()
+            || self.requests.iter().any(|request| {
+                self.requests.iter().filter(|other| *other == request).count() != 1
+            })
+        {
+            return None;
+        }
+        let mut offsets = Vec::with_capacity(self.operation_to_remap.len());
+        for remap_id in &self.operation_to_remap {
+            let Some(remap_id) = remap_id else {
+                offsets.push(None);
+                continue;
+            };
+            let request = *self.requests.get(usize::try_from(*remap_id).ok()?)?;
+            let entry = remaps.entries.iter().find(|entry| entry.request == request)?;
+            offsets.push(Some(entry.word_offset));
+        }
+        Some(offsets)
+    }
+}
+
 /// One shader operation's resource view requirement. `raw_twin` selects
 /// the independently mapped raw-buffer SRV view rather than the source slot's
 /// ordinary descriptor.
@@ -1600,6 +1635,22 @@ mod tests {
         let plan = inventory.checked_binding_plan(&operations, &contracts).unwrap();
         assert_eq!(plan.operation_to_remap, vec![Some(0), None, Some(1)]);
         assert_eq!(plan.requests, vec![contracts[0].1, contracts[1].1]);
+
+        use super::{LegacyOperationRemapEntry, LegacyOperationRemapPlan};
+        let packed = LegacyOperationRemapPlan {
+            words: vec![0, 1, 2, 3, 4, 5, 6, 7],
+            entries: vec![
+                LegacyOperationRemapEntry { request: contracts[0].1, word_offset: 0 },
+                LegacyOperationRemapEntry { request: contracts[1].1, word_offset: 4 },
+            ],
+            source_count: 4,
+        };
+        assert_eq!(plan.checked_word_offsets(&packed), Some(vec![Some(0), None, Some(4)]));
+        let mismatched = LegacyOperationRemapPlan {
+            entries: vec![LegacyOperationRemapEntry { request: contracts[1].1, word_offset: 0 }],
+            ..packed.clone()
+        };
+        assert!(plan.checked_word_offsets(&mismatched).is_none());
         assert!(inventory.checked_binding_plan(&operations, &contracts[..1]).is_none());
     }
 
