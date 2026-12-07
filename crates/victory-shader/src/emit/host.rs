@@ -419,6 +419,19 @@ impl Host {
             .collect();
         views.sort_unstable();
         views.dedup();
+        if tables.resource_ranges.iter().any(|range| {
+            range.RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SRV
+                && range.RegisterSpace == tables.remap_space
+                && overlaps(
+                    range.BaseShaderRegister,
+                    range.NumDescriptors,
+                    tables.remap_register,
+                    1,
+                )
+        }) {
+            return Err("legacy SRV table collides with the remap root SRV".into());
+        }
+
         // A title root view and a table range cannot claim the same
         // shader register in the same register space and descriptor class.
         for range in tables.resource_ranges {
