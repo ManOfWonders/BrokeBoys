@@ -459,6 +459,52 @@ impl Shader {
         h
     }
 
+    /// Creates a handle through a legacy descriptor-table binding.
+    ///
+    /// `index` is the absolute register index (the table's base register plus
+    /// the remapped class-local descriptor index). The caller must bounds-check
+    /// the source slot before loading its remap word and ensure the resulting
+    /// register lies in [`lower_bound`, `upper_bound`]. Class values follow
+    /// DXIL ResBind: SRV=0, UAV=1, CBV=2, sampler=3. The table range and root
+    /// signature must use the same register space and bounds.
+    ///
+    /// This primitive intentionally does not perform the remap-buffer load:
+    /// that requires the per-pipeline remap root-SRV binding and its lifetime
+    /// contract. Keeping that responsibility explicit avoids silently
+    /// treating a source heap index as a descriptor-table register.
+    pub fn descriptor_table_handle(
+        &mut self,
+        block: usize,
+        index: V,
+        lower_bound: u32,
+        upper_bound: u32,
+        register_space: u32,
+        resource_class: u8,
+        nonuniform: bool,
+        props: (u32, u32),
+    ) -> Option<V> {
+        if lower_bound > upper_bound || resource_class > 3 {
+            return None;
+        }
+        let bind = [
+            self.m.i32(lower_bound),
+            self.m.i32(upper_bound),
+            self.m.i32(register_space),
+            self.m.i8(resource_class),
+        ];
+        let bind = self.m.aggregate(self.t.bind, &bind);
+        let nonuniform = self.m.bool(nonuniform);
+        let handle = self.op(
+            block,
+            "createHandleFromBinding",
+            Attr::ReadNone,
+            self.t.handle,
+            217,
+            &[bind, index, nonuniform],
+        );
+        Some(self.annotate(block, handle, props.0, props.1))
+    }
+
     /// The handle of immediate sampler `n` (a comparison sampler when its
     /// bit in `cmp_samplers` is set).
     pub fn sampler_handle(&mut self, block: usize, n: u32) -> V {
