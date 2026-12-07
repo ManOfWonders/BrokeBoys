@@ -149,6 +149,22 @@ pub(crate) struct LegacyOperationRemapBuffer {
 }
 
 impl LegacyOperationRemapBuffer {
+    /// Uploads the remap payload only after revalidating the complete shader
+    /// operation contract that selected it. This prevents a caller from
+    /// uploading a well-formed but unrelated remap plan beside stale shader
+    /// operation IDs or descriptor-table metadata.
+    pub(crate) fn upload_shader_plan(
+        plan: &super::legacy::LegacyCompleteShaderOperationPlan<'_>,
+        operations: &[victory_shader::emit::HostHeapOperation],
+    ) -> Option<Self> {
+        if !plan.is_well_formed(operations)
+            || plan.source_count != plan.generation.remaps.source_count()
+        {
+            return None;
+        }
+        Self::upload(&plan.generation.remaps)
+    }
+
     /// Uploads a fully validated CPU plan into an immutable GPU-readable
     /// upload buffer. This does not bind a root parameter or establish GPU
     /// submission retirement; the caller owns those integration duties.
