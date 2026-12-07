@@ -279,6 +279,14 @@ This section continues the permanent change log. The entries below describe code
 - Keeping the original source tree, rather than just flattening leaf loads, is intentional: a future legacy emitter must reproduce branch and per-lane selection semantics, and must not confuse a scalar source with a non-uniform vector source.
 - This creates the shader-side metadata bridge for the legacy planner, but does not yet emit the operation-specific remap lookup or descriptor-table handle. Sampler operations, built/root descriptors, title-memory helper handles, raw-twin address/stride lookup, and root/command binding still need separate treatment. Tests/builds and GPU validation were not executed in this environment.
 
+
+### Export and validate descriptor-source provenance across the shader/GPU boundary (2026-12-07)
+
+- `crates/victory-shader/src/emit/mod.rs`: added public `HostHeapOperationSource` records and exposed them on `HostShader`. Lowering now returns operation IDs, instruction sites, and complete source trees to the GPU host instead of dropping that information after DXIL generation. Updated shader test fixtures for the new result field.
+- `crates/victory-gpu/src/descriptor/legacy.rs`: added `checked_shader_operation_sources`, which rejects missing provenance, stale operation IDs, empty/non-memory-backed sources, and incomplete operation coverage before the legacy planner consumes the metadata. Added a regression test for valid, stale, empty, and missing source records.
+- The public bridge is now available to host-side generation code, but it does not yet derive native descriptor shapes or build a generation from a live heap snapshot. It also does not emit the legacy remap lookup, bind descriptor tables, retain generations through submission completion, or enable Legacy mode.
+- Tests were authored but not executed. No Windows build, shader validation, runtime launch, or GPU test is claimed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
