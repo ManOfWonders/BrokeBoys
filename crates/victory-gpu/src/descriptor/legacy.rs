@@ -1421,6 +1421,12 @@ mod tests {
         let stale = HostHeapOperationSource { operation_index: 1, ..source.clone() };
         assert!(checked_shader_operation_sources(&[operation], &[stale]).is_none());
 
+        let mismatched = HostHeapOperationSource {
+            operation: HostHeapOperation { props: (11, 1), ..operation },
+            ..source.clone()
+        };
+        assert!(checked_shader_operation_sources(&[operation], &[mismatched]).is_none());
+
         let empty = HostHeapOperationSource {
             source: victory_shader::resource::Source::Constant(Vec::new()),
             ..source.clone()
