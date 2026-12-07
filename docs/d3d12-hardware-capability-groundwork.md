@@ -260,8 +260,8 @@ This section continues the permanent change log. The entries below describe code
 
 - Hardened `Host::root_signature_for_legacy` in `crates/victory-shader/src/emit/host.rs` before root-signature serialization.
 - It now rejects zero-length/overflowing register ranges, overlapping ranges of the same descriptor class and register space, resource-table collisions with shader root views or the user-data constants, SRV-table collisions with the remap root SRV, and sampler-table collisions with static samplers.
-- These checks catch register namespace conflicts before D3D12 serialization and provide targeted errors instead of relying on a later opaque serializer failure.
-- This validates only the root-signature layout supplied by a future pipeline builder; it does not yet construct or bind a legacy pipeline. Tests/builds and D3D12 serialization were not executed in this environment.
+- These checks catch register namespace conflicts before D3D12 serialization and provide targeted errors instead of relying on a later opaque serializer failure. The half-open range-overlap arithmetic was extracted into a checked helper, with regression cases for overlap, adjacency, and integer overflow.
+- This validates only the root-signature layout supplied by a future pipeline builder; it does not yet construct or bind a legacy pipeline. Tests were authored but not executed; no build or D3D12 serialization was run in this environment.
 
 ## Change-log policy
 
