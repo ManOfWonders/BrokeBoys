@@ -204,6 +204,15 @@ pub(crate) struct LegacySamplerGeneration {
     _resources: Vec<ID3D12Resource>,
 }
 
+/// Immutable shader-visible CBV/SRV/UAV heap built from one coherent title
+/// descriptor snapshot. Keep it alive for every submitted list that binds it.
+pub(crate) struct LegacyResourceGeneration {
+    pub(crate) heap: ID3D12DescriptorHeap,
+    pub(crate) gpu: D3D12_GPU_DESCRIPTOR_HANDLE,
+    pub(crate) layout: super::legacy::LegacyResourceHeapLayout,
+    _resources: Vec<ID3D12Resource>,
+}
+
 pub(crate) struct HostHeap {
     pub(crate) buffer_sweep: Mutex<crate::draw::BufferSweep>,
     pub(crate) buffer_frame: std::sync::atomic::AtomicU64,
@@ -3764,6 +3773,120 @@ impl HostHeap {
                 _resources: resources,
             })
         })?
+    }
+
+    /// Builds an immutable shader-visible CBV/SRV/UAV heap from one
+    /// coherent source snapshot. Every typed range is populated with the
+    /// planned source copies and every shape-specific null is explicitly
+    /// initialized before the generation is returned.
+    ///
+    /// The caller must retain the returned generation through GPU completion
+    /// for every command list that binds it. This method does not bind a heap
+    /// or establish submission retirement by itself.
+    #[allow(dead_code)]
+    pub(crate) fn build_legacy_resource_generation(
+        &self,
+        required_nulls: &[(super::legacy::DescriptorKind, super::legacy::LegacyDescriptorShape)],
+    ) -> Option<LegacyResourceGeneration> {
+        if self.sampler {
+            return None;
+        }
+        self.with_legacy_source(
+            |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources| {
+                let plan = map.checked_complete_resource_generation_plan(
+                    shapes, raw_shapes, raw_base, source_count, required_nulls,
+                )?;
+                let total = plan.layout.total();
+                if total == 0 {
+                    return None;
+                }
+                let Some(host) = host() else { return None };
+                // SAFETY: creates a new shader-visible resource heap owned by
+                // the returned immutable generation.
+                let heap = unsafe {
+                    host.device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                        Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                        NumDescriptors: total,
+                        Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                        NodeMask: 0,
+                    })
+                }
+                .ok()?;
+                let destination_start = unsafe { heap.GetCPUDescriptorHandleForHeapStart() };
+                let destination_gpu = unsafe { heap.GetGPUDescriptorHandleForHeapStart() };
+                let step = host.device.GetDescriptorHandleIncrementSize(
+                    D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                );
+                if step == 0 || self.step == 0 {
+                    return None;
+                }
+                let destination = |index: u32| -> Option<D3D12_CPU_DESCRIPTOR_HANDLE> {
+                    let offset = usize::try_from(index.checked_mul(step)?).ok()?;
+                    Some(D3D12_CPU_DESCRIPTOR_HANDLE {
+                        ptr: destination_start.ptr.checked_add(offset)?,
+                    })
+                };
+                for entry in &plan.copies {
+                    let source_offset = usize::try_from(entry.source_heap_index.checked_mul(self.step)?).ok()?;
+                    let source = D3D12_CPU_DESCRIPTOR_HANDLE {
+                        ptr: source_start.ptr.checked_add(source_offset)?,
+                    };
+                    let target = destination(entry.destination_heap_index)?;
+                    // SAFETY: source indices were checked against the persistent
+                    // CPU mirror; destinations were checked against typed ranges.
+                    unsafe {
+                        host.device.CopyDescriptorsSimple(
+                            1,
+                            target,
+                            source,
+                            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                        );
+                    }
+                }
+                for null in &plan.nulls {
+                    let index = plan.layout.heap_index(null.kind, null.index)?;
+                    let target = destination(index)?;
+                    match null.kind {
+                        super::legacy::DescriptorKind::Cbv => {
+                            let desc = D3D12_CONSTANT_BUFFER_VIEW_DESC::default();
+                            // SAFETY: null CBV (zero GPU address) in our heap.
+                            unsafe { host.device.CreateConstantBufferView(Some(&desc), target) };
+                        }
+                        super::legacy::DescriptorKind::Srv => {
+                            let words = null.shape.descriptor_words.as_ref()?;
+                            let desc = srv_desc(words);
+                            // SAFETY: null SRV with the exact validated source shape.
+                            unsafe {
+                                host.device.CreateShaderResourceView(
+                                    None::<&ID3D12Resource>, Some(&desc), target,
+                                )
+                            };
+                        }
+                        super::legacy::DescriptorKind::Uav => {
+                            let words = null.shape.descriptor_words.as_ref()?;
+                            let desc = uav_desc(words);
+                            // SAFETY: null UAV with the exact validated source shape.
+                            unsafe {
+                                host.device.CreateUnorderedAccessView(
+                                    None::<&ID3D12Resource>,
+                                    None::<&ID3D12Resource>,
+                                    Some(&desc),
+                                    target,
+                                )
+                            };
+                        }
+                        super::legacy::DescriptorKind::Sampler => return None,
+                    }
+                }
+                crate::host::name(&heap, || "legacy typed resource descriptor generation".to_owned());
+                Some(LegacyResourceGeneration {
+                    heap,
+                    gpu: destination_gpu,
+                    layout: plan.layout,
+                    _resources: resources,
+                })
+            },
+        )?
     }
 
     /// A point-in-time CPU mapping of the descriptor classes and raw twins
