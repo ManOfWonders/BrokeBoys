@@ -231,6 +231,14 @@ This section continues the permanent change log. The entries below describe code
 - No Windows build, Rust test run, D3D12 runtime test, or in-game hardware validation is recorded for these updates. The Legacy selector therefore remains fail-closed and unsupported.
 - The next work must safely load remap entries from the GPU-visible remap buffer, cover or explicitly reject every relevant lowered descriptor-source form (including raw twins and non-uniform paths), then integrate pipeline/root-signature/heap binding and submission-fence retirement before enabling the path.
 
+### Bounds-checked legacy remap-buffer load primitive (2026-12-07)
+
+- Added `Shader::legacy_remap_word` in `crates/victory-shader/src/emit/shader.rs`. It constructs a fixed-register raw SRV handle for the legacy remap root binding, emits a DXIL `rawBufferLoad` of the operation's packed remap word, and returns the loaded descriptor index only when the dynamic source slot is below the immutable snapshot's source count.
+- Out-of-range source slots select the caller-provided operation-specific typed-null index. The helper rejects an empty source snapshot and checked-multiplication overflow in the static packed-word offset.
+- Added a regression test covering valid emission, zero source-count rejection, and packed-offset overflow rejection.
+- This is a shader-emission primitive, not yet a complete legacy translation path. The `Lower::handle` call sites do not yet pass operation IDs/offsets into it; descriptor-source variants, raw-twin mapping, non-uniform/waterfall behavior, descriptor-table handle construction, pipeline/root-signature binding, and submission-safe generation retirement still need integration. Legacy remains disabled.
+- Tests were authored but not executed. No Windows build, DXIL validation, D3D12 runtime test, or in-game test was run for this change.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
