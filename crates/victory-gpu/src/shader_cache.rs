@@ -650,8 +650,30 @@ mod tests {
                 byte_offset: 32,
                 shift: 5,
             }],
-            heap_operations: Vec::new(),
-            heap_operation_sources: Vec::new(),
+            heap_operations: vec![HostHeapOperation {
+                sampler: false,
+                nonuniform: true,
+                bounded: true,
+                props: (11, 0),
+            }],
+            heap_operation_sources: vec![HostHeapOperationSource {
+                operation_index: 0,
+                operation: HostHeapOperation {
+                    sampler: false,
+                    nonuniform: true,
+                    bounded: true,
+                    props: (11, 0),
+                },
+                site: (3, 7),
+                source: Source::LanePhi {
+                    block: 4,
+                    args: vec![
+                        Some(Source::Loaded { load: (1, 2), first: 3 }),
+                        None,
+                        Some(Source::Fetched { load: (5, 6), first: 1 }),
+                    ],
+                },
+            }],
         }
     }
 
@@ -711,6 +733,9 @@ mod tests {
         let mut v1 = bytes.clone();
         v1[3] = b'1';
         assert_eq!(decode(&v1), None);
+        let mut v2 = bytes.clone();
+        v2[3] = b'2';
+        assert_eq!(decode(&v2), None);
     }
 
     /// An entry an earlier build of the translator made, under the same
