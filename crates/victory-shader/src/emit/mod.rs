@@ -351,6 +351,8 @@ pub struct HostHeapOperation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostHeapOperationSource {
     pub operation_index: u32,
+    /// Exact dynamic heap-operation contract paired with this source tree.
+    pub operation: HostHeapOperation,
     pub site: crate::resource::Site,
     pub source: crate::resource::Source,
 }
@@ -866,6 +868,12 @@ fn emit_program(
         heap_operation_sources: l.heap_operation_sources.into_iter().map(|source| {
             HostHeapOperationSource {
                 operation_index: source.operation_index,
+                operation: HostHeapOperation {
+                    sampler: source.operation.sampler,
+                    nonuniform: source.operation.nonuniform,
+                    bounded: source.operation.bounded,
+                    props: source.operation.props,
+                },
                 site: source.site,
                 source: source.source,
             }
