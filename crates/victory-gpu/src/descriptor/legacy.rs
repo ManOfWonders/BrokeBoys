@@ -505,7 +505,10 @@ pub(crate) fn checked_shader_operation_sources<'a>(
     let mut validated = Vec::with_capacity(sources.len());
     for source in sources {
         let index = usize::try_from(source.operation_index).ok()?;
-        let _operation = operations.get(index)?;
+        let operation = operations.get(index)?;
+        if source.operation != *operation {
+            return None;
+        }
         if source
             .source
             .heap_accesses()
@@ -1363,6 +1366,7 @@ mod tests {
         };
         let source = HostHeapOperationSource {
             operation_index: 0,
+            operation,
             site: (0, 0),
             source: victory_shader::resource::Source::Loaded {
                 load: (0, 0),
@@ -1405,6 +1409,7 @@ mod tests {
         };
         let source = HostHeapOperationSource {
             operation_index: 0,
+            operation,
             site: (3, 7),
             source: victory_shader::resource::Source::Loaded {
                 load: (2, 4),
@@ -2317,6 +2322,7 @@ mod tests {
         }];
         let sources = [HostHeapOperationSource {
             operation_index: 0,
+            operation: operations[0],
             site: (0, 0),
             source: Source::Loaded { load: (0, 0), first: 0 },
         }];
