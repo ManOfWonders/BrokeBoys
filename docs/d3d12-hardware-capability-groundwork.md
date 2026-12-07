@@ -263,6 +263,14 @@ This section continues the permanent change log. The entries below describe code
 - These checks catch register namespace conflicts before D3D12 serialization and provide targeted errors instead of relying on a later opaque serializer failure. The half-open register-range arithmetic is checked, with regression cases for overlap, adjacency, and integer overflow. Descriptor-table heap offsets are also checked for zero-sized ranges, overlap, APPEND progression, and offset overflow, with regression coverage.
 - This validates only the root-signature layout supplied by a future pipeline builder; it does not yet construct or bind a legacy pipeline. Tests were authored but not executed; no build or D3D12 serialization was run in this environment.
 
+
+### Descriptor-source inventory and lowering preflight (2026-12-07)
+
+- Added public `resource::HeapAccess` and `Source::heap_accesses()` in `crates/victory-shader/src/resource.rs`. The inventory preserves each scalar-load or vector-load leaf and its source dword while traversing Phi, Select, Lanes, and LanePhi trees in source order. Built and immediate-constant descriptors are explicitly not heap-slot sources.
+- `Lower::handle()` in `crates/victory-shader/src/emit/lower.rs` now preflights dynamic source trees before emitting DXIL, rejecting empty or non-memory-backed dynamic source inventories. The existing lowering match remains responsible for preserving control-flow and per-lane semantics; this preflight does not flatten or replace those semantics.
+- Added regression coverage for mixed scalar/vector leaves, nested lane-phi branches, and rejection of built/immediate descriptors as heap slots.
+- This is the first source-inventory connection to `Lower::handle()`, not the final remap integration: no operation-specific remap word is loaded here yet, and raw-twin address/stride remapping, descriptor-table handles, and Legacy pipeline binding remain outstanding. Tests were authored but not executed; no build or hardware validation was performed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
