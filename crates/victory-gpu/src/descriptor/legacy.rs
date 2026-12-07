@@ -464,6 +464,12 @@ impl LegacyOperationRemapPlan {
         let mut words = Vec::new();
         let mut entries: Vec<LegacyOperationRemapEntry> = Vec::new();
         for &request in requests {
+            if request.raw_twin
+                && (request.kind != DescriptorKind::Srv
+                    || request.shape != LegacyDescriptorShape::raw_buffer())
+            {
+                return None;
+            }
             if entries.iter().any(|entry| entry.request == request) {
                 // Identical operation contracts share the same immutable slice.
                 continue;
@@ -750,6 +756,7 @@ impl LegacyTypedNullPlan {
         nulls: &LegacyTypedNullPlan,
     ) -> Option<Vec<u32>> {
         if kind == DescriptorKind::Sampler
+            || (raw_twin && (kind != DescriptorKind::Srv || expected != LegacyDescriptorShape::raw_buffer()))
             || !expected.is_valid_for(kind)
             || shapes.len() != self.slots.len()
             || raw_shapes.len() != self.slots.len()
@@ -876,6 +883,38 @@ impl LegacyTypedNullPlan {
         })
     }
 
+    /// Builds resource copies, shape-compatible nulls and all operation
+    /// remaps as one indivisible CPU plan. Operation requirements are derived
+    /// from the exact request contracts; callers cannot accidentally build a
+    /// resource heap with one null catalogue and remaps from another.
+    pub(crate) fn checked_complete_shader_generation_plan(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        raw_base: Option<u32>,
+        source_heap_count: u32,
+        requests: &[LegacyOperationRemapRequest],
+    ) -> Option<LegacyCompleteShaderGenerationPlan> {
+        if requests.is_empty() {
+            return None;
+        }
+        let required_nulls: Vec<_> = requests
+            .iter()
+            .map(|request| (request.kind, request.shape))
+            .collect();
+        let resources = self.checked_complete_resource_generation_plan(
+            shapes, raw_shapes, raw_base, source_heap_count, &required_nulls,
+        )?;
+        let nulls = LegacyTypedNullPlan {
+            entries: resources.nulls.clone(),
+            range_counts: resources.layout.range_counts(),
+        };
+        let remaps = LegacyOperationRemapPlan::build(
+            self, shapes, raw_shapes, &nulls, requests,
+        )?;
+        Some(LegacyCompleteShaderGenerationPlan { resources, remaps })
+    }
+
     /// Source heap slot count represented by this mapping.
     pub(crate) fn source_count(&self) -> usize {
         self.slots.len()
@@ -955,6 +994,16 @@ pub(crate) struct LegacyCompleteResourceGenerationPlan {
     pub(crate) layout: LegacyResourceHeapLayout,
     pub(crate) copies: Vec<LegacyResourceGenerationEntry>,
     pub(crate) nulls: Vec<LegacyTypedNullEntry>,
+}
+
+/// Resource descriptors and operation-specific remaps validated against the
+/// same source snapshot and null catalogue. A native generation builder must
+/// consume these together; mixing either half with a different snapshot is
+/// invalid.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyCompleteShaderGenerationPlan {
+    pub(crate) resources: LegacyCompleteResourceGenerationPlan,
+    pub(crate) remaps: LegacyOperationRemapPlan,
 }
 
 /// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
@@ -1405,6 +1454,59 @@ mod tests {
         assert!(map.checked_operation_mapping_words(
             K::Sampler, shape, false, &[Some(shape)], &[None], &nulls
         ).is_none());
+    }
+
+    #[test]
+    fn raw_twin_operation_contract_requires_the_raw_srv_shape() {
+        use super::{LegacyDescriptorShape as Shape, LegacyOperationRemapRequest};
+
+        let map = LegacyDescriptorMap::new_with_raw_twins(&[Some(K::Cbv)], &[true]);
+        let cbv = Shape { buffer: true, ..Shape::default() };
+        let raw = Shape::raw_buffer();
+        let nulls = map.checked_typed_null_plan(&[Some(cbv)], &[Some(raw)]).unwrap();
+
+        assert!(map.checked_operation_mapping_words(
+            K::Cbv, cbv, true, &[Some(cbv)], &[Some(raw)], &nulls,
+        ).is_none());
+        assert!(LegacyOperationRemapPlan::build(
+            &map, &[Some(cbv)], &[Some(raw)], &nulls,
+            &[LegacyOperationRemapRequest { kind: K::Cbv, shape: cbv, raw_twin: true }],
+        ).is_none());
+        assert!(map.checked_operation_mapping_words(
+            K::Srv, cbv, true, &[Some(cbv)], &[Some(raw)], &nulls,
+        ).is_none());
+    }
+
+    #[test]
+    fn complete_shader_generation_plan_pairs_resource_layout_and_operation_remaps() {
+        use super::{LegacyDescriptorShape as Shape, LegacyOperationRemapRequest};
+
+        let map = LegacyDescriptorMap::new(&[Some(K::Srv), Some(K::Uav)]);
+        let srv = Shape {
+            format: Some(28), dimension: Some(4), buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let uav = Shape {
+            format: Some(42), dimension: Some(1), buffer: true,
+            descriptor_words: Some([42, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+        };
+        let requests = [
+            LegacyOperationRemapRequest { kind: K::Srv, shape: srv, raw_twin: false },
+            LegacyOperationRemapRequest { kind: K::Uav, shape: uav, raw_twin: false },
+        ];
+        let plan = map.checked_complete_shader_generation_plan(
+            &[Some(srv), Some(uav)], &[None, None], None, 2, &requests,
+        ).unwrap();
+
+        assert_eq!(plan.resources.layout, plan.resources.layout);
+        assert_eq!(plan.remaps.entries.len(), 2);
+        assert!(plan.remaps.is_well_formed());
+        assert_eq!(plan.remaps.resolve(0, 0), Some(1));
+        assert_eq!(plan.remaps.resolve(0, 1), Some(2));
+        assert_eq!(plan.remaps.resolve(1, 0), Some(1));
+        assert_eq!(plan.remaps.resolve(1, 1), Some(2));
+        assert!(plan.resources.nulls.iter().any(|null| null.kind == K::Srv && null.shape == srv));
+        assert!(plan.resources.nulls.iter().any(|null| null.kind == K::Uav && null.shape == uav));
     }
 
     #[test]
