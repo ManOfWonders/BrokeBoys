@@ -546,6 +546,69 @@ impl Shader {
         )
     }
 
+    /// Loads one operation-specific descriptor remap word from the legacy
+    /// generation's raw remap SRV. The source slot is checked against the
+    /// immutable snapshot count; out-of-range slots resolve to the operation's
+    /// typed-null index rather than being clamped to another live descriptor.
+    ///
+    /// `remap_register`/`remap_space` must match the root SRV supplied by
+    /// `LegacyRootTables`. `word_offset` is the checked packed-operation
+    /// slice offset, and each source slot contributes one u32.
+    pub fn legacy_remap_word(
+        &mut self,
+        block: usize,
+        source_slot: V,
+        source_count: u32,
+        word_offset: u32,
+        remap_register: u32,
+        remap_space: u32,
+        typed_null: u32,
+    ) -> Option<V> {
+        if source_count == 0 {
+            return None;
+        }
+        let byte_offset = word_offset.checked_mul(4)?;
+        let bind = [
+            self.m.i32(remap_register),
+            self.m.i32(remap_register),
+            self.m.i32(remap_space),
+            self.m.i8(0), // SRV
+        ];
+        let bind = self.m.aggregate(self.t.bind, &bind);
+        let register = self.m.i32(remap_register);
+        let nonuniform = self.m.bool(false);
+        let handle = self.op(
+            block,
+            "createHandleFromBinding",
+            Attr::ReadNone,
+            self.t.handle,
+            217,
+            &[bind, register, nonuniform],
+        );
+        let handle = self.annotate(block, handle, 11, 0);
+        let four = self.m.i32(4);
+        let slot_byte = self.m.bin(block, super::bitcode::Bin::Mul, source_slot, four);
+        let base = self.m.i32(byte_offset);
+        let address = self.m.bin(block, super::bitcode::Bin::Add, slot_byte, base);
+        let undef = self.m.undef(self.t.i32);
+        let mask = self.m.i8(1);
+        let alignment = self.m.i32(4);
+        let loaded = self.op(
+            block,
+            "rawBufferLoad.f32",
+            Attr::ReadOnly,
+            self.t.res_ret,
+            139,
+            &[handle, address, undef, mask, alignment],
+        );
+        let loaded = self.m.extract(block, loaded, 0);
+        let loaded = self.m.cast(block, super::bitcode::Cast::Bitcast, loaded, self.t.i32);
+        let count = self.m.i32(source_count);
+        let in_bounds = self.m.cmp(block, super::bitcode::pred::IULT, source_slot, count);
+        let null = self.m.i32(typed_null);
+        Some(self.m.select(block, in_bounds, loaded, null))
+    }
+
     /// A descriptor heap handle, annotated with `props`; `nonuniform` when
     /// the index may differ between lanes (`NonUniformResourceIndex`).
     pub fn heap_handle(
