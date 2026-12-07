@@ -419,6 +419,37 @@ impl Host {
             .collect();
         views.sort_unstable();
         views.dedup();
+        // A title root view and a table range cannot claim the same
+        // shader register in the same register space and descriptor class.
+        for range in tables.resource_ranges {
+            let kind = match range.RangeType {
+                D3D12_DESCRIPTOR_RANGE_TYPE_CBV => 0,
+                D3D12_DESCRIPTOR_RANGE_TYPE_SRV => 1,
+                D3D12_DESCRIPTOR_RANGE_TYPE_UAV => 2,
+                _ => continue,
+            };
+            if range.RegisterSpace == super::ROOT_CBV_SPACE
+                && views.iter().any(|(slot, view_kind)| {
+                    *view_kind == kind
+                        && overlaps(
+                            range.BaseShaderRegister,
+                            range.NumDescriptors,
+                            u32::from(*slot),
+                            1,
+                        )
+                })
+            {
+                return Err("legacy descriptor table collides with a shader root view".into());
+            }
+        }
+        if tables.resource_ranges.iter().any(|range| {
+            range.RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_CBV
+                && range.RegisterSpace == super::USER_DATA_SPACE
+                && overlaps(range.BaseShaderRegister, range.NumDescriptors, 0, 1)
+        }) {
+            return Err("legacy CBV table collides with the user-data root constants".into());
+        }
+
         for (slot, kind) in views {
             params.push(D3D12_ROOT_PARAMETER1 {
                 ParameterType: match kind {
@@ -468,6 +499,19 @@ impl Host {
                     ShaderVisibility: vis,
                 });
             }
+        }
+        if samplers.iter().any(|sampler| {
+            tables.sampler_ranges.iter().any(|range| {
+                range.RegisterSpace == sampler.RegisterSpace
+                    && overlaps(
+                        range.BaseShaderRegister,
+                        range.NumDescriptors,
+                        sampler.ShaderRegister,
+                        1,
+                    )
+            })
+        }) {
+            return Err("legacy sampler table collides with a static sampler".into());
         }
         let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
             Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
@@ -529,6 +573,39 @@ impl Host {
             })
         {
             return Err("invalid legacy descriptor-table root signature layout".into());
+        }
+
+        // Reject register-space collisions before asking D3D12 to serialize
+        // the root signature. Descriptor-table offsets describe heap layout;
+        // shader registers are a separate namespace and must be disjoint.
+        let overlaps = |a_start: u32, a_count: u32, b_start: u32, b_count: u32| {
+            let Some(a_end) = a_start.checked_add(a_count) else { return true };
+            let Some(b_end) = b_start.checked_add(b_count) else { return true };
+            a_start < b_end && b_start < a_end
+        };
+        for (ranges, label) in [
+            (tables.resource_ranges, "resource"),
+            (tables.sampler_ranges, "sampler"),
+        ] {
+            for (index, range) in ranges.iter().enumerate() {
+                if range.NumDescriptors == 0
+                    || range.BaseShaderRegister.checked_add(range.NumDescriptors).is_none()
+                {
+                    return Err(format!("invalid legacy {label} register range"));
+                }
+                if ranges[..index].iter().any(|other| {
+                    other.RangeType == range.RangeType
+                        && other.RegisterSpace == range.RegisterSpace
+                        && overlaps(
+                            other.BaseShaderRegister,
+                            other.NumDescriptors,
+                            range.BaseShaderRegister,
+                            range.NumDescriptors,
+                        )
+                }) {
+                    return Err(format!("overlapping legacy {label} descriptor-table register ranges"));
+                }
+            }
         }
 
         let mut params: Vec<D3D12_ROOT_PARAMETER1> = stages
