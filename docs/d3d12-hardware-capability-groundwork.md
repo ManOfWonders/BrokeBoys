@@ -343,6 +343,15 @@ This section continues the permanent change log. The entries below describe code
 - Tests authored: recursive provenance cache round-trip and old-format rejection. Tests executed: none. No Rust build, cache test run, DXIL validation, Windows runtime, or GPU test was performed.
 - The cache now preserves metadata but the normal translation still happens before a live descriptor snapshot exists. A true two-phase or binding-configured translation pass is still required before `Lower::handle` can emit operation-specific remap lookups.
 
+
+
+### Map the two-phase shader translation boundary (2026-12-07)
+
+- Audited `crates/victory-gpu/src/pipeline.rs` and `crates/victory-gpu/src/shader_cache.rs`: the current pipeline first-use path obtains a cached `HostShader` through `shader_cache::host_shader`, which calls `victory_shader::emit::translate`. That translation completes before a live descriptor-heap snapshot or its native typed generation is captured.
+- This ordering means the GPU planner cannot safely provide operation-specific remap offsets to the existing lowering pass after the fact. The correct integration is a two-phase path: (1) preflight translation to obtain operation/source provenance; (2) capture one coherent descriptor snapshot and build the typed resource/remap generation; (3) re-translate with an explicit shader-crate-owned legacy binding config; (4) cache that bound DXIL using a key that includes the binding model/configuration. A post-hoc byte rewrite of the existing DXIL is not an acceptable substitute.
+- The current cache codec now preserves preflight provenance, so it can support phase one. It does not yet encode a legacy binding config or bound DXIL variant. The current pipeline still requests the original translation and must remain unchanged until the second pass, pipeline root signature, and generation lifetime are implemented together.
+- No source behavior changed in this audit. No tests were added or executed; no build or runtime validation was performed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
