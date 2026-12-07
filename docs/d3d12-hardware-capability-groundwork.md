@@ -333,6 +333,16 @@ This section continues the permanent change log. The entries below describe code
 - The `heap_view_address` helper indexes `VIEW_ADDRESSES` and `SLOT_STRIDES` sidecar arrays by the original title source slot. These sidecars are not class-local descriptor-table indices and must not be rewritten through the CBV/SRV/UAV remap. Applying either transformation would select the wrong view metadata.
 - This is a source audit/documentation safeguard, not an address-remap implementation. A real legacy emitter still needs to carry the unmodified slot alongside the raw-twin flag and preserve the sidecar lookup semantics. No tests were added or executed; no build or runtime validation was performed.
 
+
+
+### Preserve descriptor operation provenance across the shader cache (2026-12-07)
+
+- `crates/victory-gpu/src/shader_cache.rs`: upgraded the cache entry format from VSH2/format 2 to VSH3/format 3 and now serializes/deserializes the dynamic heap-operation inventory plus each source-provenance record's exact operation signature, instruction site, and recursive `Source` tree.
+- The source codec preserves Loaded, Fetched, Built, Constant, Phi, Select, Lanes, and LanePhi nodes, including optional LanePhi edges and dynamic address values. Recursive decode has a depth limit and validates boolean tags and collection sizes. The special CODE and MEMORY address sentinels are preserved explicitly.
+- Updated the cache round-trip fixture to include a non-uniform LanePhi source with scalar and vector leaves, and added explicit rejection coverage for the prior VSH2 format. This is necessary because a cached HostShader must carry the same provenance as a freshly translated one; otherwise the legacy planner would see missing source trees after cache hits.
+- Tests authored: recursive provenance cache round-trip and old-format rejection. Tests executed: none. No Rust build, cache test run, DXIL validation, Windows runtime, or GPU test was performed.
+- The cache now preserves metadata but the normal translation still happens before a live descriptor snapshot exists. A true two-phase or binding-configured translation pass is still required before `Lower::handle` can emit operation-specific remap lookups.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
