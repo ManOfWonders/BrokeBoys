@@ -96,6 +96,14 @@ fn adapter_desc(device: &ID3D12Device) -> windows::core::Result<DXGI_ADAPTER_DES
     }
 }
 
+/// Whether two half-open shader-register ranges overlap. Overflow is
+/// treated as overlap so malformed ranges fail closed.
+fn register_ranges_overlap(a_start: u32, a_count: u32, b_start: u32, b_count: u32) -> bool {
+    let Some(a_end) = a_start.checked_add(a_count) else { return true };
+    let Some(b_end) = b_start.checked_add(b_count) else { return true };
+    a_start < b_end && b_start < a_end
+}
+
 fn supports_original_shader_model(model: i32) -> bool {
     model >= D3D_SHADER_MODEL_6_6.0
 }
@@ -280,6 +288,15 @@ fn d3d12_path_selection_is_case_insensitive_and_defaults_to_auto() {
 
 #[cfg(test)]
 #[test]
+fn legacy_register_range_overlap_is_checked_and_overflow_safe() {
+    assert!(register_ranges_overlap(4, 8, 8, 2));
+    assert!(!register_ranges_overlap(4, 4, 8, 2));
+    assert!(register_ranges_overlap(0, u32::MAX, u32::MAX, 1));
+    assert!(register_ranges_overlap(u32::MAX, 1, 0, 1));
+}
+
+#[cfg(test)]
+#[test]
 fn an_explicit_adapter_matches_an_index_or_name() {
     let nvidia = "NVIDIA GeForce RTX 3050 Laptop GPU";
     let integrated = "Intel(R) UHD Graphics";
@@ -422,7 +439,7 @@ impl Host {
         if tables.resource_ranges.iter().any(|range| {
             range.RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SRV
                 && range.RegisterSpace == tables.remap_space
-                && overlaps(
+                && register_ranges_overlap(
                     range.BaseShaderRegister,
                     range.NumDescriptors,
                     tables.remap_register,
@@ -444,7 +461,7 @@ impl Host {
             if range.RegisterSpace == super::ROOT_CBV_SPACE
                 && views.iter().any(|(slot, view_kind)| {
                     *view_kind == kind
-                        && overlaps(
+                        && register_ranges_overlap(
                             range.BaseShaderRegister,
                             range.NumDescriptors,
                             u32::from(*slot),
@@ -516,7 +533,7 @@ impl Host {
         if samplers.iter().any(|sampler| {
             tables.sampler_ranges.iter().any(|range| {
                 range.RegisterSpace == sampler.RegisterSpace
-                    && overlaps(
+                    && register_ranges_overlap(
                         range.BaseShaderRegister,
                         range.NumDescriptors,
                         sampler.ShaderRegister,
@@ -591,11 +608,6 @@ impl Host {
         // Reject register-space collisions before asking D3D12 to serialize
         // the root signature. Descriptor-table offsets describe heap layout;
         // shader registers are a separate namespace and must be disjoint.
-        let overlaps = |a_start: u32, a_count: u32, b_start: u32, b_count: u32| {
-            let Some(a_end) = a_start.checked_add(a_count) else { return true };
-            let Some(b_end) = b_start.checked_add(b_count) else { return true };
-            a_start < b_end && b_start < a_end
-        };
         for (ranges, label) in [
             (tables.resource_ranges, "resource"),
             (tables.sampler_ranges, "sampler"),
@@ -609,7 +621,7 @@ impl Host {
                 if ranges[..index].iter().any(|other| {
                     other.RangeType == range.RangeType
                         && other.RegisterSpace == range.RegisterSpace
-                        && overlaps(
+                        && register_ranges_overlap(
                             other.BaseShaderRegister,
                             other.NumDescriptors,
                             range.BaseShaderRegister,
