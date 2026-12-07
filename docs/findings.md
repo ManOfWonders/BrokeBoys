@@ -699,3 +699,24 @@ This is root-signature planning validation only. It does not serialize or bind
 a native legacy root signature, and no descriptor-table shader translation is
 claimed. Regression coverage checks both rejected collisions and a valid
 non-overlapping layout.
+
+
+## Legacy shader operation metadata hand-off (2026-12-07)
+
+The DXIL lowering layer already records each distinct `createHandleFromHeap`
+operation, including whether it addresses the sampler heap, whether its index
+is non-uniform, whether it carries a bounded-index contract, and the original
+two resource-property words. Those signatures previously stopped at the
+internal lowering result.
+
+`HostShader` now exposes that inventory as `HostHeapOperation` in first-use
+order. The original property words are deliberately preserved rather than
+interpreted as a complete D3D12 view shape: the shape must come from the
+descriptor/source metadata and operation requirements, not a guessed decode.
+This gives the future legacy pipeline builder a stable hand-off point for
+mapping each dynamic operation to a typed descriptor-table/remap contract.
+
+This change does **not** rewrite the generated DXIL, lower its shader model,
+bind descriptor tables, or make `Legacy` selectable. It is an explicit
+metadata-transport step. Native descriptor-table integration and shader-side
+index remapping remain outstanding.
