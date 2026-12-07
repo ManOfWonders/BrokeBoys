@@ -515,10 +515,17 @@ impl Host {
             || tables.resource_ranges.is_empty()
             || tables.sampler_ranges.is_empty()
             || tables.resource_ranges.iter().any(|r| {
-                r.NumDescriptors == 0 || r.OffsetInDescriptorsFromTableStart == u32::MAX
+                r.NumDescriptors == 0
+                    || !matches!(
+                        r.RangeType,
+                        D3D12_DESCRIPTOR_RANGE_TYPE_CBV
+                            | D3D12_DESCRIPTOR_RANGE_TYPE_SRV
+                            | D3D12_DESCRIPTOR_RANGE_TYPE_UAV
+                    )
             })
             || tables.sampler_ranges.iter().any(|r| {
-                r.NumDescriptors == 0 || r.OffsetInDescriptorsFromTableStart == u32::MAX
+                r.NumDescriptors == 0
+                    || r.RangeType != D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER
             })
         {
             return Err("invalid legacy descriptor-table root signature layout".into());
