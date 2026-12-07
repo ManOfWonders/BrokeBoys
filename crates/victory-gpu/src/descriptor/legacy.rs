@@ -492,8 +492,8 @@ impl LegacyHeapOperationInventory {
 
 /// Validates the source-provenance bridge exported by shader lowering.
 /// Every operation must have at least one memory-backed source record, each
-/// record must point at the matching first-use operation ID, and no source
-/// record may reference a stale or mismatched operation signature.
+/// record must point at a valid first-use operation ID, and every operation
+/// must be represented by at least one source record.
 pub(crate) fn checked_shader_operation_sources<'a>(
     operations: &[victory_shader::emit::HostHeapOperation],
     sources: &'a [victory_shader::emit::HostHeapOperationSource],
@@ -505,7 +505,7 @@ pub(crate) fn checked_shader_operation_sources<'a>(
     let mut validated = Vec::with_capacity(sources.len());
     for source in sources {
         let index = usize::try_from(source.operation_index).ok()?;
-        let operation = operations.get(index)?;
+        let _operation = operations.get(index)?;
         if source
             .source
             .heap_accesses()
@@ -1314,7 +1314,7 @@ mod tests {
         let plan = inventory
             .checked_shader_binding_plan(&[operation], &[source.clone()], &contracts)
             .unwrap();
-        assert_eq!(plan.binding.operation_to_remap, [Some(0)]);
+        assert_eq!(plan.binding.operation_to_remap, vec![Some(0)]);
         assert_eq!(plan.sources.len(), 1);
         assert!(inventory
             .checked_shader_binding_plan(&[operation], &[], &contracts)
