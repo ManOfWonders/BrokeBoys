@@ -287,6 +287,16 @@ This section continues the permanent change log. The entries below describe code
 - The public bridge is now available to host-side generation code, but it does not yet derive native descriptor shapes or build a generation from a live heap snapshot. It also does not emit the legacy remap lookup, bind descriptor tables, retain generations through submission completion, or enable Legacy mode.
 - Tests were authored but not executed. No Windows build, shader validation, runtime launch, or GPU test is claimed.
 
+
+
+### Provenance-complete shader operation binding contract (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: added `LegacyCompleteShaderOperationPlan` and `checked_complete_shader_operation_plan`. The checked builder joins validated source provenance, stable shader operation IDs, the immutable resource/remap generation, exact packed remap word offsets, source-slot bounds, and the typed CBV/SRV/UAV table plan in one result.
+- The builder derives table ranges from the same expanded resource-heap layout used by descriptor copies and null descriptors. Caller-supplied register spaces must be distinct and must not collide with reserved spaces. It rejects incomplete provenance, mismatched contracts, malformed remap plans, missing resource offsets, sampler/resource offset confusion, and source-count disagreement.
+- Added `complete_shader_operation_plan_joins_provenance_offsets_and_tables` to exercise a one-operation SRV contract through the combined planner.
+- This closes a CPU planning gap only. It does not emit remap loads in `Lower::handle`, derive shapes automatically from a live title operation, build/bind the sampler generation, remap `heap_view_address` address/stride lookups, install root parameters on command lists, or retain generations until submission fences complete. The shader lowering stage still emits the original SM 6.6 handle path; Legacy remains disabled.
+- Test authored: the new regression test. Tests executed: none. No Rust build, DXIL validation, Windows runtime, or GPU test was performed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
