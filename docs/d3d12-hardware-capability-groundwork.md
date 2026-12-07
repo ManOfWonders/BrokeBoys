@@ -307,6 +307,15 @@ This section continues the permanent change log. The entries below describe code
 - This closes a metadata-integrity gap in the CPU bridge; it does not make dynamic resource indices safe to lower by itself. Full source-tree semantics, raw-twin remapping, `heap_view_address` address/stride metadata, sampler remapping, shader emission, command-list binding, and fence retirement remain outstanding.
 - Tests authored: signature-mismatch regression and the earlier complete-operation-plan regression. Tests executed: none. No build, DXIL validation, Windows runtime, or GPU test was performed.
 
+
+
+### Revalidate the complete legacy binding contract at consumption time (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: added `LegacyCompleteShaderOperationPlan::is_well_formed`. It rechecks operation/source coverage and exact signatures, sampler/resource separation, operation-to-remap IDs, packed word offsets and source bounds, and that all three typed table bases/counts still match the resource generation layout.
+- The combined builder now runs this validation before returning its result. The regression test verifies a valid plan and rejects a deliberately altered operation word offset. The bounds check uses the repository's compatible `map_or` form rather than newer Option convenience APIs.
+- This is a defensive CPU-side validation boundary, not runtime binding. The shader still emits SM 6.6 heap handles; Legacy remains disabled. The independent raw-twin address/stride lookup, two-phase shader translation, sampler generation integration, command-list root binding, and submission-fence ownership remain incomplete.
+- Tests authored: valid/mutated combined-plan regression. Tests executed: none. No build or runtime validation was performed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
