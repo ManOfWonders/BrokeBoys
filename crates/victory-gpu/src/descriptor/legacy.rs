@@ -443,6 +443,21 @@ impl LegacyHeapOperationInventory {
         Some(LegacyHeapOperationBindingPlan { operation_to_remap, requests })
     }
 
+    /// Builds the binding plan only after validating that the shader's
+    /// operation IDs still have complete source provenance. Keeping the
+    /// records beside the remap IDs prevents later stages from silently
+    /// pairing a valid remap layout with unrelated title source trees.
+    pub(crate) fn checked_shader_binding_plan<'a>(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        sources: &'a [victory_shader::emit::HostHeapOperationSource],
+        contracts: &[(LegacyHeapOperationSignature, LegacyOperationRemapRequest)],
+    ) -> Option<LegacyShaderOperationPlan<'a>> {
+        let sources = checked_shader_operation_sources(operations, sources)?;
+        let binding = self.checked_binding_plan(operations, contracts)?;
+        Some(LegacyShaderOperationPlan { binding, sources })
+    }
+
     pub(crate) fn from_signatures(
         signatures: impl IntoIterator<Item = LegacyHeapOperationSignature>,
     ) -> Option<Self> {
@@ -505,6 +520,13 @@ pub(crate) fn checked_shader_operation_sources<'a>(
         return None;
     }
     Some(validated)
+}
+
+/// Provenance-backed CPU bridge from shader operation IDs to remap
+/// requests. It remains CPU-only until a native generation is built.
+pub(crate) struct LegacyShaderOperationPlan<'a> {
+    pub(crate) binding: LegacyHeapOperationBindingPlan,
+    pub(crate) sources: Vec<&'a victory_shader::emit::HostHeapOperationSource>,
 }
 
 /// Explicit association between shader operation IDs and packed resource
@@ -1247,6 +1269,57 @@ impl LegacyResourceHeapLayout {
 mod tests {
     use super::{DescriptorKind as K, LegacyDescriptorMap};
     use crate::descriptor::View;
+
+    #[test]
+    fn shader_binding_plan_requires_source_provenance() {
+        use super::{
+            DescriptorKind, LegacyDescriptorShape, LegacyHeapOperationInventory,
+            LegacyHeapOperationSignature, LegacyOperationRemapRequest,
+        };
+        use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource};
+
+        let signature = LegacyHeapOperationSignature {
+            sampler: false,
+            nonuniform: false,
+            bounded: false,
+            props: (11, 0),
+        };
+        let operation = HostHeapOperation {
+            sampler: signature.sampler,
+            nonuniform: signature.nonuniform,
+            bounded: signature.bounded,
+            props: signature.props,
+        };
+        let source = HostHeapOperationSource {
+            operation_index: 0,
+            site: (0, 0),
+            source: victory_shader::resource::Source::Loaded {
+                load: (0, 0),
+                first: 0,
+            },
+        };
+        let shape = LegacyDescriptorShape {
+            format: Some(28),
+            dimension: Some(4),
+            buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let request = LegacyOperationRemapRequest {
+            kind: DescriptorKind::Srv,
+            shape,
+            raw_twin: false,
+        };
+        let inventory = LegacyHeapOperationInventory::from_signatures([signature]).unwrap();
+        let contracts = [(signature, request)];
+        let plan = inventory
+            .checked_shader_binding_plan(&[operation], &[source.clone()], &contracts)
+            .unwrap();
+        assert_eq!(plan.binding.operation_to_remap, [Some(0)]);
+        assert_eq!(plan.sources.len(), 1);
+        assert!(inventory
+            .checked_shader_binding_plan(&[operation], &[], &contracts)
+            .is_none());
+    }
 
     #[test]
     fn shader_operation_sources_require_matching_complete_provenance() {
