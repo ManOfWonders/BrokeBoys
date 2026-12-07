@@ -975,6 +975,36 @@ impl LegacyTypedNullPlan {
         Some(LegacyCompleteShaderGenerationPlan { resources, remaps })
     }
 
+    /// Builds the complete resource generation and operation-ID bridge
+    /// from the shader's preserved metadata plus caller-validated view
+    /// contracts. Missing/ambiguous contracts fail closed; props are never
+    /// decoded into guessed descriptor dimensions or formats.
+    pub(crate) fn checked_complete_shader_binding_generation_plan(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        raw_base: Option<u32>,
+        source_heap_count: u32,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        contracts: &[(LegacyHeapOperationSignature, LegacyOperationRemapRequest)],
+    ) -> Option<LegacyCompleteShaderBindingGenerationPlan> {
+        let signatures = operations.iter().map(|operation| LegacyHeapOperationSignature {
+            sampler: operation.sampler,
+            nonuniform: operation.nonuniform,
+            bounded: operation.bounded,
+            props: operation.props,
+        });
+        let inventory = LegacyHeapOperationInventory::from_signatures(signatures)?;
+        let binding = inventory.checked_binding_plan(operations, contracts)?;
+        let generation = self.checked_complete_shader_generation_plan(
+            shapes, raw_shapes, raw_base, source_heap_count, &binding.requests,
+        )?;
+        Some(LegacyCompleteShaderBindingGenerationPlan {
+            generation,
+            operation_to_remap: binding.operation_to_remap,
+        })
+    }
+
     /// Source heap slot count represented by this mapping.
     pub(crate) fn source_count(&self) -> usize {
         self.slots.len()
@@ -1064,6 +1094,15 @@ pub(crate) struct LegacyCompleteResourceGenerationPlan {
 pub(crate) struct LegacyCompleteShaderGenerationPlan {
     pub(crate) resources: LegacyCompleteResourceGenerationPlan,
     pub(crate) remaps: LegacyOperationRemapPlan,
+}
+
+/// Complete resource generation plus the stable operation-ID bridge consumed
+/// by the shader emitter. Sampler operations remain None for the separate
+/// sampler heap/remap generation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyCompleteShaderBindingGenerationPlan {
+    pub(crate) generation: LegacyCompleteShaderGenerationPlan,
+    pub(crate) operation_to_remap: Vec<Option<u32>>,
 }
 
 /// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
