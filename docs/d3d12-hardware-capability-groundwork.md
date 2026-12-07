@@ -255,6 +255,14 @@ This section continues the permanent change log. The entries below describe code
 - This is an emitter building block only. Existing `Lower::handle` does not call it; operation IDs, descriptor shapes, raw-twin mapping, non-uniform source variants, pipeline root tables, command-list binding, and submission-retained generation ownership are not integrated.
 - Tests were authored but not executed. No Rust build, shader validation, Windows runtime, or hardware test was performed.
 
+
+### Legacy root-signature register collision checks (2026-12-07)
+
+- Hardened `Host::root_signature_for_legacy` in `crates/victory-shader/src/emit/host.rs` before root-signature serialization.
+- It now rejects zero-length/overflowing register ranges, overlapping ranges of the same descriptor class and register space, resource-table collisions with shader root views or the user-data constants, SRV-table collisions with the remap root SRV, and sampler-table collisions with static samplers.
+- These checks catch register namespace conflicts before D3D12 serialization and provide targeted errors instead of relying on a later opaque serializer failure.
+- This validates only the root-signature layout supplied by a future pipeline builder; it does not yet construct or bind a legacy pipeline. Tests/builds and D3D12 serialization were not executed in this environment.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
