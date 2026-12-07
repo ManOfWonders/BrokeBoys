@@ -7876,6 +7876,17 @@ impl<'a> Lower<'a> {
         sampler: bool,
         props: (u32, u32),
     ) -> Result<V, Why> {
+        // Before emitting any DXIL, inventory every memory-backed leaf in a
+        // dynamic source tree. The inventory preserves scalar vs vector
+        // loads; the match below still owns the control-flow/lane semantics.
+        if !matches!(src, Source::Built { .. } | Source::Constant(_)) {
+            let accesses = src
+                .heap_accesses()
+                .ok_or("a dynamic descriptor without memory-backed source slots")?;
+            if accesses.is_empty() {
+                return Err("a dynamic descriptor with no source slots");
+            }
+        }
         match src {
             Source::Loaded { load, first } => {
                 let key = (self.cur, *load, *first, sampler, props);
