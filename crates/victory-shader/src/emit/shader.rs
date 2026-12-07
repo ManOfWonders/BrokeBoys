@@ -1222,4 +1222,21 @@ mod heap_operation_tests {
             block, index, 0, 7, 12, 4, false, (11, 0),
         ).is_none());
     }
+
+    #[test]
+    fn legacy_remap_word_requires_a_nonempty_bounded_snapshot() {
+        let mut shader = Shader::new(false);
+        let block = shader.entry;
+        let slot = shader.m.i32(2);
+
+        assert!(shader.legacy_remap_word(
+            block, slot, 16, 3, 240, 9, 0,
+        ).is_some());
+        assert!(shader.legacy_remap_word(
+            block, slot, 0, 3, 240, 9, 0,
+        ).is_none());
+        assert!(shader.legacy_remap_word(
+            block, slot, 16, u32::MAX, 240, 9, 0,
+        ).is_none());
+    }
 }
