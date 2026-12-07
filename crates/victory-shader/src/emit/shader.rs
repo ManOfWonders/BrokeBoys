@@ -618,6 +618,59 @@ impl Shader {
         Some(self.m.select(block, in_bounds, loaded, null))
     }
 
+    /// Loads an operation-specific remap and creates its legacy
+    /// descriptor-table handle. Invalid source slots and corrupt/out-of-range
+    /// remap entries resolve to class-local descriptor zero (the typed null).
+    ///
+    /// `table_count` is the number of descriptors in this typed table;
+    /// `table_register` is its first shader register. The remap values are
+    /// class-local indices, not absolute shader registers.
+    pub fn legacy_descriptor_table_handle(
+        &mut self,
+        block: usize,
+        source_slot: V,
+        source_count: u32,
+        word_offset: u32,
+        remap_register: u32,
+        remap_space: u32,
+        table_register: u32,
+        table_count: u32,
+        table_space: u32,
+        resource_class: u8,
+        nonuniform: bool,
+        props: (u32, u32),
+    ) -> Option<V> {
+        if table_count == 0 || resource_class > 2 {
+            return None;
+        }
+        let table_last = table_register.checked_add(table_count.checked_sub(1)?)?;
+        let mapped = self.legacy_remap_word(
+            block,
+            source_slot,
+            source_count,
+            word_offset,
+            remap_register,
+            remap_space,
+            0,
+        )?;
+        let last_local = self.m.i32(table_count - 1);
+        let in_table = self.m.cmp(block, super::bitcode::pred::IULT, mapped, self.m.i32(table_count));
+        let zero = self.m.i32(0);
+        let safe_local = self.m.select(block, in_table, mapped, zero);
+        let first = self.m.i32(table_register);
+        let absolute = self.m.bin(block, super::bitcode::Bin::Add, first, safe_local);
+        self.descriptor_table_handle(
+            block,
+            absolute,
+            table_register,
+            table_last,
+            table_space,
+            resource_class,
+            nonuniform,
+            props,
+        )
+    }
+
     /// A descriptor heap handle, annotated with `props`; `nonuniform` when
     /// the index may differ between lanes (`NonUniformResourceIndex`).
     pub fn heap_handle(
@@ -1229,6 +1282,26 @@ mod heap_operation_tests {
         ).is_none());
         assert!(shader.descriptor_table_handle(
             block, index, 0, 7, 12, 4, false, (11, 0),
+        ).is_none());
+    }
+
+    #[test]
+    fn legacy_descriptor_table_handle_requires_a_valid_typed_table() {
+        let mut shader = Shader::new(false);
+        let block = shader.entry;
+        let slot = shader.m.i32(1);
+
+        assert!(shader.legacy_descriptor_table_handle(
+            block, slot, 8, 0, 240, 9, 4, 16, 12, 0, true, (11, 0),
+        ).is_some());
+        assert!(shader.legacy_descriptor_table_handle(
+            block, slot, 8, 0, 240, 9, 4, 0, 12, 0, true, (11, 0),
+        ).is_none());
+        assert!(shader.legacy_descriptor_table_handle(
+            block, slot, 8, 0, 240, 9, u32::MAX, 2, 12, 0, true, (11, 0),
+        ).is_none());
+        assert!(shader.legacy_descriptor_table_handle(
+            block, slot, 8, 0, 240, 9, 4, 16, 12, 3, true, (11, 0),
         ).is_none());
     }
 
