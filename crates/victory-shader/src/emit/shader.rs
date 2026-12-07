@@ -654,7 +654,8 @@ impl Shader {
             0,
         )?;
         let last_local = self.m.i32(table_count - 1);
-        let in_table = self.m.cmp(block, super::bitcode::pred::IULT, mapped, self.m.i32(table_count));
+        let count = self.m.i32(table_count);
+        let in_table = self.m.cmp(block, super::bitcode::pred::IULT, mapped, count);
         let zero = self.m.i32(0);
         let safe_local = self.m.select(block, in_table, mapped, zero);
         let first = self.m.i32(table_register);
