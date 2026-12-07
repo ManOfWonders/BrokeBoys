@@ -493,6 +493,7 @@ impl Shader {
             self.m.i8(resource_class),
         ];
         let bind = self.m.aggregate(self.t.bind, &bind);
+        self.nonuniform_handles += u32::from(nonuniform);
         let nonuniform = self.m.bool(nonuniform);
         let handle = self.op(
             block,
@@ -1138,5 +1139,24 @@ mod heap_operation_tests {
         shader.record_heap_operation(bounded);
         shader.record_heap_operation(sampler);
         assert_eq!(shader.heap_operations, vec![ordinary, bounded, sampler]);
+    }
+
+    #[test]
+    fn legacy_descriptor_table_handle_requires_a_valid_binding_range_and_class() {
+        let mut shader = Shader::new(false);
+        let block = shader.entry;
+        let index = shader.m.i32(3);
+        assert!(shader.descriptor_table_handle(
+            block, index, 0, 7, 12, 0, true, (11, 0),
+        ).is_some());
+        assert_eq!(shader.nonuniform_handles, 1);
+
+        let index = shader.m.i32(0);
+        assert!(shader.descriptor_table_handle(
+            block, index, 8, 7, 12, 0, false, (11, 0),
+        ).is_none());
+        assert!(shader.descriptor_table_handle(
+            block, index, 0, 7, 12, 4, false, (11, 0),
+        ).is_none());
     }
 }
