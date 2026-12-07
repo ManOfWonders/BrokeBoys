@@ -423,30 +423,9 @@ reduces present-thread CPU work but does not remove the GPU wait or prove the
 watchdog issue fixed. The investigation and next steps are in
 [docs/findings.md](docs/findings.md).
 
-## Recent development: complete work inventory (2026-11-28 to 2026-12-04)
+## Recent developments
 
-This section records the work carried out during the recent BrokeBoys optimization and compatibility pass. It distinguishes implemented source changes from design work and items that still need a Windows build or a real game session.
-
-### Project direction and documentation
-
-- Reworked this README around the actual purpose of the fork: reduce CPU overhead, system RAM and VRAM use, improve rendering/loading, and widen hardware compatibility while keeping the existing fast renderer intact.
-- Kept the Windows setup steps, pinned Rust/MSVC build instructions, launcher examples, diagnostics/DRED options, safe mode, ray-tracing switch, FSR setup, hybrid-adapter selection, shader translation and pipeline-warm commands.
-- Removed old benchmark claims from the README and made clear that measurements from a high-end reference PC are not evidence of lower-end performance.
-- Added and expanded `docs/findings.md` with memory root-cause notes, compatibility design, and the rendering-issue investigation. The detailed attribution and upstream history remain in the project documentation.
-
-### System RAM, commit pressure and VRAM
-
-- Added the opt-in `VICTORY_RESIDENCY=1` policy for periodic system-RAM and commit-pressure checks. On hosts with 32 GiB RAM or less, it selects smaller-PC retention targets; it is not enabled by default.
-- On smaller hosts using that policy, idle scratch retention is reduced from a 1 GiB allowance to 128 MiB, and empty staging-pool retention is reduced as memory pressure rises. At critical commit pressure, the staging spare target can fall to zero.
-- Throttled texture prefetch under memory pressure instead of allowing prefetch to compete without limits with the game and operating system.
-- Shortened the idle timeout for unused staging/cache entries on smaller hosts with residency enabled.
-- On GPUs with 12 GiB or less of local memory, eligible idle title-filled textures begin reclamation earlier as local-memory use rises.
-- Added a smaller-host budget for idle title-memory window copies while RAM pressure is present: up to 512 MiB in the normal pressure state and a smaller target at high pressure. Copies still referenced by command lists or descriptor slots are protected.
-- Preserved explicit environment-variable overrides for the relevant memory budgets and sweep policies. These changes trade cache retention for memory headroom; later use can require a resource to be recreated, recopied or reuploaded.
-- Documented why some memory remains live: host command-list/allocator backing, staging uploads retained until safe, and GPU-side texture copies still referenced by lists or descriptors. The measured figures in `docs/findings.md` are observations from their stated test machine, not expected values for every PC.
-- Kept diagnostic switches for memory maps and card accounting so future runs can identify host-memory and GPU-resource ownership rather than relying on guesses.
-
-For the detailed D3D12 capability groundwork and legacy-renderer implementation history, see [D3D12 hardware capability groundwork and legacy renderer development log](docs/d3d12-hardware-capability-groundwork.md).
+The complete development inventory for 2026-11-28 through 2026-12-04 has been moved into the dedicated [Recent Developments](docs/d3d12-hardware-capability-groundwork.md#recent-developments) section of the D3D12 hardware capability and legacy renderer document. The main README keeps the project overview, launch guidance, credits and license.
 
 ## Credits
 
