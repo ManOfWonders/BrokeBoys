@@ -1079,6 +1079,14 @@ mod tests {
     use crate::descriptor::View;
 
     #[test]
+    fn canonical_raw_srv_shape_sets_the_d3d12_raw_buffer_flag() {
+        let words = LegacyDescriptorShape::raw_buffer().descriptor_words.unwrap();
+        assert_eq!(words[0], 39);
+        assert_eq!(words[1], 1);
+        assert_eq!(words[6], 1);
+    }
+
+    #[test]
     fn resource_ranges_share_one_heap_without_overlapping() {
         use super::LegacyResourceHeapLayout;
 
