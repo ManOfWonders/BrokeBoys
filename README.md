@@ -1,6 +1,10 @@
 # BrokeBoys — making VIctory work on lower-end PCs
 
 <p align="center">
+  <a href="docs/d3d12-hardware-capability-groundwork.md"><strong>📘 D3D12 HARDWARE & LEGACY RENDERER README</strong></a>
+</p>
+
+<p align="center">
   <img src="docs/assets/brokeboys-mood.jpg" alt="BrokeBoys mascot mood" width="180" />
 </p>
 
