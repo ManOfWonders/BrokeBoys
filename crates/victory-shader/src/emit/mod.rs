@@ -330,6 +330,21 @@ fn parse_loop_limit(value: Option<&str>) -> u32 {
     }
 }
 
+/// One dynamic descriptor-heap operation retained from DXIL lowering.
+/// The raw DXIL resource-properties pair is preserved verbatim; it is not
+/// sufficient on its own to infer a complete native D3D12 view shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct HostHeapOperation {
+    /// True when the operation addresses the sampler heap.
+    pub sampler: bool,
+    /// True when the index is non-uniform across lanes.
+    pub nonuniform: bool,
+    /// True when the source operation carries a bounded-index contract.
+    pub bounded: bool,
+    /// Original DXIL resource-properties words.
+    pub props: (u32, u32),
+}
+
 /// A translated shader and what the host binds for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostShader {
@@ -354,6 +369,8 @@ pub struct HostShader {
     pub root_uavs: Vec<u8>,
     /// Heap descriptors that can be selected from root state at bind time.
     pub root_indexed_views: Vec<crate::resource::RootIndexedView>,
+    /// Dynamic heap operations in the order first encountered during lowering.
+    pub heap_operations: Vec<HostHeapOperation>,
 }
 
 impl HostShader {
@@ -827,6 +844,12 @@ fn emit_program(
         root_srvs: l.root_srvs,
         root_uavs: l.root_uavs,
         root_indexed_views: res.root_indexed_views.clone(),
+        heap_operations: l.heap_operations.into_iter().map(|op| HostHeapOperation {
+            sampler: op.sampler,
+            nonuniform: op.nonuniform,
+            bounded: op.bounded,
+            props: op.props,
+        }).collect(),
     };
     Ok((shader, wave_size))
 }
@@ -1697,6 +1720,7 @@ mod tests {
             root_srvs: Vec::new(),
             root_uavs: Vec::new(),
             root_indexed_views: Vec::new(),
+            heap_operations: Vec::new(),
         };
         let file = |var: &str, stage| {
             std::env::var(var).ok().map(|p| super::HostShader {
@@ -1709,6 +1733,7 @@ mod tests {
                 root_srvs: Vec::new(),
                 root_uavs: Vec::new(),
                 root_indexed_views: Vec::new(),
+            heap_operations: Vec::new(),
             })
         };
         let ps = file("VICTORY_REF_PS", crate::HwStage::Ps).unwrap_or(ps);
@@ -2318,6 +2343,7 @@ mod tests {
             root_srvs: l.root_srvs,
             root_uavs: l.root_uavs,
             root_indexed_views: Vec::new(),
+            heap_operations: Vec::new(),
         };
         let (root, pso) = host.compute_pipeline(&cs).unwrap();
         // Twelve dwords: the loads below run across the view's end.
@@ -2453,6 +2479,7 @@ mod tests {
                 root_srvs: l.root_srvs,
                 root_uavs: l.root_uavs,
                 root_indexed_views: Vec::new(),
+            heap_operations: Vec::new(),
             };
             let (root, pso) = host.compute_pipeline(&cs).unwrap();
             let views: Vec<super::host::View> = if raw {
@@ -2600,6 +2627,7 @@ mod tests {
                 root_srvs: l.root_srvs,
                 root_uavs: l.root_uavs,
                 root_indexed_views: Vec::new(),
+            heap_operations: Vec::new(),
             };
             let (root, pso) = host.compute_pipeline(&cs).unwrap();
             let inputs: Vec<u32> = [
@@ -3016,6 +3044,7 @@ mod barycentric_tests {
             root_srvs: Vec::new(),
             root_uavs: Vec::new(),
             root_indexed_views: Vec::new(),
+            heap_operations: Vec::new(),
         };
         validate(&vs);
         // One triangle covers an 8x8 target, with attribute values 2, 6, 10.
