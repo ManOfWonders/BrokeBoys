@@ -24,11 +24,11 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// The encoding of entries ([`encode`]), part of the key.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 use victory_pipeline::{Cache, Converter};
-use victory_shader::emit::{HostShader, StaticSampler, UserData};
-use victory_shader::resource::RootIndexedView;
+use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource, HostShader, StaticSampler, UserData};
+use victory_shader::resource::{Address, RootIndexedView, Source};
 use victory_shader::{HwStage, RootType};
 
 static CACHE: OnceLock<Cache> = OnceLock::new();
@@ -275,7 +275,7 @@ fn cached_by(
     (converter.translate)(container)
 }
 
-const MAGIC: &[u8; 4] = b"VSH2";
+const MAGIC: &[u8; 4] = b"VSH3";
 const STAGES: [HwStage; 8] = [
     HwStage::Ls,
     HwStage::Hs,
@@ -308,6 +308,58 @@ fn root_type(code: u32) -> RootType {
         4 => RootType::ResourceHeap,
         5 => RootType::SamplerHeap,
         x => RootType::Other(x - 6),
+    }
+}
+
+/// Writes a source tree without flattening its control-flow or per-lane choices.
+fn encode_source(out: &mut Vec<u8>, source: &Source) {
+    let word = |out: &mut Vec<u8>, value: u32| out.extend(value.to_le_bytes());
+    let site = |out: &mut Vec<u8>, (block, instruction): (usize, usize)| {
+        word(out, block as u32);
+        word(out, instruction as u32);
+    };
+    match source {
+        Source::Loaded { load, first } => {
+            word(out, 0); site(out, *load); word(out, u32::from(*first));
+        }
+        Source::Built { address, bits, words } => {
+            word(out, 1);
+            word(out, address.param as u32);
+            word(out, address.offset);
+            match address.dynamic {
+                Some(value) => { word(out, 1); word(out, value.0); }
+                None => word(out, 0),
+            }
+            word(out, *bits); word(out, words[0]); word(out, words[1]);
+        }
+        Source::Constant(words) => {
+            word(out, 2); word(out, words.len() as u32);
+            for &value in words { word(out, value); }
+        }
+        Source::Phi { block, args } => {
+            word(out, 3); word(out, *block as u32); word(out, args.len() as u32);
+            for arg in args { encode_source(out, arg); }
+        }
+        Source::Select { scc, args } => {
+            word(out, 4); word(out, scc.0); word(out, args.len() as u32);
+            for arg in args { encode_source(out, arg); }
+        }
+        Source::Fetched { load, first } => {
+            word(out, 5); site(out, *load); word(out, u32::from(*first));
+        }
+        Source::Lanes { mask, args } => {
+            word(out, 6); word(out, mask.0); word(out, args.len() as u32);
+            for arg in args { encode_source(out, arg); }
+        }
+        Source::LanePhi { block, args } => {
+            word(out, 7); word(out, *block as u32); word(out, args.len() as u32);
+            for arg in args {
+                match arg {
+                    Some(source) => { word(out, 1); encode_source(out, source); }
+                    None => word(out, 0),
+                }
+            }
+        }
     }
 }
 
@@ -369,6 +421,24 @@ fn encode(s: &HostShader, source: &str) -> Vec<u8> {
             word(&mut out, value);
         }
     }
+    word(&mut out, s.heap_operations.len() as u32);
+    for operation in &s.heap_operations {
+        for value in [u32::from(operation.sampler), u32::from(operation.nonuniform),
+            u32::from(operation.bounded), operation.props.0, operation.props.1] {
+            word(&mut out, value);
+        }
+    }
+    word(&mut out, s.heap_operation_sources.len() as u32);
+    for source in &s.heap_operation_sources {
+        word(&mut out, source.operation_index);
+        word(&mut out, source.site.0 as u32);
+        word(&mut out, source.site.1 as u32);
+        encode_source(&mut out, &source.source);
+        for value in [u32::from(source.operation.sampler), u32::from(source.operation.nonuniform),
+            u32::from(source.operation.bounded), source.operation.props.0, source.operation.props.1] {
+            word(&mut out, value);
+        }
+    }
     out
 }
 
@@ -387,6 +457,72 @@ fn decode(bytes: &[u8]) -> Option<(HostShader, Vec<u8>)> {
         fn list(&mut self) -> Option<Vec<u8>> {
             let n = self.word()? as usize;
             Some(self.take(n)?.to_vec())
+        }
+        fn boolean(&mut self) -> Option<bool> {
+            match self.word()? { 0 => Some(false), 1 => Some(true), _ => None }
+        }
+        fn site(&mut self) -> Option<(usize, usize)> {
+            Some((usize::try_from(self.word()?).ok()?, usize::try_from(self.word()?).ok()?))
+        }
+        fn source(&mut self, depth: u8) -> Option<Source> {
+            if depth >= 64 { return None; }
+            let next = depth + 1;
+            Some(match self.word()? {
+                0 => Source::Loaded { load: self.site()?, first: u8::try_from(self.word()?).ok()? },
+                1 => {
+                    let param = usize::try_from(self.word()?).ok()?;
+                    let offset = self.word()?;
+                    let dynamic = if self.boolean()? {
+                        Some(victory_shader::ir::Value(self.word()?))
+                    } else { None };
+                    let bits = self.word()?;
+                    let words = [self.word()?, self.word()?];
+                    Source::Built { address: Address { param, offset, dynamic }, bits, words }
+                }
+                2 => {
+                    let n = self.word()? as usize;
+                    if n > self.0.len() / 4 { return None; }
+                    let mut words = Vec::with_capacity(n.min(256));
+                    for _ in 0..n { words.push(self.word()?); }
+                    Source::Constant(words)
+                }
+                3 => {
+                    let block = usize::try_from(self.word()?).ok()?;
+                    let n = self.word()? as usize;
+                    if n > self.0.len() / 4 { return None; }
+                    let mut args = Vec::with_capacity(n.min(256));
+                    for _ in 0..n { args.push(self.source(next)?); }
+                    Source::Phi { block, args }
+                }
+                4 => {
+                    let scc = victory_shader::ir::Value(self.word()?);
+                    let n = self.word()? as usize;
+                    if n > self.0.len() / 4 { return None; }
+                    let mut args = Vec::with_capacity(n.min(256));
+                    for _ in 0..n { args.push(self.source(next)?); }
+                    Source::Select { scc, args }
+                }
+                5 => Source::Fetched { load: self.site()?, first: u8::try_from(self.word()?).ok()? },
+                6 => {
+                    let mask = victory_shader::ir::Value(self.word()?);
+                    let n = self.word()? as usize;
+                    if n > self.0.len() / 4 { return None; }
+                    let mut args = Vec::with_capacity(n.min(256));
+                    for _ in 0..n { args.push(self.source(next)?); }
+                    Source::Lanes { mask, args }
+                }
+                7 => {
+                    let block = usize::try_from(self.word()?).ok()?;
+                    let n = self.word()? as usize;
+                    if n > self.0.len() / 4 { return None; }
+                    let mut args = Vec::with_capacity(n.min(256));
+                    for _ in 0..n {
+                        args.push(if self.boolean()? { Some(self.source(next)?) } else { None });
+                    }
+                    Source::LanePhi { block, args }
+                }
+                _ => return None,
+            })
         }
     }
     let mut r = Reader(bytes);
@@ -439,6 +575,32 @@ fn decode(bytes: &[u8]) -> Option<(HostShader, Vec<u8>)> {
             shift: u8::try_from(r.word()?).ok().filter(|&s| s < 32)?,
         });
     }
+    let n = r.word()? as usize;
+    if n > r.0.len() / 20 { return None; }
+    let mut heap_operations = Vec::with_capacity(n.min(256));
+    for _ in 0..n {
+        heap_operations.push(HostHeapOperation {
+            sampler: r.boolean()?,
+            nonuniform: r.boolean()?,
+            bounded: r.boolean()?,
+            props: (r.word()?, r.word()?),
+        });
+    }
+    let n = r.word()? as usize;
+    if n > r.0.len() / 16 { return None; }
+    let mut heap_operation_sources = Vec::with_capacity(n.min(256));
+    for _ in 0..n {
+        let operation_index = r.word()?;
+        let site = r.site()?;
+        let source = r.source(0)?;
+        let operation = HostHeapOperation {
+            sampler: r.boolean()?,
+            nonuniform: r.boolean()?,
+            bounded: r.boolean()?,
+            props: (r.word()?, r.word()?),
+        };
+        heap_operation_sources.push(HostHeapOperationSource { operation_index, operation, site, source });
+    }
     r.0.is_empty().then_some((
         HostShader {
         stage,
@@ -450,6 +612,8 @@ fn decode(bytes: &[u8]) -> Option<(HostShader, Vec<u8>)> {
         root_srvs,
         root_uavs,
         root_indexed_views,
+        heap_operations,
+        heap_operation_sources,
         },
         made_by,
     ))
@@ -486,6 +650,8 @@ mod tests {
                 byte_offset: 32,
                 shift: 5,
             }],
+            heap_operations: Vec::new(),
+            heap_operation_sources: Vec::new(),
         }
     }
 
