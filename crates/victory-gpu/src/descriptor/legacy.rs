@@ -1098,6 +1098,62 @@ impl LegacyTypedNullPlan {
         })
     }
 
+    /// Builds a provenance-complete shader binding contract from one
+    /// immutable source snapshot. Word offsets come from the exact packed
+    /// remap plan, and typed tables come from that generation's heap layout.
+    /// Register spaces are explicit and checked against reserved namespaces.
+    pub(crate) fn checked_complete_shader_operation_plan<'a>(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        raw_base: Option<u32>,
+        source_heap_count: u32,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        sources: &'a [victory_shader::emit::HostHeapOperationSource],
+        contracts: &[(LegacyHeapOperationSignature, LegacyOperationRemapRequest)],
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+    ) -> Option<LegacyCompleteShaderOperationPlan<'a>> {
+        let signatures = operations.iter().map(|operation| LegacyHeapOperationSignature {
+            sampler: operation.sampler,
+            nonuniform: operation.nonuniform,
+            bounded: operation.bounded,
+            props: operation.props,
+        });
+        let inventory = LegacyHeapOperationInventory::from_signatures(signatures)?;
+        let shader = inventory.checked_shader_binding_plan(operations, sources, contracts)?;
+        let generation = self.checked_complete_shader_generation_plan(
+            shapes, raw_shapes, raw_base, source_heap_count, &shader.binding.requests,
+        )?;
+        let operation_word_offsets = shader.binding.checked_word_offsets(&generation.remaps)?;
+        let source_count = u32::try_from(self.source_count()).ok()?;
+        if generation.remaps.source_count() != source_count
+            || operation_word_offsets.len() != operations.len()
+            || shader.binding.operation_to_remap.len() != operations.len()
+            || shader.sources.is_empty()
+        {
+            return None;
+        }
+        // Samplers belong to a separate heap; resource operations must have
+        // a packed remap offset and sampler operations must not.
+        for (operation, offset) in operations.iter().zip(&operation_word_offsets) {
+            if operation.sampler != offset.is_none() {
+                return None;
+            }
+        }
+        let tables = LegacyDescriptorTablePlan::new_avoiding(
+            generation.resources.layout, register_spaces, reserved_spaces,
+        )?;
+        Some(LegacyCompleteShaderOperationPlan {
+            generation,
+            sources: shader.sources,
+            operation_to_remap: shader.binding.operation_to_remap,
+            operation_word_offsets,
+            source_count,
+            tables,
+        })
+    }
+
     /// Source heap slot count represented by this mapping.
     pub(crate) fn source_count(&self) -> usize {
         self.slots.len()
@@ -1196,6 +1252,21 @@ pub(crate) struct LegacyCompleteShaderGenerationPlan {
 pub(crate) struct LegacyCompleteShaderBindingGenerationPlan {
     pub(crate) generation: LegacyCompleteShaderGenerationPlan,
     pub(crate) operation_to_remap: Vec<Option<u32>>,
+}
+
+/// Provenance-complete legacy shader binding contract. This joins one
+/// coherent resource/remap generation with operation IDs, exact remap word
+/// offsets, source bounds, and the typed root-table register contract. It is
+/// CPU planning data; native binding and submission retirement remain host
+/// responsibilities.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyCompleteShaderOperationPlan<'a> {
+    pub(crate) generation: LegacyCompleteShaderGenerationPlan,
+    pub(crate) sources: Vec<&'a victory_shader::emit::HostHeapOperationSource>,
+    pub(crate) operation_to_remap: Vec<Option<u32>>,
+    pub(crate) operation_word_offsets: Vec<Option<u32>>,
+    pub(crate) source_count: u32,
+    pub(crate) tables: LegacyDescriptorTablePlan,
 }
 
 /// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
