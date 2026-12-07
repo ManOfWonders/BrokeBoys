@@ -347,6 +347,16 @@ pub struct HostHeapOperation {
 
 /// A translated shader and what the host binds for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Original title-side source for one dynamic descriptor operation.
+/// The operation index addresses HostShader::heap_operations and is stable
+/// within this lowered shader.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostHeapOperationSource {
+    pub operation_index: u32,
+    pub site: crate::resource::Site,
+    pub source: crate::resource::Source,
+}
+
 pub struct HostShader {
     pub stage: HwStage,
     /// The DXIL container, hashed as D3D12 expects.
@@ -371,6 +381,9 @@ pub struct HostShader {
     pub root_indexed_views: Vec<crate::resource::RootIndexedView>,
     /// Dynamic heap operations in the order first encountered during lowering.
     pub heap_operations: Vec<HostHeapOperation>,
+    /// Source provenance for dynamic descriptor operations. Multiple
+    /// instructions may refer to the same deduplicated operation ID.
+    pub heap_operation_sources: Vec<HostHeapOperationSource>,
 }
 
 impl HostShader {
@@ -849,6 +862,13 @@ fn emit_program(
             nonuniform: op.nonuniform,
             bounded: op.bounded,
             props: op.props,
+        }).collect(),
+        heap_operation_sources: l.heap_operation_sources.into_iter().map(|source| {
+            HostHeapOperationSource {
+                operation_index: source.operation_index,
+                site: source.site,
+                source: source.source,
+            }
         }).collect(),
     };
     Ok((shader, wave_size))
