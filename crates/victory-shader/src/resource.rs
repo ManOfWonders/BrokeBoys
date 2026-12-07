@@ -96,8 +96,55 @@ pub enum Source {
     },
 }
 
+/// One memory-backed leaf used to obtain a dynamic descriptor slot.
+/// Scalar loads are uniform unless the enclosing source introduces per-lane
+/// selection; vector loads are intrinsically per-lane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HeapAccess {
+    Scalar { load: Site, first: u8 },
+    Vector { load: Site, first: u8 },
+}
+
 impl Source {
     /// The sources this one picks from (itself unless a phi).
+    /// Enumerates every memory-backed descriptor leaf in source order.
+    ///
+    /// This is deliberately a preflight inventory, not a replacement for
+    /// control-flow lowering: callers must preserve the enclosing Phi,
+    /// Select, Lanes, or LanePhi semantics when emitting the final index.
+    /// Built and immediate descriptors have no heap source slot and return
+    /// None, as do mixed trees containing either form.
+    pub fn heap_accesses(&self) -> Option<Vec<HeapAccess>> {
+        fn collect(source: &Source, out: &mut Vec<HeapAccess>) -> Option<()> {
+            match source {
+                Source::Loaded { load, first } => {
+                    out.push(HeapAccess::Scalar { load: *load, first: *first });
+                }
+                Source::Fetched { load, first } => {
+                    out.push(HeapAccess::Vector { load: *load, first: *first });
+                }
+                Source::Phi { args, .. }
+                | Source::Select { args, .. }
+                | Source::Lanes { args, .. } => {
+                    for arg in args {
+                        collect(arg, out)?;
+                    }
+                }
+                Source::LanePhi { args, .. } => {
+                    for arg in args.iter().flatten() {
+                        collect(arg, out)?;
+                    }
+                }
+                Source::Built { .. } | Source::Constant(_) => return None,
+            }
+            Some(())
+        }
+
+        let mut accesses = Vec::new();
+        collect(self, &mut accesses)?;
+        Some(accesses)
+    }
+
     pub fn leaves(&self) -> Vec<&Source> {
         match self {
             Source::Phi { args, .. } | Source::Select { args, .. } | Source::Lanes { args, .. } => {
@@ -2468,6 +2515,41 @@ pub(crate) mod tests {
             offset,
             dynamic: None,
         }
+    }
+
+    #[test]
+    fn heap_access_inventory_preserves_scalar_and_vector_leaves() {
+        let source = Source::Select {
+            scc: Value(0),
+            args: vec![
+                Source::Loaded { load: (1, 2), first: 3 },
+                Source::LanePhi {
+                    block: 4,
+                    args: vec![
+                        Some(Source::Fetched { load: (5, 6), first: 7 }),
+                        None,
+                        Some(Source::Loaded { load: (8, 9), first: 1 }),
+                    ],
+                },
+            ],
+        };
+        assert_eq!(
+            source.heap_accesses(),
+            Some(vec![
+                HeapAccess::Scalar { load: (1, 2), first: 3 },
+                HeapAccess::Vector { load: (5, 6), first: 7 },
+                HeapAccess::Scalar { load: (8, 9), first: 1 },
+            ])
+        );
+        assert_eq!(
+            Source::Built {
+                address: at(0, 0),
+                bits: 0,
+                words: [0, 0],
+            }.heap_accesses(),
+            None
+        );
+        assert_eq!(Source::Constant(vec![0; 4]).heap_accesses(), None);
     }
 
     #[test]
