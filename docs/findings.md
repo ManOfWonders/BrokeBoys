@@ -764,3 +764,22 @@ create/bind a root signature, upload/bind operation remaps, or retire the
 generation against submission fences. The caller must retain the generation
 through GPU completion. No Rust tests, Windows build, or GPU validation were
 run; the native API code is source-authored but remains uncompiled here.
+
+
+## Legacy shader operation-to-remap contract (2026-12-07)
+
+Added an explicit bridge from the first-use-ordered `HostShader` heap
+operation inventory to resource-remap requests. It verifies the inventory
+matches the shader metadata exactly, requires an explicit descriptor
+class/shape contract for every resource operation, preserves sampler
+operations as separate-heap entries, and emits a stable operation-ID to
+remap-ID table. DXIL property words remain opaque matching data: the bridge
+does not guess format or dimension from them. A combined generation helper
+now returns the resource heap/remap plan together with that operation-ID
+table. Regression coverage checks stable IDs and rejects missing contracts.
+
+The shader emitter still does not consume this table. The next shader-side
+work must bind the remap upload as a root SRV, emit per-operation remap loads,
+and replace dynamic heap handles with descriptor-table handles while
+preserving non-uniform/waterfall semantics. Native root-signature layout and
+command-list binding must be coordinated with that translation.
