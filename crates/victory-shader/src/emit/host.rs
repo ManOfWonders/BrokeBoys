@@ -17,6 +17,17 @@ pub struct Host {
     pub device: ID3D12Device,
 }
 
+/// Caller-owned descriptor-table ranges for the legacy (non-directly-indexed)
+/// root signature. The resource ranges share one CBV/SRV/UAV heap; sampler
+/// ranges use the separate sampler heap. Offsets are relative to each heap's
+/// GPU handle and must match the immutable descriptor-generation layout.
+pub struct LegacyRootTables<'a> {
+    pub resource_ranges: &'a [D3D12_DESCRIPTOR_RANGE1],
+    pub sampler_ranges: &'a [D3D12_DESCRIPTOR_RANGE1],
+    pub remap_register: u32,
+    pub remap_space: u32,
+}
+
 /// What the stage declares that a pipeline must match.
 fn sig(dxil: &[u8], fourcc: FourCC) -> Result<Vec<SigElement>, String> {
     let c = Container::parse(dxil).map_err(|e| e.to_string())?;
@@ -479,6 +490,168 @@ impl Host {
             D3D12SerializeVersionedRootSignature(&desc, &mut blob, Some(&mut error))
                 .map_err(err)?;
             let blob: ID3DBlob = blob.ok_or("no root signature blob")?;
+            let bytes = std::slice::from_raw_parts(
+                blob.GetBufferPointer().cast::<u8>(),
+                blob.GetBufferSize(),
+            );
+            self.device.CreateRootSignature(0, bytes).map_err(err)
+        }
+    }
+
+    /// Builds a legacy root signature using descriptor tables rather than
+    /// directly indexed heaps. The remap upload is a root SRV; resource and
+    /// sampler tables are separate because D3D12 binds separate heap types.
+    ///
+    /// Range offsets/counts and remap register/space are supplied by the
+    /// generation/pipeline planner and are validated here for basic safety.
+    /// This method intentionally does not infer descriptor shapes or choose
+    /// register spaces that may collide with title root views.
+    pub fn root_signature_for_legacy(
+        &self,
+        stages: &[(&HostShader, D3D12_SHADER_VISIBILITY)],
+        tables: LegacyRootTables<'_>,
+    ) -> Result<ID3D12RootSignature, String> {
+        if stages.is_empty()
+            || tables.resource_ranges.is_empty()
+            || tables.sampler_ranges.is_empty()
+            || tables.resource_ranges.iter().any(|r| {
+                r.NumDescriptors == 0 || r.OffsetInDescriptorsFromTableStart == u32::MAX
+            })
+            || tables.sampler_ranges.iter().any(|r| {
+                r.NumDescriptors == 0 || r.OffsetInDescriptorsFromTableStart == u32::MAX
+            })
+        {
+            return Err("invalid legacy descriptor-table root signature layout".into());
+        }
+
+        let mut params: Vec<D3D12_ROOT_PARAMETER1> = stages
+            .iter()
+            .map(|&(shader, visibility)| D3D12_ROOT_PARAMETER1 {
+                ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+                Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                    Constants: D3D12_ROOT_CONSTANTS {
+                        ShaderRegister: 0,
+                        RegisterSpace: super::USER_DATA_SPACE,
+                        Num32BitValues: shader.user_data_dwords().max(1),
+                    },
+                },
+                ShaderVisibility: visibility,
+            })
+            .collect();
+
+        let mut views: Vec<(u8, u8)> = stages
+            .iter()
+            .flat_map(|(shader, _)| {
+                shader.root_cbvs.iter().map(|&(slot, _)| (slot, 0))
+                    .chain(shader.root_srvs.iter().map(|&(slot, _)| (slot, 1)))
+                    .chain(shader.root_uavs.iter().map(|&(slot, _)| (slot, 2)))
+            })
+            .collect();
+        views.sort_unstable();
+        views.dedup();
+        if views.iter().any(|(slot, kind)| {
+            *kind == 1 && u32::from(*slot) == tables.remap_register
+        }) {
+            return Err("legacy remap root SRV register collides with a shader root view".into());
+        }
+        for (slot, kind) in views {
+            params.push(D3D12_ROOT_PARAMETER1 {
+                ParameterType: match kind {
+                    1 => D3D12_ROOT_PARAMETER_TYPE_SRV,
+                    2 => D3D12_ROOT_PARAMETER_TYPE_UAV,
+                    _ => D3D12_ROOT_PARAMETER_TYPE_CBV,
+                },
+                Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                    Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                        ShaderRegister: u32::from(slot),
+                        RegisterSpace: super::ROOT_CBV_SPACE,
+                        Flags: D3D12_ROOT_DESCRIPTOR_FLAG_NONE,
+                    },
+                },
+                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+            });
+        }
+
+        params.push(D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE1 {
+                    NumDescriptorRanges: tables.resource_ranges.len() as u32,
+                    pDescriptorRanges: tables.resource_ranges.as_ptr(),
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        });
+        params.push(D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE1 {
+                    NumDescriptorRanges: tables.sampler_ranges.len() as u32,
+                    pDescriptorRanges: tables.sampler_ranges.as_ptr(),
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        });
+        params.push(D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                    ShaderRegister: tables.remap_register,
+                    RegisterSpace: tables.remap_space,
+                    Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        });
+
+        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS19::default();
+        let aniso_point_mip_supported = unsafe {
+            self.device.CheckFeatureSupport(
+                D3D12_FEATURE_D3D12_OPTIONS19,
+                (&raw mut options).cast(),
+                size_of_val(&options) as u32,
+            )
+        }
+        .is_ok() && options.AnisoFilterWithPointMipSupported.as_bool();
+        let mut samplers = Vec::new();
+        for &(shader, visibility) in stages {
+            for (index, sampler) in shader.static_samplers.iter().enumerate() {
+                let [u, v, w] = sampler.address.map(|a| D3D12_TEXTURE_ADDRESS_MODE(a as i32));
+                samplers.push(D3D12_STATIC_SAMPLER_DESC {
+                    Filter: D3D12_FILTER(sampler.filter_for_host(aniso_point_mip_supported) as i32),
+                    AddressU: u,
+                    AddressV: v,
+                    AddressW: w,
+                    MipLODBias: sampler.mip_lod_bias,
+                    MaxAnisotropy: sampler.max_anisotropy,
+                    ComparisonFunc: D3D12_COMPARISON_FUNC(sampler.comparison as i32),
+                    BorderColor: D3D12_STATIC_BORDER_COLOR(sampler.border as i32),
+                    MinLOD: sampler.min_lod,
+                    MaxLOD: sampler.max_lod,
+                    ShaderRegister: index as u32,
+                    RegisterSpace: super::SAMPLER_SPACE,
+                    ShaderVisibility: visibility,
+                });
+            }
+        }
+        let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
+            Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
+            Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 {
+                Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
+                    NumParameters: params.len() as u32,
+                    pParameters: params.as_ptr(),
+                    NumStaticSamplers: samplers.len() as u32,
+                    pStaticSamplers: samplers.as_ptr(),
+                    Flags: D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
+                },
+            },
+        };
+        unsafe {
+            let mut blob = None;
+            let mut error = None;
+            D3D12SerializeVersionedRootSignature(&desc, &mut blob, Some(&mut error))
+                .map_err(err)?;
+            let blob: ID3DBlob = blob.ok_or("no legacy root signature blob")?;
             let bytes = std::slice::from_raw_parts(
                 blob.GetBufferPointer().cast::<u8>(),
                 blob.GetBufferSize(),
