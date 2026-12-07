@@ -902,13 +902,12 @@ impl LegacyTypedNullPlan {
             .iter()
             .map(|request| (request.kind, request.shape))
             .collect();
+        let nulls = self.checked_typed_null_plan_with_requirements(
+            shapes, raw_shapes, &required_nulls,
+        )?;
         let resources = self.checked_complete_resource_generation_plan(
             shapes, raw_shapes, raw_base, source_heap_count, &required_nulls,
         )?;
-        let nulls = LegacyTypedNullPlan {
-            entries: resources.nulls.clone(),
-            range_counts: resources.layout.range_counts(),
-        };
         let remaps = LegacyOperationRemapPlan::build(
             self, shapes, raw_shapes, &nulls, requests,
         )?;
