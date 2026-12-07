@@ -246,6 +246,15 @@ This section continues the permanent change log. The entries below describe code
 - Added a regression case where the base word offset is representable but the source-slot span would overflow the 32-bit byte address.
 - Tests were authored but not executed. This closes a static arithmetic gap only; the remap emitter is still not connected to `Lower::handle`, and descriptor-table binding, pipeline integration, submission retirement, compilation, and runtime validation remain outstanding.
 
+
+### Composed legacy remap-to-table emitter primitive (2026-12-07)
+
+- Added `Shader::legacy_descriptor_table_handle` in `crates/victory-shader/src/emit/shader.rs`. It composes the bounded remap-buffer read with a legacy `createHandleFromBinding` descriptor-table handle.
+- The helper treats remap words as class-local indices, validates the table range arithmetic, and selects local descriptor zero (the typed null) when the remap word is outside that class's table. It rejects empty tables, invalid resource classes, and absolute-register overflow.
+- Added regression coverage for a valid table and invalid/empty/overflowing table contracts.
+- This is an emitter building block only. Existing `Lower::handle` does not call it; operation IDs, descriptor shapes, raw-twin mapping, non-uniform source variants, pipeline root tables, command-list binding, and submission-retained generation ownership are not integrated.
+- Tests were authored but not executed. No Rust build, shader validation, Windows runtime, or hardware test was performed.
+
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
