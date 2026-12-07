@@ -1154,7 +1154,7 @@ impl LegacyTypedNullPlan {
             operation_word_offsets,
             source_count,
             tables,
-        })
+        }).filter(|plan| plan.is_well_formed(operations))
     }
 
     /// Source heap slot count represented by this mapping.
@@ -1270,6 +1270,69 @@ pub(crate) struct LegacyCompleteShaderOperationPlan<'a> {
     pub(crate) operation_word_offsets: Vec<Option<u32>>,
     pub(crate) source_count: u32,
     pub(crate) tables: LegacyDescriptorTablePlan,
+}
+
+impl LegacyCompleteShaderOperationPlan<'_> {
+    /// Revalidates the combined contract at the point a future pipeline or
+    /// command-binding consumer takes ownership. This catches accidental
+    /// mutation or mixing of operation metadata, remap offsets and tables.
+    pub(crate) fn is_well_formed(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+    ) -> bool {
+        if self.source_count == 0
+            || operations.len() != self.operation_to_remap.len()
+            || operations.len() != self.operation_word_offsets.len()
+            || self.generation.remaps.source_count() != self.source_count
+            || !self.generation.remaps.is_well_formed()
+            || self.sources.is_empty()
+        {
+            return false;
+        }
+        let mut seen = vec![false; operations.len()];
+        for source in &self.sources {
+            let Ok(index) = usize::try_from(source.operation_index) else { return false };
+            let Some(operation) = operations.get(index) else { return false };
+            if source.operation != *operation
+                || source.source.heap_accesses().map_or(true, |accesses| accesses.is_empty())
+            {
+                return false;
+            }
+            seen[index] = true;
+        }
+        if seen.iter().any(|present| !present) {
+            return false;
+        }
+        for (index, operation) in operations.iter().enumerate() {
+            let remap_id = self.operation_to_remap[index];
+            let word_offset = self.operation_word_offsets[index];
+            if operation.sampler {
+                if remap_id.is_some() || word_offset.is_some() {
+                    return false;
+                }
+            } else {
+                let Some(remap_id) = remap_id else { return false };
+                let Ok(remap_index) = usize::try_from(remap_id) else { return false };
+                let Some(entry) = self.generation.remaps.entries.get(remap_index) else { return false };
+                if word_offset != Some(entry.word_offset)
+                    || entry.word_offset.checked_add(self.source_count).is_none_or(|end| {
+                        usize::try_from(end).map_or(true, |end| end > self.generation.remaps.words.len())
+                    })
+                {
+                    return false;
+                }
+            }
+        }
+        for kind in [DescriptorKind::Cbv, DescriptorKind::Srv, DescriptorKind::Uav] {
+            let Some(binding) = self.tables.binding(kind) else { return false };
+            if Some(binding.heap_base) != self.generation.resources.layout.base(kind)
+                || Some(binding.descriptor_count) != self.generation.resources.layout.count(kind)
+            {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 /// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
@@ -2356,5 +2419,10 @@ mod tests {
         assert_eq!(plan.sources.len(), 1);
         assert_eq!(plan.tables.binding(DescriptorKind::Srv).unwrap().register_space, 2);
         assert_eq!(plan.generation.remaps.resolve(0, 0), Some(1));
+        assert!(plan.is_well_formed(&operations));
+
+        let mut malformed = plan.clone();
+        malformed.operation_word_offsets[0] = Some(1);
+        assert!(!malformed.is_well_formed(&operations));
     }
 }
