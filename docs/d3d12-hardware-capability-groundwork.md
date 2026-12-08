@@ -419,3 +419,11 @@ Code commits for this stage: `05f7839db7fd0fdeddeab897e22ad53eb35920d3`, `ef4134
 - The new regression assertions were authored but not executed. No Rust build, Windows build, DXIL validation, or GPU test was run.
 
 Code commits for this bridge: `4f441fe190ce60f8fb7bbbd94634268f3997bc8e` and `cae0781f0bf1c81e69d85cceb64c42293ebe47c5`.
+
+### Side-effect-free raw-twin selection in legacy lowering (2026-12-07)
+
+- `crates/victory-shader/src/emit/lower.rs`: split raw-twin eligibility detection into `raw_twin_needed`, a side-effect-free query. The SM 6.6 path still applies the physical raw-twin index transform. The legacy path now uses the original title slot directly and only carries the raw-twin eligibility bit into its operation contract; it no longer emits an unused SM 6.6 clamp/offset transform during the second pass.
+- All four dynamic-source lowering shapes (Loaded, Phi, Select, and per-lane Fetched/Lanes/LanePhi) use this branch consistently. Existing source-tree semantics and nonuniform classification are retained.
+- This is a source-level refactor; no build or tests were executed. The GPU plan-to-shader binding bridge and second-pass API remain unconnected to the live runtime pipeline.
+
+Code commit: `b3791861d27acf8519c4cbd360f2b3551a41e003`.
