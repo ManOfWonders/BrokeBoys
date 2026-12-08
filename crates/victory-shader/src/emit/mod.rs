@@ -3486,6 +3486,10 @@ mod barycentric_tests {
         };
         assert!(valid.is_well_formed(&operations));
 
+        let mut no_dynamic_operations = valid.clone();
+        no_dynamic_operations.operations.clear();
+        assert!(no_dynamic_operations.is_well_formed(&[]));
+
         let mut missing = valid.clone();
         missing.operations.pop();
         assert!(!missing.is_well_formed(&operations));
