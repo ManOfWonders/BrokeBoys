@@ -1,7 +1,11 @@
 # BrokeBoys — making VIctory work on lower-end PCs
 
 <p align="center">
-  <a href="docs/d3d12-hardware-capability-groundwork.md"><strong>📘 RECENT DEVELOPMENTS — COMPLETE CODE & PROJECT CHANGE LOG</strong></a>
+  <a href="docs/d3d12-hardware-capability-groundwork.md"><strong>🧪 TESTER READINESS — STATUS, HARDWARE MATRIX & REPORTING
+
+See [Tester Readiness and Field Report](docs/tester-readiness.md) before attempting a test build. Legacy D3D12 remains unavailable until implementation and validation gates pass.
+
+📘 RECENT DEVELOPMENTS — COMPLETE CODE & PROJECT CHANGE LOG</strong></a>
 </p>
 
 <p align="center">
