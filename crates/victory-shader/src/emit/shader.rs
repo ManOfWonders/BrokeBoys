@@ -707,11 +707,12 @@ impl Shader {
             && !matches!(index, V::Const(_))
         {
             self.flags |= flags::WAVE_OPS;
+            let i32t = self.t.i32;
             self.op(
                 block,
                 "waveReadLaneFirst.i32",
                 Attr::NoUnwind,
-                self.t.i32,
+                i32t,
                 118,
                 &[index],
             )
