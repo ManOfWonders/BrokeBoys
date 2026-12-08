@@ -638,3 +638,14 @@ Source inspection of `crates/victory-gpu/src/draw.rs` and `pipeline/make.rs` fou
 3. **Operation shape contracts:** `HostHeapOperation.props` is intentionally preserved verbatim and is not treated as a complete D3D12 descriptor shape. `build_legacy_shader_generation` therefore still requires explicit `LegacyOperationRemapRequest` contracts. Runtime contract discovery must derive/validate the expected view shape from authoritative shader metadata and observed descriptors, or fail closed; guessing from a resource class is unsafe.
 
 These are blockers, not completed work. The existing original pipeline remains unchanged; Legacy remains disabled. No tests or builds were executed for this source inspection.
+
+
+### Legacy root-signature register collision checks (2026-12-08)
+
+- Audited the existing second-pass translation contract and its legacy root-signature builder. The root signature combines per-stage user-data root constants at `b0, space 0`, title root CBV/SRV/UAV views in `ROOT_CBV_SPACE`, descriptor-table ranges, and static samplers.
+- Added register-class/space-aware overlap checks before root-signature serialization. Resource table ranges are rejected when they overlap a stage's user-data CBV root constants or any title root view of the same class. Sampler table ranges are rejected when they overlap a stage's static sampler registers.
+- Added a focused regression test for overlapping and non-overlapping class/space combinations. Existing direct-indexed Original root-signature construction is unchanged; these checks run only in the legacy root-signature builder.
+- Files changed: `crates/victory-shader/src/emit/host.rs`.
+- Tests authored: `legacy_table_registers_cannot_alias_root_constants_or_views`.
+- Tests executed: none. No Rust build, Windows pipeline creation, or GPU validation was run in this environment.
+- Limitation: this closes a root-signature layout hazard but does not complete descriptor-table binding, raw-twin address/stride remapping, dynamic sampler support, command-list generation retirement, or mesh-shader fallback. Legacy remains disabled and is not ready for tester handoff.
