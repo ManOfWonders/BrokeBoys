@@ -3469,6 +3469,7 @@ mod barycentric_tests {
             word_offset,
             table_register: 0,
             table_count: 4,
+            typed_null_index: 0,
             table_space: match resource_class { 0 => 6, 1 => 7, 2 => 5, _ => u32::MAX },
             resource_class,
         };
@@ -3510,6 +3511,10 @@ mod barycentric_tests {
         duplicate_table_space.tables[2].space = duplicate_table_space.tables[0].space;
         assert!(!duplicate_table_space.is_well_formed(&operations));
 
+        let mut bad_typed_null = valid.clone();
+        bad_typed_null.operations[0].typed_null_index = bad_typed_null.operations[0].table_count;
+        assert!(!bad_typed_null.is_well_formed(&operations));
+
         let mut empty_snapshot = valid.clone();
         empty_snapshot.source_count = 0;
         assert!(!empty_snapshot.is_well_formed(&operations));
@@ -3539,6 +3544,7 @@ mod barycentric_tests {
                 word_offset: 0,
                 table_register: 0,
                 table_count: 1,
+                typed_null_index: 0,
                 table_space: 7,
                 resource_class: 1,
             }],
