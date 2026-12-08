@@ -649,3 +649,14 @@ These are blockers, not completed work. The existing original pipeline remains u
 - Tests authored: `legacy_table_registers_cannot_alias_root_constants_or_views`.
 - Tests executed: none. No Rust build, Windows pipeline creation, or GPU validation was run in this environment.
 - Limitation: this closes a root-signature layout hazard but does not complete descriptor-table binding, raw-twin address/stride remapping, dynamic sampler support, command-list generation retirement, or mesh-shader fallback. Legacy remains disabled and is not ready for tester handoff.
+
+
+### Legacy second-pass root binding audit and collision hardening (2026-12-08)
+
+- Audited the existing shader-side `LegacyShaderBindings` contract, `translate_with_legacy_bindings` second-pass entry point, GPU-side `LegacyShaderGeneration` helpers, and the pipeline translation helper. The second-pass shader API and host binding helpers exist, but this audit did not find proof that the full legacy generation is wired into normal pipeline creation/submission; the helper alone is not an enabled renderer.
+- Hardened `root_signature_for_legacy` in `crates/victory-shader/src/emit/host.rs` to reject descriptor-table register ranges that alias the per-stage user-data root constants, title root CBV/SRV/UAV views, or static samplers. It also rejects a resource SRV table that aliases the remap root SRV register.
+- Added a class-and-register-space-aware overlap helper and expanded `legacy_table_registers_cannot_alias_root_constants_or_views` to cover overlapping and non-overlapping ranges.
+- Files changed: `crates/victory-shader/src/emit/host.rs` and this development log.
+- Tests authored: root binding collision regression coverage. Tests executed: none. No Windows build, root-signature serialization, CI workflow, runtime launch, or GPU validation was performed.
+- Remaining integration blockers: prove full pipeline creation calls the second-pass translator with a generation from the exact same descriptor snapshot; complete heap-view address/stride remapping; wire root parameter/table binding into actual graphics and compute command-list recording; retain each generation through submission retirement; implement dynamic sampler tables; and provide a correct mesh fallback or explicitly reject unsupported mesh workloads.
+- Tester status: not ready. Keep `VICTORY_D3D12_PATH=legacy` fail-closed until those integration points and Windows validation are complete.
