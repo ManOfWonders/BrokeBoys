@@ -120,3 +120,5 @@ This is not runtime integration or tester readiness. The pipeline does not yet c
 ### Root-signature layout groundwork — 2026-12-07
 
 The GPU-side planner can now assign the four additional root parameters needed by a legacy generation: one root SRV for the remap buffer and three typed descriptor tables. The planner accounts for the five-DWORD cost and rejects layouts exceeding D3D12's 64-DWORD root-signature limit. This is planning data only; the native pipeline root-signature builder and command-list binding do not consume it yet. Legacy remains disabled and is not ready for testers.
+
+The second-pass binding contract now carries all three typed table layouts, including classes a shader does not directly use, so a future native root signature can be constructed without guessing missing table ranges. The host pipeline still does not consume this metadata; no Legacy-mode tester handoff is appropriate yet.
