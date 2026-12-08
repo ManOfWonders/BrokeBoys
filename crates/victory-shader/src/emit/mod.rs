@@ -425,6 +425,15 @@ impl LegacyShaderBindings {
             if binding.resource_class != expected_class {
                 return false;
             }
+            // The remap buffer is itself an SRV root binding. It must not
+            // overlap the shader-visible SRV table in the same register space.
+            if binding.resource_class == 1
+                && binding.table_space == self.remap_space
+                && self.remap_register >= binding.table_register
+                && self.remap_register - binding.table_register < binding.table_count
+            {
+                return false;
+            }
         }
         let mut seen = vec![false; operations.len()];
         for binding in &self.operations {
