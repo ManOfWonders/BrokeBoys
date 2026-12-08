@@ -541,3 +541,12 @@ Code commits: `e109a2e4e04e349326069435250f1e8992fec579` and `88411d09a63158129e
 - This exposes the real second-pass translator to the GPU host but does not yet create a legacy PSO or connect it to the draw/dispatch path. No build, shader validation, or GPU test was run.
 
 Code commits: `1fa356dd210b455aa641495bd18d0315696e4cae` and `91587e2c2e0fc14cb8dd4b76344352ae5f148da2`.
+
+### Generation-specific native pipeline construction path (2026-12-07)
+
+- `crates/victory-gpu/src/pipeline/host.rs`: refactored `HostPipeline::new` through a shared internal constructor and added `HostPipeline::new_legacy`, which accepts generation-scoped second-pass stage translations plus their typed binding contract. The legacy branch appends the remap root SRV and three typed descriptor tables after the pipeline's existing user-data/root-view parameters, calculates the existing root-signature DWORD cost, rejects a plan that exceeds the 64-DWORD budget, and serializes the root signature with direct-indexing flags disabled. The original constructor continues to serialize the original directly-indexed root signature.
+- `Stage` can now retain its generation-specific `Translated` metadata through an `Arc`, so pipeline consumers see the same resource/thread/store metadata that corresponds to the legacy DXIL rather than falling back to the ordinary shader translation. `HostPipeline` records the allocated legacy root-parameter indices for later command-list binding.
+- The shared PSO creation path uses the selected translation's DXIL for compute, mesh, and graphics pipeline bytecode. The rectangle helper also consumes the selected generation's vertex/pixel bytecode. Root-signature test call sites were updated for the explicit direct-indexing argument.
+- This creates the native PSO construction entry point, but it is not called by the runtime's existing pipeline cache/draw path. Descriptor-generation selection, generation-keyed PSO caching, actual draw/dispatch binding, and dynamic samplers remain outstanding. No Windows build, DXIL validation, or GPU test was run.
+
+Code commits: `1fd0b9e6642e39433e3e6c345695cc436c6535e0`, `1e36f106e64cb5b458c05899a91720386ddf4336`, `d2031818891118d12809d3a6b10a3cbccbe3413f`, and `85ffd2820e2cff76abcf47ce94311d506eff9f8d`.
