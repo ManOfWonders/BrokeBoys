@@ -1258,6 +1258,89 @@ pub(crate) struct LegacyCompleteShaderBindingGenerationPlan {
 }
 
 /// Provenance-complete legacy shader binding contract. This joins one
+/// Dynamic descriptor operations merged across every shader stage in one
+/// pipeline. Operation indices are rebased into one pipeline-wide namespace;
+/// each stage range preserves the local-to-global offset needed to construct
+/// that stage's second-pass binding contract.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyPipelineHeapOperations {
+    pub(crate) operations: Vec<victory_shader::emit::HostHeapOperation>,
+    pub(crate) sources: Vec<victory_shader::emit::HostHeapOperationSource>,
+    pub(crate) stage_ranges: Vec<std::ops::Range<u32>>,
+}
+
+impl LegacyPipelineHeapOperations {
+    /// Merges per-stage metadata in pipeline order and validates complete
+    /// provenance before any descriptor snapshot or DXIL emission is attempted.
+    pub(crate) fn from_stages(
+        stages: &[(
+            &[victory_shader::emit::HostHeapOperation],
+            &[victory_shader::emit::HostHeapOperationSource],
+        )],
+    ) -> Option<Self> {
+        let mut operations = Vec::new();
+        let mut sources = Vec::new();
+        let mut stage_ranges = Vec::with_capacity(stages.len());
+        for (stage_operations, stage_sources) in stages {
+            let start = u32::try_from(operations.len()).ok()?;
+            let count = u32::try_from(stage_operations.len()).ok()?;
+            let end = start.checked_add(count)?;
+            let mut represented = vec![false; stage_operations.len()];
+            for source in *stage_sources {
+                let local = usize::try_from(source.operation_index).ok()?;
+                let operation = stage_operations.get(local)?;
+                if source.operation != *operation
+                    || source.source.heap_accesses().map_or(true, |accesses| accesses.is_empty())
+                {
+                    return None;
+                }
+                represented[local] = true;
+                let mut rebased = source.clone();
+                rebased.operation_index = start.checked_add(source.operation_index)?;
+                sources.push(rebased);
+            }
+            if represented.iter().any(|present| !present) {
+                return None;
+            }
+            operations.extend_from_slice(stage_operations);
+            stage_ranges.push(start..end);
+        }
+        if operations.is_empty() || sources.is_empty() {
+            return None;
+        }
+        Some(Self { operations, sources, stage_ranges })
+    }
+
+    /// Returns a stage-local operation slice and the provenance records
+    /// rebased back to that stage's local operation indices.
+    pub(crate) fn stage(
+        &self,
+        index: usize,
+    ) -> Option<(
+        &[victory_shader::emit::HostHeapOperation],
+        Vec<victory_shader::emit::HostHeapOperationSource>,
+    )> {
+        let range = self.stage_ranges.get(index)?;
+        let start = usize::try_from(range.start).ok()?;
+        let end = usize::try_from(range.end).ok()?;
+        let operations = self.operations.get(start..end)?;
+        let mut sources = Vec::new();
+        for source in &self.sources {
+            if source.operation_index >= range.start && source.operation_index < range.end {
+                let mut local = source.clone();
+                local.operation_index = local.operation_index.checked_sub(range.start)?;
+                sources.push(local);
+            }
+        }
+        if operations.is_empty() && !sources.is_empty()
+            || !operations.is_empty() && sources.is_empty()
+        {
+            return None;
+        }
+        Some((operations, sources))
+    }
+}
+
 /// coherent resource/remap generation with operation IDs, exact remap word
 /// offsets, source bounds, and the typed root-table register contract. It is
 /// CPU planning data; native binding and submission retirement remain host
@@ -1610,6 +1693,81 @@ mod tests {
 
         assert!(checked_shader_operation_sources(&[operation], &[]).is_none());
         assert!(checked_shader_operation_sources(&[], &[source]).is_none());
+    }
+
+    #[test]
+    fn pipeline_heap_operations_rebase_and_restore_stage_provenance() {
+        use super::LegacyPipelineHeapOperations;
+        use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource};
+        use victory_shader::resource::{Site, Source};
+
+        let operation = HostHeapOperation {
+            sampler: false,
+            nonuniform: true,
+            bounded: false,
+            props: (11, 0),
+        };
+        let source = HostHeapOperationSource {
+            operation_index: 0,
+            operation,
+            site: (1, 2) as Site,
+            source: Source::Loaded { load: (3, 4), first: 0 },
+        };
+        let stage_a_ops = [operation];
+        let stage_a_sources = [source.clone()];
+        let stage_b_ops = [operation, operation];
+        let stage_b_sources = [
+            source.clone(),
+            HostHeapOperationSource { operation_index: 1, site: (5, 6), ..source.clone() },
+        ];
+        let stages = [
+            (&stage_a_ops[..], &stage_a_sources[..]),
+            (&stage_b_ops[..], &stage_b_sources[..]),
+        ];
+        let merged = LegacyPipelineHeapOperations::from_stages(&stages).unwrap();
+        assert_eq!(merged.operations.len(), 3);
+        assert_eq!(merged.stage_ranges, vec![0..1, 1..3]);
+        assert_eq!(merged.sources.iter().map(|s| s.operation_index).collect::<Vec<_>>(), vec![0, 1, 2]);
+
+        let (a_ops, a_sources) = merged.stage(0).unwrap();
+        assert_eq!(a_ops.len(), 1);
+        assert_eq!(a_sources.iter().map(|s| s.operation_index).collect::<Vec<_>>(), vec![0]);
+        let (b_ops, b_sources) = merged.stage(1).unwrap();
+        assert_eq!(b_ops.len(), 2);
+        assert_eq!(b_sources.iter().map(|s| s.operation_index).collect::<Vec<_>>(), vec![0, 1]);
+    }
+
+    #[test]
+    fn pipeline_heap_operations_reject_missing_or_mismatched_stage_provenance() {
+        use super::LegacyPipelineHeapOperations;
+        use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource};
+        use victory_shader::resource::Source;
+
+        let operation = HostHeapOperation {
+            sampler: false,
+            nonuniform: false,
+            bounded: false,
+            props: (11, 0),
+        };
+        let source = HostHeapOperationSource {
+            operation_index: 0,
+            operation,
+            site: (0, 0),
+            source: Source::Loaded { load: (0, 0), first: 0 },
+        };
+        assert!(LegacyPipelineHeapOperations::from_stages(&[
+            (&[operation][..], &[][..]),
+        ]).is_none());
+        let stale = HostHeapOperationSource {
+            operation: HostHeapOperation { props: (13, 0), ..operation },
+            ..source.clone()
+        };
+        assert!(LegacyPipelineHeapOperations::from_stages(&[
+            (&[operation][..], &[stale][..]),
+        ]).is_none());
+        assert!(LegacyPipelineHeapOperations::from_stages(&[
+            (&[][..], &[][..]),
+        ]).is_none());
     }
 
     #[test]
