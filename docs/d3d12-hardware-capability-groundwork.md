@@ -442,3 +442,13 @@ Code commits: `4643e90ba2db5e8118ad68e7d6e624e512d802aa` and `b9734cff6ba333df04
 - `crates/victory-gpu/src/descriptor/legacy.rs`: `LegacyCompleteShaderOperationPlan::shader_bindings` now exports all three table layouts from the generation plan, with shader register base zero kept distinct from descriptor-heap base offsets.
 - Updated shader contract fixtures to cover the complete table metadata and class-specific spaces. The GPU-to-shader conversion test continues to verify the SRV table metadata and collision rejection.
 - These are authored tests only; they have not been run. Native root-signature construction and command-list binding remain outstanding. Code commits: `79ea868cb77a940ecebf0e3137143e6de95d2df2`, `f1c6cb21b90f48c71b43dc442c9e6401bd939300`, and `178875204e334d610608b47a9d033725666bd4ab`.
+
+### Container-level legacy translation and retry parity (2026-12-07)
+
+- `crates/victory-shader/src/emit/mod.rs`: added `translate_with_legacy_bindings`, a container-level entry point for the host's future second pass. It rebuilds the normal native program, spill IR, structured control flow, resource tracking, and IO metadata before invoking legacy-bound emission.
+- Refactored normal and legacy emission through one internal path so the second pass preserves the existing wave64 fallback sequence, including early-out/skipped-code variants, local-wave modes, wave-wide branch retries, and constant-edge threading. The wave-wide retry helper now carries the same immutable legacy binding contract instead of silently reverting to SM 6.6.
+- Preserved the first-half interpolation and lane-mask retry behavior at the container-level API, matching the existing `translate` wrapper.
+- Existing `translate`/`emit` calls still pass no legacy binding contract and retain the original SM 6.6 behavior. The new API is not yet called by `victory-gpu`; descriptor generation creation, root-signature construction, command-list binding, and generation retirement remain outstanding.
+- These changes were source-reviewed only. No Rust build, test execution, DXIL validation, Windows build, or GPU test was run.
+
+Code commits: `f74fca391ccb05e09e2d430c496e7c23bcfd8bbb`, `68d780dd9c26b6e95c0a24d79c891699c96ec37c`, `1a8880bdfb9c34c86b39e531683e27c94978719c`, and `bb553384fcddaa280185924270aa2f09a1952296`.
