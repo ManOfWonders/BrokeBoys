@@ -1175,6 +1175,47 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn legacy_root_parameter_builder_appends_remap_srv_and_three_typed_tables() {
+        use victory_shader::emit::{LegacyDescriptorTable, LegacyShaderBindings};
+        use crate::descriptor::legacy::LegacyRootParameterPlan;
+
+        let bindings = LegacyShaderBindings {
+            source_count: 1,
+            remap_register: 1,
+            remap_space: 9,
+            tables: [
+                LegacyDescriptorTable { register: 0, count: 2, space: 5 },
+                LegacyDescriptorTable { register: 0, count: 3, space: 6 },
+                LegacyDescriptorTable { register: 0, count: 4, space: 7 },
+            ],
+            operations: Vec::new(),
+        };
+        let allocation = LegacyRootParameterPlan::checked(0, 0).unwrap();
+        let mut params = Vec::new();
+        let mut ranges = Vec::new();
+        append_legacy_root_parameters(
+            &mut params,
+            &mut ranges,
+            &bindings,
+            allocation,
+            D3D12_SHADER_VISIBILITY_ALL,
+        ).unwrap();
+
+        assert_eq!(params.len(), 4);
+        assert_eq!(ranges.len(), 3);
+        assert_eq!(params[0].ParameterType, D3D12_ROOT_PARAMETER_TYPE_SRV);
+        assert_eq!(params[1].ParameterType, D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE);
+        assert_eq!(params[2].ParameterType, D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE);
+        assert_eq!(params[3].ParameterType, D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE);
+        assert_eq!(ranges[0].RangeType, D3D12_DESCRIPTOR_RANGE_TYPE_CBV);
+        assert_eq!(ranges[1].RangeType, D3D12_DESCRIPTOR_RANGE_TYPE_SRV);
+        assert_eq!(ranges[2].RangeType, D3D12_DESCRIPTOR_RANGE_TYPE_UAV);
+        assert_eq!(ranges[0].NumDescriptors, 2);
+        assert_eq!(ranges[1].NumDescriptors, 3);
+        assert_eq!(ranges[2].NumDescriptors, 4);
+    }
+
     /// A triangle mesh shader of our own and a pixel shader for it.
     const MS: &str = "struct V { float4 p : SV_Position; };
         [outputtopology(\"triangle\")] [numthreads(1, 1, 1)]
