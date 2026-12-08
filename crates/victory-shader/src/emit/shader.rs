@@ -644,12 +644,13 @@ impl Shader {
         remap_space: u32,
         table_register: u32,
         table_count: u32,
+        typed_null_index: u32,
         table_space: u32,
         resource_class: u8,
         nonuniform: bool,
         props: (u32, u32),
     ) -> Option<V> {
-        if table_count == 0 || resource_class > 2 {
+        if table_count == 0 || typed_null_index >= table_count || resource_class > 2 {
             return None;
         }
         let table_last = table_register.checked_add(table_count.checked_sub(1)?)?;
@@ -660,12 +661,12 @@ impl Shader {
             word_offset,
             remap_register,
             remap_space,
-            0,
+            typed_null_index,
         )?;
         let count = self.m.i32(table_count);
         let in_table = self.m.cmp(block, super::bitcode::pred::IULT, mapped, count);
-        let zero = self.m.i32(0);
-        let safe_local = self.m.select(block, in_table, mapped, zero);
+        let typed_null = self.m.i32(typed_null_index);
+        let safe_local = self.m.select(block, in_table, mapped, typed_null);
         let first = self.m.i32(table_register);
         let absolute = self.m.bin(block, super::bitcode::Bin::Add, first, safe_local);
         self.descriptor_table_handle(
