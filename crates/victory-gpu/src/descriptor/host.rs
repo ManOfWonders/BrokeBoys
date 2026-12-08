@@ -240,6 +240,81 @@ pub(crate) struct LegacyShaderGeneration {
     pub(crate) shader_bindings: victory_shader::emit::LegacyShaderBindings,
 }
 
+/// Records the bindings for a resource-only legacy shader generation.
+/// Dynamic samplers are not supported by this path yet; the generation builder
+/// rejects them before this function can be reached.
+fn legacy_table_handles(
+    generation: &LegacyShaderGeneration,
+) -> Option<[D3D12_GPU_DESCRIPTOR_HANDLE; 3]> {
+    let host = host()?;
+    if generation.remap.source_count != generation.shader_bindings.source_count {
+        return None;
+    }
+    let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    if step == 0 { return None; }
+    let kinds = [super::legacy::DescriptorKind::Cbv, super::legacy::DescriptorKind::Srv, super::legacy::DescriptorKind::Uav];
+    let mut handles = [D3D12_GPU_DESCRIPTOR_HANDLE::default(); 3];
+    for index in 0..3 {
+        let kind = kinds[index];
+        let table = generation.shader_bindings.tables[index];
+        if table.register != 0
+            || Some(table.count) != generation.resources.layout.count(kind)
+        {
+            return None;
+        }
+        let base = generation.resources.layout.base(kind)?;
+        let offset = u64::from(base).checked_mul(u64::from(step))?;
+        handles[index] = D3D12_GPU_DESCRIPTOR_HANDLE {
+            ptr: generation.resources.gpu.ptr.checked_add(offset)?,
+        };
+    }
+    Some(handles)
+}
+
+/// Binds a validated legacy generation to a graphics command list. The caller
+/// must keep the generation alive until the list's submissions complete.
+#[allow(dead_code)]
+pub(crate) fn bind_legacy_graphics(
+    list: &ID3D12GraphicsCommandList,
+    generation: &LegacyShaderGeneration,
+    root: super::legacy::LegacyRootParameterPlan,
+) -> Option<()> {
+    if root.parameter_count != super::legacy::LegacyRootParameterPlan::PARAMETER_COUNT
+        || root.dword_cost != super::legacy::LegacyRootParameterPlan::DWORD_COST
+    { return None; }
+    let tables = legacy_table_handles(generation)?;
+    unsafe {
+        list.SetDescriptorHeaps(&[Some(generation.resources.heap.clone())]);
+        list.SetGraphicsRootShaderResourceView(root.remap_root_srv, generation.remap.gpu);
+        list.SetGraphicsRootDescriptorTable(root.cbv_table, tables[0]);
+        list.SetGraphicsRootDescriptorTable(root.srv_table, tables[1]);
+        list.SetGraphicsRootDescriptorTable(root.uav_table, tables[2]);
+    }
+    Some(())
+}
+
+/// Binds a validated legacy generation to a compute command list. The caller
+/// must keep the generation alive until the list's submissions complete.
+#[allow(dead_code)]
+pub(crate) fn bind_legacy_compute(
+    list: &ID3D12GraphicsCommandList,
+    generation: &LegacyShaderGeneration,
+    root: super::legacy::LegacyRootParameterPlan,
+) -> Option<()> {
+    if root.parameter_count != super::legacy::LegacyRootParameterPlan::PARAMETER_COUNT
+        || root.dword_cost != super::legacy::LegacyRootParameterPlan::DWORD_COST
+    { return None; }
+    let tables = legacy_table_handles(generation)?;
+    unsafe {
+        list.SetDescriptorHeaps(&[Some(generation.resources.heap.clone())]);
+        list.SetComputeRootShaderResourceView(root.remap_root_srv, generation.remap.gpu);
+        list.SetComputeRootDescriptorTable(root.cbv_table, tables[0]);
+        list.SetComputeRootDescriptorTable(root.srv_table, tables[1]);
+        list.SetComputeRootDescriptorTable(root.uav_table, tables[2]);
+    }
+    Some(())
+}
+
 pub(crate) struct HostHeap {
     pub(crate) buffer_sweep: Mutex<crate::draw::BufferSweep>,
     pub(crate) buffer_frame: std::sync::atomic::AtomicU64,
