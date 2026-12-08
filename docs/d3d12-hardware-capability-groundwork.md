@@ -469,3 +469,12 @@ Code commits: `bed68fbb197651c6bab4fe7f9ab37a3fb551a16a`, `a44e5f8c431c5c29b8c21
 - Source code was reviewed only. No Rust build, Windows build, descriptor-copy test, or GPU execution was run.
 
 Code commits: `df99de3a825344e6f1c9ca4237cc23a783e41137` (generation owner type) and `7e1f5ab3bb79a5499cd5da22fa72fca266aa478a` (atomic builder).
+
+### Submission-safe ownership of legacy generations (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: changed `LegacyCompleteShaderOperationPlan` to own cloned shader source-provenance records instead of borrowing them. This allows a completed generation to be retained independently of a pipeline's temporary translation buffers.
+- `crates/victory-gpu/src/descriptor/host.rs`: removed the generation's borrowed lifetime so the combined resource heap/remap/plan/bindings object can be reference-counted and held by a command list.
+- `crates/victory-gpu/src/host.rs`: added a per-`HostList` collection for `Arc<LegacyShaderGeneration>`, a deduplicating retention method, and release during `HostList::reset`. Reset is already restricted to after every submission of that list has completed, so this provides the correct ownership hook for descriptor heaps, remap uploads, and cloned source resources.
+- The retention hook is not yet called by a Legacy draw path because pipeline translation and command-list binding are still not integrated. No runtime test, Rust build, Windows build, or GPU validation was performed.
+
+Code commits: `770753bfdda86df0d2ad71a332eaa4b60794d894`, `39eaafdb02ca1aca40b3ac6ff96281a38dd3ac00`, `c9405be45eacd7bfb6bd20f04638fea687179c54`, and `6518124512f7ce26ea8b96ef98102fa5927bda18`.
