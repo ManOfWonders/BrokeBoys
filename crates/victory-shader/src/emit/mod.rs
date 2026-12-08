@@ -366,7 +366,7 @@ pub struct LegacyDescriptorBinding {
     pub word_offset: u32,
     /// First shader register in the class-specific descriptor table.
     pub table_register: u32,
-    /// Number of descriptors in that typed table (including typed null at zero).
+    /// Number of descriptors in that typed table, including all reserved null entries.
     pub table_count: u32,
     /// Class-local descriptor index of the shape-compatible null for this
     /// operation. It is used for out-of-range source slots and corrupt remaps.
