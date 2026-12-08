@@ -107,6 +107,22 @@ pub(crate) fn lower(parts: &Parts) -> Result<Lowered, ShaderError> {
     lower_counted(parts, counted_in_threads(parts))
 }
 
+/// Runs a second translation pass against an immutable, host-prepared legacy
+/// descriptor binding generation. The caller must use the operation inventory
+/// from the first pass and bind this same generation for the resulting shader.
+pub(crate) fn lower_with_legacy_bindings(
+    parts: &Parts,
+    bindings: &super::LegacyShaderBindings,
+) -> Result<Lowered, ShaderError> {
+    if bindings.source_count == 0 {
+        return Err(ShaderError::Unsupported {
+            offset: 0,
+            what: "an empty legacy descriptor source snapshot",
+        });
+    }
+    lower_counted_with_bindings(parts, counted_in_threads(parts), Some(bindings))
+}
+
 /// Whether the title dispatches the program by a count of threads whose last
 /// group may be partial: the structure builder's programs of one dimension.
 /// Their lanes past the count must not run (they count the lanes of a wave
@@ -128,9 +144,17 @@ fn counted_in_threads(parts: &Parts) -> bool {
 /// at once (`shader.rs` `USER_DISPATCH_THREADS_X`; after DexNom/VIctory
 /// bc3cd4b0, which does so for two of the programs by their digests).
 pub(super) fn lower_counted(parts: &Parts, counted: bool) -> Result<Lowered, ShaderError> {
+    lower_counted_with_bindings(parts, counted, None)
+}
+
+fn lower_counted_with_bindings(
+    parts: &Parts,
+    counted: bool,
+    legacy_bindings: Option<&super::LegacyShaderBindings>,
+) -> Result<Lowered, ShaderError> {
     let mut bad = HashMap::new();
     loop {
-        match Lower::new(parts, &bad).run(counted) {
+        match Lower::new(parts, &bad, legacy_bindings).run(counted) {
             Ok(l) => return Ok(l),
             Err(Stop::Retry(v, why)) => {
                 if bad.insert(v, why).is_some() {
@@ -320,6 +344,8 @@ struct Lower<'a> {
     handles: HashMap<(usize, Site, u8, bool, (u32, u32)), V>,
     /// Dynamic descriptor operations paired with their title-side source trees.
     heap_operation_sources: Vec<HeapOperationSource>,
+    /// Optional immutable binding contract for a legacy second translation pass.
+    legacy_bindings: Option<&'a super::LegacyShaderBindings>,
     /// Element strides read from the host's table by heap slot
     /// ([`super::shader::SLOT_STRIDES`]), by block and descriptor load.
     strides: HashMap<(usize, Site, u8), V>,
@@ -1862,7 +1888,11 @@ fn unsupported(offset: usize, what: Why) -> Stop {
 }
 
 impl<'a> Lower<'a> {
-    fn new(x: &'a Parts<'a>, bad: &'a HashMap<Value, Why>) -> Self {
+    fn new(
+        x: &'a Parts<'a>,
+        bad: &'a HashMap<Value, Why>,
+        legacy_bindings: Option<&'a super::LegacyShaderBindings>,
+    ) -> Self {
         let p = x.p;
         let mut phi_at = HashMap::new();
         for (b, block) in p.blocks.iter().enumerate() {
@@ -2157,6 +2187,7 @@ impl<'a> Lower<'a> {
             },
             handles: HashMap::new(),
             heap_operation_sources: Vec::new(),
+            legacy_bindings,
             strides: HashMap::new(),
             edges: HashMap::new(),
             exported: vec![false; p.blocks.len()],
