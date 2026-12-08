@@ -1112,7 +1112,7 @@ impl LegacyTypedNullPlan {
         raw_base: Option<u32>,
         source_heap_count: u32,
         operations: &[victory_shader::emit::HostHeapOperation],
-        sources: &'a [victory_shader::emit::HostHeapOperationSource],
+        sources: &[victory_shader::emit::HostHeapOperationSource],
         contracts: &[(LegacyHeapOperationSignature, LegacyOperationRemapRequest)],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
