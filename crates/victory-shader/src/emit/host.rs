@@ -355,6 +355,27 @@ fn legacy_descriptor_table_heap_offsets_are_disjoint_and_append_checked() {
 
 #[cfg(test)]
 #[test]
+fn legacy_table_registers_cannot_alias_root_constants_or_views() {
+    assert!(legacy_register_binding_conflicts(
+        D3D12_DESCRIPTOR_RANGE_TYPE_CBV, super::USER_DATA_SPACE, 0, 4,
+        D3D12_DESCRIPTOR_RANGE_TYPE_CBV, super::USER_DATA_SPACE, 0, 1,
+    ));
+    assert!(legacy_register_binding_conflicts(
+        D3D12_DESCRIPTOR_RANGE_TYPE_SRV, super::ROOT_CBV_SPACE, 2, 4,
+        D3D12_DESCRIPTOR_RANGE_TYPE_SRV, super::ROOT_CBV_SPACE, 5, 1,
+    ));
+    assert!(!legacy_register_binding_conflicts(
+        D3D12_DESCRIPTOR_RANGE_TYPE_SRV, super::ROOT_CBV_SPACE, 2, 4,
+        D3D12_DESCRIPTOR_RANGE_TYPE_UAV, super::ROOT_CBV_SPACE, 3, 1,
+    ));
+    assert!(!legacy_register_binding_conflicts(
+        D3D12_DESCRIPTOR_RANGE_TYPE_CBV, super::USER_DATA_SPACE, 1, 4,
+        D3D12_DESCRIPTOR_RANGE_TYPE_CBV, super::USER_DATA_SPACE, 0, 1,
+    ));
+}
+
+#[cfg(test)]
+#[test]
 fn an_explicit_adapter_matches_an_index_or_name() {
     let nvidia = "NVIDIA GeForce RTX 3050 Laptop GPU";
     let integrated = "Intel(R) UHD Graphics";
