@@ -2474,6 +2474,22 @@ mod tests {
         assert_eq!(plan.generation.remaps.resolve(0, 0), Some(1));
         assert!(plan.is_well_formed(&operations));
 
+        let shader_bindings = plan.shader_bindings(&operations, 0, 9).unwrap();
+        assert_eq!(shader_bindings.source_count, 1);
+        assert_eq!(shader_bindings.remap_register, 0);
+        assert_eq!(shader_bindings.remap_space, 9);
+        assert_eq!(shader_bindings.operations.len(), 1);
+        assert_eq!(shader_bindings.operations[0].operation_index, 0);
+        assert_eq!(shader_bindings.operations[0].word_offset, 0);
+        assert_eq!(shader_bindings.operations[0].resource_class, 1);
+        assert_eq!(shader_bindings.operations[0].table_register, 0);
+        assert_eq!(shader_bindings.operations[0].table_count,
+            plan.tables.binding(DescriptorKind::Srv).unwrap().descriptor_count);
+        assert_eq!(shader_bindings.operations[0].table_space, 2);
+        assert!(shader_bindings.is_well_formed(&operations));
+        // A remap root SRV cannot alias the typed SRV descriptor table.
+        assert!(plan.shader_bindings(&operations, 0, 2).is_none());
+
         let mut malformed = plan.clone();
         malformed.operation_word_offsets[0] = Some(1);
         assert!(!malformed.is_well_formed(&operations));
