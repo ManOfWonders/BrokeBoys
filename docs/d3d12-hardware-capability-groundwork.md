@@ -493,3 +493,12 @@ Code commits: `9e61043982f621829e7c8d63c78218d3a96cf799` and `e1c781f5eae6160258
 - Corrected the final stale lifetime annotation in `checked_complete_shader_operation_plan` after source review. This is a compile-oriented correction; no build or tests were executed.
 
 Code commits: `997c05d7e56d661e215a120a439c2313c946eb96` and `744a6626b77d651382bb5d3eaae2bed8bcc169a9`.
+
+### Legacy root-register namespace collision checks (2026-12-07)
+
+- `crates/victory-shader/src/emit/mod.rs`: tightened `LegacyShaderBindings::is_well_formed` so the remap root SRV uses a dedicated register space and the CBV/SRV/UAV table spaces are mutually distinct. Each operation must still exactly match its class's canonical table metadata.
+- Added regression assertions for remap/table space collision and duplicate typed-table register spaces.
+- `crates/victory-gpu/src/descriptor/host.rs`: the atomic generation builder now rejects a remap space already listed as occupied and reserves it when choosing the three table spaces, preventing the planner from assigning a typed table to the remap namespace.
+- Tests were authored but not executed. No build or GPU validation was run.
+
+Code commits: `691ff6e9d2a1c4d719612357e875a080fab88deb`, `d484a3f1cce71ac738b3bdb9a21aa4a0470cf5aa`, and `815a4d06ae407d0082e7a17c284fde35245e3eef`.
