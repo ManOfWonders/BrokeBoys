@@ -1533,8 +1533,57 @@ fn own_bits_on() -> bool {
 /// What the translator was told of the host, for a cache's key: the widest
 /// wave, the view heap's limit, where the raw twins of its views start, and
 /// what it writes for the console's own hardware.
-pub fn host_settings() -> [u32; 4] {
-    [host_max_wave(), super::shader::view_heap_limit(), super::shader::raw_views(), host_rdna()]
+pub fn host_settings() -> [u32; 5] {
+    [
+        host_max_wave(),
+        super::shader::view_heap_limit(),
+        super::shader::raw_views(),
+        host_rdna(),
+        u32::from(heap_first_lane()),
+    ]
+}
+
+/// Whether AMD's pixel-shader descriptor-index workaround is enabled.
+/// The index is scalarized only when it is not marked non-uniform; compute
+/// shaders are deliberately untouched because their lanes may own distinct
+/// descriptor indices. VICTORY_HEAP_FIRST_LANE=0|1 is an explicit override.
+static HOST_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_host_amd(on: bool) {
+    HOST_AMD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn heap_first_lane_for(amd: bool, setting: Option<&str>) -> bool {
+    match setting.map(str::trim) {
+        Some("1") => true,
+        Some("0") => false,
+        _ => amd,
+    }
+}
+
+pub(super) fn heap_first_lane() -> bool {
+    heap_first_lane_for(
+        HOST_AMD.load(std::sync::atomic::Ordering::Relaxed),
+        std::env::var("VICTORY_HEAP_FIRST_LANE").ok().as_deref(),
+    )
+}
+
+#[cfg(test)]
+mod amd_heap_first_lane_tests {
+    use super::heap_first_lane_for;
+
+    #[test]
+    fn amd_pixel_heap_index_workaround_defaults_to_vendor_detection() {
+        assert!(heap_first_lane_for(true, None));
+        assert!(!heap_first_lane_for(false, None));
+    }
+
+    #[test]
+    fn amd_pixel_heap_index_workaround_can_be_overridden() {
+        assert!(heap_first_lane_for(false, Some("1")));
+        assert!(!heap_first_lane_for(true, Some("0")));
+        assert!(heap_first_lane_for(true, Some(" invalid ")));
+    }
 }
 
 static HOST_RDNA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
