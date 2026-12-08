@@ -1388,10 +1388,19 @@ impl LegacyCompleteShaderOperationPlan<'_> {
                 resource_class,
             });
         }
+        let tables = std::array::from_fn(|index| {
+            let table = self.tables.bindings[index];
+            victory_shader::emit::LegacyDescriptorTable {
+                register: 0,
+                count: table.descriptor_count,
+                space: table.register_space,
+            }
+        });
         let shader_bindings = victory_shader::emit::LegacyShaderBindings {
             source_count: self.source_count,
             remap_register,
             remap_space,
+            tables,
             operations: bindings,
         };
         shader_bindings.is_well_formed(operations).then_some(shader_bindings)
