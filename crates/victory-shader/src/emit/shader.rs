@@ -1336,16 +1336,19 @@ mod heap_operation_tests {
         let slot = shader.m.i32(1);
 
         assert!(shader.legacy_descriptor_table_handle(
-            block, slot, 8, 0, 240, 9, 4, 16, 12, 0, true, (11, 0),
+            block, slot, 8, 0, 240, 9, 4, 16, 5, 12, 1, true, (11, 0),
         ).is_some());
         assert!(shader.legacy_descriptor_table_handle(
-            block, slot, 8, 0, 240, 9, 4, 0, 12, 0, true, (11, 0),
+            block, slot, 8, 0, 240, 9, 4, 0, 0, 12, 1, true, (11, 0),
         ).is_none());
         assert!(shader.legacy_descriptor_table_handle(
-            block, slot, 8, 0, 240, 9, u32::MAX, 2, 12, 0, true, (11, 0),
+            block, slot, 8, 0, 240, 9, u32::MAX, 2, 0, 12, 1, true, (11, 0),
         ).is_none());
         assert!(shader.legacy_descriptor_table_handle(
-            block, slot, 8, 0, 240, 9, 4, 16, 12, 3, true, (11, 0),
+            block, slot, 8, 0, 240, 9, 4, 16, 5, 12, 3, true, (11, 0),
+        ).is_none());
+        assert!(shader.legacy_descriptor_table_handle(
+            block, slot, 8, 0, 240, 9, 4, 16, 16, 12, 1, true, (11, 0),
         ).is_none());
     }
 
