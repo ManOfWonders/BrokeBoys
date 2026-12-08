@@ -102,3 +102,11 @@ We should not copy its RX 6000 workaround blindly or claim its RX 6000+ support 
 6. Run the Windows CI/build gates, then perform controlled hardware tests on each target GPU family.
 
 Until these are complete, the repository is **not ready for a Legacy-path tester handoff**. This document makes the eventual handoff reproducible; it does not substitute for the missing implementation or hardware evidence.
+
+## Legacy-path status update — 2026-12-07
+
+The shader crate now has an explicit, validated `LegacyShaderBindings` contract for a future second translation pass. It ties every dynamic resource operation to a remap word range and a typed CBV/SRV/UAV table range, and fails closed on missing operations, class mismatches, overflow, and dynamic sampler operations that do not yet have a legacy sampler-table implementation.
+
+This is groundwork, not a working legacy renderer. The contract is not yet consumed by `Lower::handle`, the live descriptor generation is not yet paired with a second-pass shader, and command-list heap/root-table binding plus submission-safe retirement are still outstanding. The Legacy launch selector must remain disabled. Do not recruit testers for Legacy mode yet; existing Original/SM 6.6 testing remains a separate path.
+
+The new regression tests are authored but have not been run. No build, DXIL validation, Windows launch, or GPU test is claimed.
