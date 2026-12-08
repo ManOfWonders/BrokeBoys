@@ -809,6 +809,7 @@ impl HostPipeline {
                 pso,
                 root,
                 legacy_root,
+                legacy_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
