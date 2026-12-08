@@ -749,6 +749,7 @@ impl HostPipeline {
                 mesh: true,
                 pso,
                 root,
+                legacy_root,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
@@ -764,9 +765,16 @@ impl HostPipeline {
         // fall back on what `draw` does for rectangles.
         let mut rect_gs = None;
         if g.topology.0 == RECTANGLES {
-            let ps = stages.get(1).and_then(|(s, _)| s.translated());
-            let vs = &stages[0].0.translated()?.host.dxil;
-            match victory_shader::emit::rect_list_gs(vs, ps.map(|t| &t.host.dxil[..])) {
+            let ps = match legacy_translations {
+                Some(translations) => translations.get(1).map(|translated| &translated.host.dxil[..]),
+                None => stages.get(1).and_then(|(shader, _)| shader.translated()).map(|t| &t.host.dxil[..]),
+            };
+            let vs = code(0);
+            // The bytecode points into a translation that remains alive here.
+            let vs_bytes = unsafe {
+                std::slice::from_raw_parts(vs.pShaderBytecode.cast::<u8>(), vs.BytecodeLength)
+            };
+            match victory_shader::emit::rect_list_gs(vs_bytes, ps) {
                 Ok(gs) => rect_gs = Some(gs),
                 Err(e) => tracing::warn!(error = %e, ?shaders, "no rectangle geometry stage"),
             }
@@ -1355,7 +1363,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let ms = compile(&dxc, dir.path(), MS, "ms_6_5");
         let ps = compile(&dxc, dir.path(), PS, "ps_6_5");
-        let (root, root_blob) = root_signature(&host.device, &[], &[], false).unwrap();
+        let (root, root_blob) = root_signature(&host.device, &[], &[], false, true).unwrap();
         let mut g = GraphicsState::default();
         // This pipeline has only a color target, with no depth buffer.
         g.depth.DepthEnable = false.into();
