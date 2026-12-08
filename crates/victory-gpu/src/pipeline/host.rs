@@ -389,6 +389,8 @@ pub(crate) struct HostPipeline {
     pub(crate) root: ID3D12RootSignature,
     /// Root parameters used by the generation-specific legacy descriptor binding.
     pub(crate) legacy_root: Option<crate::descriptor::legacy::LegacyRootParameterPlan>,
+    /// The immutable descriptor/remap generation paired with this PSO variant.
+    pub(crate) legacy_generation: Option<Arc<crate::descriptor::host::LegacyShaderGeneration>>,
     /// Vertex, then pixel stage, or the compute stage.
     pub(crate) stages: Vec<Stage>,
     /// The vertex buffer slots it reads (bit per slot).
@@ -435,6 +437,50 @@ impl HostPipeline {
         stage_bindings: &[Option<victory_shader::emit::LegacyShaderBindings>],
     ) -> Option<HostPipeline> {
         Self::new_internal(shaders, g, Some(translations), Some(stage_bindings))
+    }
+
+    /// Translates every selected stage against one immutable descriptor
+    /// generation, creates the matching native PSO, and retains that
+    /// generation with the pipeline variant.
+    pub(crate) fn new_legacy_generation(
+        shaders: &[Arc<Shader>],
+        g: Option<&GraphicsState>,
+        generation: Arc<crate::descriptor::host::LegacyShaderGeneration>,
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<HostPipeline> {
+        let find = |stage| shaders.iter().find(|shader| shader.stage == stage);
+        let compute = match shaders {
+            [shader] if shader.stage == "compute" => Some(shader),
+            _ => None,
+        };
+        let mesh = find("mesh");
+        let ordered = if let Some(compute) = compute {
+            vec![compute]
+        } else {
+            let first = match (mesh, find("vertex")) {
+                (Some(mesh), _) => mesh,
+                (None, Some(vertex)) => vertex,
+                (None, None) => return refuse("no vertex or mesh shader", shaders),
+            };
+            let mut ordered = vec![first];
+            ordered.extend(find("pixel"));
+            ordered
+        };
+        if ordered.len() != generation.pipeline_operations.stage_ranges.len() {
+            return refuse("legacy generation stage inventory does not match pipeline stages", shaders);
+        }
+        let mut translations = Vec::with_capacity(ordered.len());
+        let mut bindings = Vec::with_capacity(ordered.len());
+        for (index, shader) in ordered.iter().enumerate() {
+            let binding = generation.stage_bindings(index, remap_register, remap_space)?;
+            let translated = shader.translated_legacy(&binding)?;
+            translations.push(Arc::new(translated));
+            bindings.push(Some(binding));
+        }
+        let mut pipeline = Self::new_legacy(shaders, g, &translations, &bindings)?;
+        pipeline.legacy_generation = Some(generation);
+        Some(pipeline)
     }
 
     fn new_internal(
@@ -708,6 +754,7 @@ impl HostPipeline {
                 pso,
                 root,
                 legacy_root,
+                legacy_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
@@ -886,6 +933,7 @@ impl HostPipeline {
             pso,
             root,
             legacy_root,
+            legacy_generation: None,
             stages: bound,
             name: format!("{shaders:?}"),
             slots: g.slots(),
