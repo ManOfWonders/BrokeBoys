@@ -452,3 +452,11 @@ Code commits: `4643e90ba2db5e8118ad68e7d6e624e512d802aa` and `b9734cff6ba333df04
 - These changes were source-reviewed only. No Rust build, test execution, DXIL validation, Windows build, or GPU test was run.
 
 Code commits: `f74fca391ccb05e09e2d430c496e7c23bcfd8bbb`, `68d780dd9c26b6e95c0a24d79c891699c96ec37c`, `1a8880bdfb9c34c86b39e531683e27c94978719c`, and `bb553384fcddaa280185924270aa2f09a1952296`.
+
+### Native D3D12 legacy root-parameter builder groundwork (2026-12-07)
+
+- `crates/victory-gpu/src/pipeline/host.rs`: added a native root-parameter append helper that constructs the remap root SRV plus CBV/SRV/UAV descriptor-table parameters from the complete shader binding metadata. Descriptor-range boxes are retained for pointer stability through root-signature serialization. The root-signature helper now accepts a `directly_indexed` switch; the existing pipeline creation path explicitly passes `true`, preserving the original SM 6.6 root-signature flags.
+- Added a Windows-side regression test that checks parameter order/types and each typed descriptor range's class and descriptor count.
+- This helper is deliberately not wired into `HostPipeline::new`: the runtime still only caches/translates the original SM 6.6 shader and has no coherent per-generation pipeline variant or command-list binding. Legacy root signatures must be created with direct indexing disabled, but the existing pipeline path remains unchanged. The new test was authored but not executed; no Windows build or GPU test was run.
+
+Code commits: `bed68fbb197651c6bab4fe7f9ab37a3fb551a16a`, `a44e5f8c431c5c29b8c21bbdd3a9d21d23ab0b8f`, and `b665cc7704056cc43ad10bb2eb986f5a241bd2f1`.
