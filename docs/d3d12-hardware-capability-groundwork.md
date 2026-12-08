@@ -597,3 +597,11 @@ Code commits: `8c5c896a6e2a367065227937c56b88817a53eb23` and `445a7b95dda236b496
 - Test authored only; not executed.
 
 Code commit: `bc65ef9c11e52895a4483db37f34147f4319cb14`.
+
+### Root-view binding compatibility with the legacy resource heap (2026-12-07)
+
+- `crates/victory-gpu/src/pipeline/host.rs`: legacy root-signature construction now deliberately avoids the existing bounded one-view descriptor-table optimization for title root SRV/UAV views. Those one-view tables are allocated in the original title-mirroring heap, but a legacy draw must bind its own combined typed resource heap; retaining the optimization would leave those root tables pointing at a heap that is no longer bound.
+- `crates/victory-gpu/src/draw.rs`: for a pipeline carrying `legacy_root`, root SRVs bind as root descriptors rather than one-view tables, and root UAVs take the existing direct-root-descriptor path. The original renderer continues to use the configurable bounded-table optimization unchanged.
+- This prevents a known heap-binding conflict for root views, but does not yet bind the generation from the draw path or validate the full set of `Translated::tables` against the new heap. No build or GPU test was run.
+
+Code commits: `a0d8ccd1686297a34982b44f6ca2102228ec5d87` and `0ed5fec62b076b177414a3005be533667300e550`.
