@@ -509,3 +509,10 @@ Code commits: `691ff6e9d2a1c4d719612357e875a080fab88deb`, `d484a3f1cce71ac738b3b
 - Source-level portability correction only. No build or test was executed.
 
 Code commit: `7fc4d851b1c762770bfaa612540cb34e9d13ab8c`.
+
+### Provenance ownership compile correction (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: corrected the `LegacyCompleteShaderOperationPlan::sources` field to store owned `HostHeapOperationSource` values, matching the constructor's cloned provenance records and allowing a generation to outlive temporary translated-shader metadata.
+- This fixes a stale borrowed-lifetime declaration left behind during the earlier ownership conversion. Source-level correction only; no build or test was executed.
+
+Code commit: `d4fa178ceda64c3a28b155351345d45daaac48b9`.
