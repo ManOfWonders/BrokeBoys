@@ -3892,14 +3892,16 @@ impl HostHeap {
         remap_register: u32,
         remap_space: u32,
     ) -> Option<LegacyShaderGeneration> {
-        if self.sampler || operations.is_empty() {
+        if self.sampler || operations.is_empty() || reserved_spaces.contains(&remap_space) {
             return None;
         }
+        let mut occupied_spaces = reserved_spaces.to_vec();
+        occupied_spaces.push(remap_space);
         self.with_legacy_source(
             |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources| {
                 let plan = map.checked_complete_shader_operation_plan(
                     shapes, raw_shapes, raw_base, source_count, operations, sources,
-                    contracts, register_spaces, reserved_spaces,
+                    contracts, register_spaces, &occupied_spaces,
                 )?;
                 let shader_bindings = plan.shader_bindings(operations, remap_register, remap_space)?;
                 let remap = LegacyOperationRemapBuffer::upload_shader_plan(&plan, operations)?;
