@@ -432,16 +432,16 @@ impl HostPipeline {
         shaders: &[Arc<Shader>],
         g: Option<&GraphicsState>,
         translations: &[Arc<Translated>],
-        bindings: &victory_shader::emit::LegacyShaderBindings,
+        stage_bindings: &[Option<victory_shader::emit::LegacyShaderBindings>],
     ) -> Option<HostPipeline> {
-        Self::new_internal(shaders, g, Some(translations), Some(bindings))
+        Self::new_internal(shaders, g, Some(translations), Some(stage_bindings))
     }
 
     fn new_internal(
         shaders: &[Arc<Shader>],
         g: Option<&GraphicsState>,
         legacy_translations: Option<&[Arc<Translated>]>,
-        legacy_bindings: Option<&victory_shader::emit::LegacyShaderBindings>,
+        legacy_bindings: Option<&[Option<victory_shader::emit::LegacyShaderBindings>]>,
     ) -> Option<HostPipeline> {
         // For the report when the host device is removed: what this thread
         // has in the library from here on.
@@ -478,9 +478,20 @@ impl HostPipeline {
             return refuse("the host GPU has no mesh shaders (or no shader model 6.6)", shaders);
         }
         if let Some(translations) = legacy_translations {
-            if translations.len() != stages.len() {
-                return refuse("legacy shader translation count does not match pipeline stages", shaders);
+            if translations.len() != stages.len()
+                || legacy_bindings.map_or(true, |bindings| bindings.len() != stages.len())
+            {
+                return refuse("legacy shader translation/binding count does not match pipeline stages", shaders);
             }
+            for (translation, binding) in translations.iter().zip(legacy_bindings.unwrap()) {
+                match binding {
+                    Some(binding) if binding.is_well_formed(&translation.host.heap_operations) => {}
+                    None if translation.host.heap_operations.is_empty() => {}
+                    _ => return refuse("legacy stage binding does not match its translated shader", shaders),
+                }
+            }
+        } else if legacy_bindings.is_some() {
+            return refuse("legacy bindings require generation-specific translations", shaders);
         } else {
             let _shaders = crate::timeline::span("pipeline: get translated shaders");
             for (s, _) in &stages {
@@ -632,6 +643,7 @@ impl HostPipeline {
             bound.push(stage);
         }
         let legacy_root = if let Some(bindings) = legacy_bindings {
+            let root_bindings = bindings.iter().find_map(Option::as_ref)?;
             let cost = root_parameter_dword_cost(&params)?;
             let allocation = crate::descriptor::legacy::LegacyRootParameterPlan::checked(
                 u32::try_from(params.len()).ok()?,
@@ -640,7 +652,7 @@ impl HostPipeline {
             append_legacy_root_parameters(
                 &mut params,
                 &mut ranges,
-                bindings,
+                root_bindings,
                 allocation,
                 D3D12_SHADER_VISIBILITY_ALL,
             )?;
