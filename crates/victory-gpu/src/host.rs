@@ -1092,11 +1092,14 @@ fn create() -> windows::core::Result<Host> {
                 size_of_val(&o1) as u32,
             )
         }.is_ok();
+        // Vendor identity is independent of OPTIONS1 query success: the shader
+        // translator uses it for a narrowly scoped AMD pixel-shader workaround.
+        let amd = crate::indirect::amd(&device);
+        victory_shader::emit::set_host_amd(amd);
         if wave_query_ok {
             tracing::info!(min = o1.WaveLaneCountMin, max = o1.WaveLaneCountMax, "host wave lanes");
             victory_shader::emit::set_host_max_wave(o1.WaveLaneCountMax);
             // (RDNA has waves of 32 and 64, the vendor's older cards of 64 alone.)
-            let amd = crate::indirect::amd(&device);
             victory_shader::emit::set_host_rdna(amd && o1.WaveLaneCountMin == 32 && o1.WaveLaneCountMax == 64);
         }
 
