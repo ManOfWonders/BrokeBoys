@@ -525,3 +525,11 @@ Code commit: `d4fa178ceda64c3a28b155351345d45daaac48b9`.
 - These are CPU-side integration primitives. They are not yet connected to pipeline construction, descriptor heap selection at draw time, second-pass stage translation, or native pipeline caching. Tests were authored but not executed; no build or GPU validation was run.
 
 Code commits: `d4fa178ceda64c3a28b155351345d45daaac48b9`, `c4a453c0f31671df748de0730d4f41365244d7f3`, and `84b8d9c955f59b1c6c752554e6eb751199003dd1`.
+
+### Stage-local second-pass binding projection (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: added `LegacyPipelineHeapOperations::shader_bindings_for_stage`. Given the validated pipeline-wide remap plan, it projects the correct global remap word offsets into each shader's local operation-index namespace and constructs a complete `LegacyShaderBindings` contract using the same three typed table layouts.
+- Extended the complete-plan regression test with a two-stage case: both stages use one shared pipeline remap plan, while each stage receives local operation index zero and the matching global remap word offset. Existing pipeline-inventory tests cover provenance rebasing and reconstruction.
+- This now supplies a concrete per-stage binding-contract bridge, but pipeline creation still does not call it or invoke the second shader translation pass. The descriptor snapshot still needs to be selected at draw/dispatch time, and sampler handling remains incomplete. Tests authored, not executed; no build or GPU validation was run.
+
+Code commits: `e109a2e4e04e349326069435250f1e8992fec579` and `88411d09a63158129ebb53dd73191883f58242a6`.
