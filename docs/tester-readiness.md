@@ -134,3 +134,5 @@ The combined legacy generation now owns its provenance records and can be retain
 Graphics and compute command-list helpers can now bind the legacy resource heap, remap root SRV, and typed descriptor tables. The `HostList` wrappers retain the combined generation only after successful binding and release it at reset after submissions finish. These helpers are not yet invoked by a legacy pipeline because the native legacy root signature and pipeline variant are not wired into runtime. Legacy remains disabled and not tester-ready.
 
 The legacy binding planner now requires a dedicated remap root-register space and distinct CBV/SRV/UAV table spaces; the atomic generation builder reserves the remap namespace before selecting table spaces. This reduces root-signature collision risk but does not replace native pipeline integration or testing. Legacy remains disabled.
+
+A source review also tightened Windows GPU descriptor-handle initialization and completed owned-plan lifetime annotations. These are compile-safety corrections only; no build or tests have run.
