@@ -3410,7 +3410,7 @@ mod barycentric_tests {
     }
     #[test]
     fn legacy_shader_bindings_require_complete_typed_operation_coverage() {
-        use super::{HostHeapOperation, LegacyDescriptorBinding, LegacyShaderBindings};
+        use super::{HostHeapOperation, LegacyDescriptorBinding, LegacyDescriptorTable, LegacyShaderBindings};
 
         let operations = [
             HostHeapOperation { sampler: false, nonuniform: false, bounded: false, props: (11, 0) },
@@ -3422,7 +3422,7 @@ mod barycentric_tests {
             word_offset,
             table_register: 0,
             table_count: 4,
-            table_space: 7,
+            table_space: match resource_class { 0 => 6, 1 => 7, 2 => 5, _ => u32::MAX },
             resource_class,
         };
         let tables = [
