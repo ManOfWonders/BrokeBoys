@@ -392,3 +392,11 @@ Added source-level tests for AMD-default detection, explicit enable/disable over
 **Reference-driven compatibility warning:** the larp-amd README explicitly lists RX 5000/Vega/GTX 10 as unsupported by its current mesh-shader-dependent path. Therefore this pixel-index workaround does not solve the RX 5700 XT target. BrokeBoys still needs a real mesh-workload fallback (or a clear fail-closed unsupported report) as part of legacy readiness. Do not infer RX 5000 support from this change. The original SM 6.6 renderer remains unchanged, and the unfinished Legacy selector remains disabled.
 
 Reference reviewed: `iceboerg00/larp-amd` main tree `122dec1db720927111fadbdeb671ebb90efc19de`; relevant reference implementation: `crates/larp-shader/src/emit/shader.rs` and `crates/larp-shader/src/emit/lower.rs`. Both projects identify GPL-3.0-or-later licensing; this entry records the source of the compatibility technique.
+
+### Validated shader-side legacy binding contract (2026-12-07)
+
+- Added `LegacyDescriptorBinding` and `LegacyShaderBindings` in `crates/victory-shader/src/emit/mod.rs`. The contract is owned by the shader crate and carries no D3D12 objects: it identifies the immutable remap source count/register/space and gives each dynamic resource operation its packed remap-word offset, typed table register/count/space, and CBV/SRV/UAV class.
+- Added complete-contract validation before future second-pass emission. It rejects missing or duplicate operation IDs, stale IDs, sampler operations (until the separate legacy sampler table is implemented), zero-sized snapshots/tables, invalid resource classes, operation/class mismatches, and remap/table address overflow.
+- Added regression tests for complete coverage, missing/duplicate operations, wrong descriptor classes, arithmetic overflow, empty snapshots, and fail-closed sampler handling.
+- This is the first explicit shader-crate API boundary for the second pass, not yet a connected translation pass. `Lower::handle` still emits the existing SM 6.6 heap handle; no second-pass DXIL is emitted, no generation is bound to a command list, and Legacy remains disabled.
+- Tests were authored but not executed. No Rust build, DXIL validation, Windows build, or GPU runtime validation was performed.
