@@ -695,6 +695,29 @@ impl Shader {
         props: (u32, u32),
         bounded: bool,
     ) -> V {
+        // AMD's Windows driver can form a bad descriptor address when a
+        // pixel-shader index that is uniform by D3D12 rules is evaluated in
+        // divergent quad code. Read one lane's value before the heap handle
+        // is made. Do not apply this to compute shaders: their lanes commonly
+        // own distinct indices, and do not scalarize explicitly non-uniform
+        // accesses. This is part of the shader translation cache key.
+        let index = if super::lower::heap_first_lane()
+            && self.pixel
+            && !nonuniform
+            && !matches!(index, V::Const(_))
+        {
+            self.flags |= flags::WAVE_OPS;
+            self.op(
+                block,
+                "waveReadLaneFirst.i32",
+                Attr::NoUnwind,
+                self.t.i32,
+                118,
+                &[index],
+            )
+        } else {
+            index
+        };
         // a view index past the host heap (`set_view_heap_limit`) reads its null slot instead
         // (the raw twins of buffer views lie past it: such an index comes bounded)
         let limit = if bounded { 0 } else { VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed) };
