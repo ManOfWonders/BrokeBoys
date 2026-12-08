@@ -583,3 +583,10 @@ Code commits: `a1b389dbe9e44799690d6f343ec84e5d762375f4` and `ee404bea1cfd9102ca
 - Added/updated shader binding and emitter assertions for null-index bounds. Tests were authored but not executed; no DXIL validator, Rust build, or GPU test was run.
 
 Code commits: `86d592bb56c3cef985db90b46ee78d72011da289`, `21dfebb720756b717e6ddc6b751a72d6c7d82743`, `370f7c1a74db8e3c5bfcaa076949f4b9debb123b`, `4c7179dc31b492d5f3a5291131b13c7460e2ebce`, `037dbcdb63d73728282bc62c50f4ead3b1ec0482`, `d59279297b53836399986e15b8694a863ca9a4dd`, and `8540b84252e7d0e698f94164b4b679a2fa0adb3b`.
+
+### Typed-null contract documentation correction (2026-12-07)
+
+- `crates/victory-shader/src/emit/shader.rs` and `emit/mod.rs`: updated API comments to describe the per-operation shape-compatible null fallback and clarify that typed table counts include reserved null entries, rather than implying every operation uses class-local descriptor zero.
+- Documentation-only clarification; no tests or builds were run.
+
+Code commits: `8c5c896a6e2a367065227937c56b88817a53eb23` and `445a7b95dda236b496dbe64a7e486692e87a8e60`.
