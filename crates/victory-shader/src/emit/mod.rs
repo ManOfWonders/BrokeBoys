@@ -582,6 +582,33 @@ fn translate_plain(container: &[u8]) -> Result<HostShader, ShaderError> {
     emit(&c, &native, &p, &st, &io, &res)
 }
 
+/// Translates a shader container using a host-prepared immutable legacy
+/// descriptor generation. The binding contract must correspond to the
+/// first-pass operation inventory, and the caller must bind that exact
+/// generation with the resulting shader.
+pub fn translate_with_legacy_bindings(
+    container: &[u8],
+    bindings: &LegacyShaderBindings,
+) -> Result<HostShader, ShaderError> {
+    let c = Container::parse(container)?;
+    let dxil = c
+        .part(FourCC::DXIL)
+        .or(c.part(FourCC::ACCC))
+        .ok_or(ShaderError::Malformed("no DXIL part"))?;
+    let native = crate::native_programs(dxil.data)?
+        .into_iter()
+        .find(|p| matches!(p.stage, HwStage::Vs | HwStage::Ps | HwStage::Cs | HwStage::Ms))
+        .ok_or(ShaderError::Unsupported {
+            offset: 0,
+            what: "a container without a vertex, pixel, compute or mesh program",
+        })?;
+    let p = crate::spill::build(&native)?;
+    let st = structure::structure(&p)?;
+    let res = resource::track(&p, &native.layout, native.stage, Some(&st))?;
+    let io = io::raise(&p, &native)?;
+    emit_with_legacy_bindings(&c, &native, &p, &st, &io, &res, bindings)
+}
+
 /// [`emit`] with the same second tries as [`translate`] (first halves of
 /// interpolations as pairs, mask operations on numbers), for tools that
 /// run the stages themselves.
@@ -607,7 +634,8 @@ pub fn emit_with_retries(
 /// Emits a second translation pass using a host-prepared immutable legacy
 /// descriptor generation. The binding contract must have been built from the
 /// first pass's operation inventory and the exact generation must be bound
-/// with the resulting shader. Unsupported retry-only shader forms fail closed.
+/// with the resulting shader. The same wave and control-flow retries as the
+/// original emitter are preserved.
 pub fn emit_with_legacy_bindings(
     c: &Container,
     native: &NativeProgram,
