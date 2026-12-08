@@ -1311,6 +1311,76 @@ impl LegacyPipelineHeapOperations {
         Some(Self { operations, sources, stage_ranges })
     }
 
+    /// Builds the immutable shader binding contract for one stage from
+    /// the pipeline-wide remap plan. The packed remap word offsets remain
+    /// pipeline-global, while operation IDs are restored to stage-local
+    /// indices expected by that shader's second translation pass.
+    pub(crate) fn shader_bindings_for_stage(
+        &self,
+        stage_index: usize,
+        plan: &LegacyCompleteShaderOperationPlan,
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        if !plan.is_well_formed(&self.operations)
+            || plan.source_count != plan.generation.remaps.source_count()
+        {
+            return None;
+        }
+        let range = self.stage_ranges.get(stage_index)?;
+        let start = usize::try_from(range.start).ok()?;
+        let end = usize::try_from(range.end).ok()?;
+        let stage_operations = self.operations.get(start..end)?;
+        if stage_operations.is_empty() {
+            return None;
+        }
+        let mut bindings = Vec::with_capacity(stage_operations.len());
+        for (local_index, operation) in stage_operations.iter().enumerate() {
+            if operation.sampler {
+                return None;
+            }
+            let global_index = start.checked_add(local_index)?;
+            let resource_class = match operation.props.0 {
+                13 => 0,
+                11 => 1,
+                0x100B => 2,
+                _ => return None,
+            };
+            let kind = match resource_class {
+                0 => DescriptorKind::Cbv,
+                1 => DescriptorKind::Srv,
+                2 => DescriptorKind::Uav,
+                _ => return None,
+            };
+            let table = plan.tables.binding(kind)?;
+            let word_offset = plan.operation_word_offsets.get(global_index).copied().flatten()?;
+            bindings.push(victory_shader::emit::LegacyDescriptorBinding {
+                operation_index: u32::try_from(local_index).ok()?,
+                word_offset,
+                table_register: 0,
+                table_count: table.descriptor_count,
+                table_space: table.register_space,
+                resource_class,
+            });
+        }
+        let tables = std::array::from_fn(|index| {
+            let table = plan.tables.bindings[index];
+            victory_shader::emit::LegacyDescriptorTable {
+                register: 0,
+                count: table.descriptor_count,
+                space: table.register_space,
+            }
+        });
+        let shader_bindings = victory_shader::emit::LegacyShaderBindings {
+            source_count: plan.source_count,
+            remap_register,
+            remap_space,
+            tables,
+            operations: bindings,
+        };
+        shader_bindings.is_well_formed(stage_operations).then_some(shader_bindings)
+    }
+
     /// Returns a stage-local operation slice and the provenance records
     /// rebased back to that stage's local operation indices.
     pub(crate) fn stage(
