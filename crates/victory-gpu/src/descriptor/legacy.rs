@@ -2790,5 +2790,38 @@ mod tests {
         let mut malformed = plan.clone();
         malformed.operation_word_offsets[0] = Some(1);
         assert!(!malformed.is_well_formed(&operations));
+
+        // Two shader stages share one pipeline-wide remap plan, but each
+        // second-pass shader receives its own local operation index space.
+        let stage_sources = [sources[0].clone()];
+        let pipeline_operations = super::LegacyPipelineHeapOperations::from_stages(&[
+            (&operations[..], &stage_sources[..]),
+            (&operations[..], &stage_sources[..]),
+        ]).unwrap();
+        let pipeline_sources = pipeline_operations.sources.clone();
+        let pipeline_plan = map.checked_complete_shader_operation_plan(
+            &[Some(shape)],
+            &[None],
+            None,
+            1,
+            &pipeline_operations.operations,
+            &pipeline_sources,
+            &[(signature, request)],
+            [1, 2, 3],
+            &[0],
+        ).unwrap();
+        assert_eq!(pipeline_plan.operation_word_offsets, vec![Some(0), Some(0)]);
+        let vertex_bindings = pipeline_operations
+            .shader_bindings_for_stage(0, &pipeline_plan, 0, 9)
+            .unwrap();
+        let pixel_bindings = pipeline_operations
+            .shader_bindings_for_stage(1, &pipeline_plan, 0, 9)
+            .unwrap();
+        assert_eq!(vertex_bindings.operations[0].operation_index, 0);
+        assert_eq!(pixel_bindings.operations[0].operation_index, 0);
+        assert_eq!(vertex_bindings.operations[0].word_offset, 0);
+        assert_eq!(pixel_bindings.operations[0].word_offset, 0);
+        assert!(vertex_bindings.is_well_formed(&operations));
+        assert!(pixel_bindings.is_well_formed(&operations));
     }
 }
