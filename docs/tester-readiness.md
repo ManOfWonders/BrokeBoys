@@ -110,3 +110,9 @@ The shader crate now has an explicit, validated `LegacyShaderBindings` contract 
 This is groundwork, not a working legacy renderer. The contract is not yet consumed by `Lower::handle`, the live descriptor generation is not yet paired with a second-pass shader, and command-list heap/root-table binding plus submission-safe retirement are still outstanding. The Legacy launch selector must remain disabled. Do not recruit testers for Legacy mode yet; existing Original/SM 6.6 testing remains a separate path.
 
 The new regression tests are authored but have not been run. No build, DXIL validation, Windows launch, or GPU test is claimed.
+
+### Second-pass shader binding progress — 2026-12-07
+
+The shader translator now exposes `emit_with_legacy_bindings` for a second pass, and dynamic resource operations can emit remapped typed descriptor-table handles using their original title-side slot values. The GPU planner now has a conversion method that produces the shader-side contract from a validated complete generation plan. Dynamic sampler operations still fail closed.
+
+This is not runtime integration or tester readiness. The pipeline does not yet capture and freeze a live descriptor snapshot, create/copy the native shader-visible resource heap, construct/bind the matching root signature and descriptor tables, bind the remap root SRV, or retain each generation until GPU completion. Legacy mode remains disabled. The new conversion regression assertions and existing shader-contract tests are authored but not executed; no build or GPU validation is claimed.
