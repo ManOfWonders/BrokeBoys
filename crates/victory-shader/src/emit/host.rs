@@ -750,6 +750,15 @@ impl Host {
                 }
             }
         }
+        for range in tables.resource_ranges {
+            if legacy_register_binding_conflicts(
+                range.RangeType, range.RegisterSpace, range.BaseShaderRegister,
+                range.NumDescriptors, D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+                tables.remap_space, tables.remap_register, 1,
+            ) {
+                return Err("legacy remap root SRV collides with a resource descriptor table".into());
+            }
+        }
         for range in tables.sampler_ranges {
             for (shader, _) in stages {
                 for register in 0..shader.static_samplers.len() {
