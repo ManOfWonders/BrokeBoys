@@ -237,6 +237,7 @@ pub(crate) struct LegacyShaderGeneration {
     pub(crate) resources: LegacyResourceGeneration,
     pub(crate) remap: LegacyOperationRemapBuffer,
     pub(crate) plan: super::legacy::LegacyCompleteShaderOperationPlan,
+    pub(crate) pipeline_operations: super::legacy::LegacyPipelineHeapOperations,
     pub(crate) shader_bindings: victory_shader::emit::LegacyShaderBindings,
 }
 
@@ -3884,15 +3885,14 @@ impl HostHeap {
     #[allow(dead_code)]
     pub(crate) fn build_legacy_shader_generation(
         &self,
-        operations: &[victory_shader::emit::HostHeapOperation],
-        sources: &[victory_shader::emit::HostHeapOperationSource],
+        pipeline_operations: &super::legacy::LegacyPipelineHeapOperations,
         contracts: &[(super::legacy::LegacyHeapOperationSignature, super::legacy::LegacyOperationRemapRequest)],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
         remap_register: u32,
         remap_space: u32,
     ) -> Option<LegacyShaderGeneration> {
-        if self.sampler || operations.is_empty() || reserved_spaces.contains(&remap_space) {
+        if self.sampler || pipeline_operations.operations.is_empty() || reserved_spaces.contains(&remap_space) {
             return None;
         }
         let mut occupied_spaces = reserved_spaces.to_vec();
@@ -3900,11 +3900,12 @@ impl HostHeap {
         self.with_legacy_source(
             |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources| {
                 let plan = map.checked_complete_shader_operation_plan(
-                    shapes, raw_shapes, raw_base, source_count, operations, sources,
+                    shapes, raw_shapes, raw_base, source_count,
+                    &pipeline_operations.operations, &pipeline_operations.sources,
                     contracts, register_spaces, &occupied_spaces,
                 )?;
-                let shader_bindings = plan.shader_bindings(operations, remap_register, remap_space)?;
-                let remap = LegacyOperationRemapBuffer::upload_shader_plan(&plan, operations)?;
+                let shader_bindings = plan.shader_bindings(&pipeline_operations.operations, remap_register, remap_space)?;
+                let remap = LegacyOperationRemapBuffer::upload_shader_plan(&plan, &pipeline_operations.operations)?;
                 let resource_plan = &plan.generation.resources;
                 let total = resource_plan.layout.total();
                 if total == 0 { return None; }
@@ -3970,7 +3971,7 @@ impl HostHeap {
                 let resource_generation = LegacyResourceGeneration {
                     heap, gpu: destination_gpu, layout: resource_plan.layout, _resources: resources,
                 };
-                Some(LegacyShaderGeneration { resources: resource_generation, remap, plan, shader_bindings })
+                Some(LegacyShaderGeneration { resources: resource_generation, remap, plan, pipeline_operations: pipeline_operations.clone(), shader_bindings })
             },
         )?
     }
