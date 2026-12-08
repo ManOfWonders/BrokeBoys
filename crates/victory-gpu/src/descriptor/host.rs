@@ -229,6 +229,17 @@ pub(crate) struct LegacyResourceGeneration {
     _resources: Vec<ID3D12Resource>,
 }
 
+/// One coherent legacy shader generation: the typed resource heap, the
+/// operation remap upload, and the exact CPU plan used to translate its shader.
+/// The caller must retain this object until every submitted list using it retires.
+#[allow(dead_code)]
+pub(crate) struct LegacyShaderGeneration<'a> {
+    pub(crate) resources: LegacyResourceGeneration,
+    pub(crate) remap: LegacyOperationRemapBuffer,
+    pub(crate) plan: super::legacy::LegacyCompleteShaderOperationPlan<'a>,
+    pub(crate) shader_bindings: victory_shader::emit::LegacyShaderBindings,
+}
+
 pub(crate) struct HostHeap {
     pub(crate) buffer_sweep: Mutex<crate::draw::BufferSweep>,
     pub(crate) buffer_frame: std::sync::atomic::AtomicU64,
