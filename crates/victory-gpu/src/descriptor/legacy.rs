@@ -450,7 +450,7 @@ impl LegacyHeapOperationInventory {
     pub(crate) fn checked_shader_binding_plan<'a>(
         &self,
         operations: &[victory_shader::emit::HostHeapOperation],
-        sources: &'a [victory_shader::emit::HostHeapOperationSource],
+        sources: &[victory_shader::emit::HostHeapOperationSource],
         contracts: &[(LegacyHeapOperationSignature, LegacyOperationRemapRequest)],
     ) -> Option<LegacyShaderOperationPlan<'a>> {
         let sources = checked_shader_operation_sources(operations, sources)?;
@@ -529,7 +529,7 @@ pub(crate) fn checked_shader_operation_sources<'a>(
 /// requests. It remains CPU-only until a native generation is built.
 pub(crate) struct LegacyShaderOperationPlan<'a> {
     pub(crate) binding: LegacyHeapOperationBindingPlan,
-    pub(crate) sources: Vec<&'a victory_shader::emit::HostHeapOperationSource>,
+    pub(crate) sources: Vec<victory_shader::emit::HostHeapOperationSource>,
 }
 
 /// Explicit association between shader operation IDs and packed resource
@@ -1105,7 +1105,7 @@ impl LegacyTypedNullPlan {
     /// immutable source snapshot. Word offsets come from the exact packed
     /// remap plan, and typed tables come from that generation's heap layout.
     /// Register spaces are explicit and checked against reserved namespaces.
-    pub(crate) fn checked_complete_shader_operation_plan<'a>(
+    pub(crate) fn checked_complete_shader_operation_plan(
         &self,
         shapes: &[Option<LegacyDescriptorShape>],
         raw_shapes: &[Option<LegacyDescriptorShape>],
@@ -1116,7 +1116,7 @@ impl LegacyTypedNullPlan {
         contracts: &[(LegacyHeapOperationSignature, LegacyOperationRemapRequest)],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
-    ) -> Option<LegacyCompleteShaderOperationPlan<'a>> {
+    ) -> Option<LegacyCompleteShaderOperationPlan> {
         let signatures = operations.iter().map(|operation| LegacyHeapOperationSignature {
             sampler: operation.sampler,
             nonuniform: operation.nonuniform,
@@ -1149,7 +1149,7 @@ impl LegacyTypedNullPlan {
         )?;
         Some(LegacyCompleteShaderOperationPlan {
             generation,
-            sources: shader.sources,
+            sources: shader.sources.into_iter().cloned().collect(),
             operation_to_remap: shader.binding.operation_to_remap,
             operation_word_offsets,
             source_count,
@@ -1263,7 +1263,7 @@ pub(crate) struct LegacyCompleteShaderBindingGenerationPlan {
 /// CPU planning data; native binding and submission retirement remain host
 /// responsibilities.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct LegacyCompleteShaderOperationPlan<'a> {
+pub(crate) struct LegacyCompleteShaderOperationPlan {
     pub(crate) generation: LegacyCompleteShaderGenerationPlan,
     pub(crate) sources: Vec<&'a victory_shader::emit::HostHeapOperationSource>,
     pub(crate) operation_to_remap: Vec<Option<u32>>,
@@ -1272,7 +1272,7 @@ pub(crate) struct LegacyCompleteShaderOperationPlan<'a> {
     pub(crate) tables: LegacyDescriptorTablePlan,
 }
 
-impl LegacyCompleteShaderOperationPlan<'_> {
+impl LegacyCompleteShaderOperationPlan {
     /// Revalidates the combined contract at the point a future pipeline or
     /// command-binding consumer takes ownership. This catches accidental
     /// mutation or mixing of operation metadata, remap offsets and tables.
