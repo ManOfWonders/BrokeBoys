@@ -2818,6 +2818,7 @@ mod tests {
         let pipeline_operations = super::LegacyPipelineHeapOperations::from_stages(&[
             (&operations[..], &stage_sources[..]),
             (&operations[..], &stage_sources[..]),
+            (&[][..], &[][..]),
         ]).unwrap();
         let pipeline_sources = pipeline_operations.sources.clone();
         let pipeline_plan = map.checked_complete_shader_operation_plan(
@@ -2844,5 +2845,10 @@ mod tests {
         assert_eq!(pixel_bindings.operations[0].word_offset, 0);
         assert!(vertex_bindings.is_well_formed(&operations));
         assert!(pixel_bindings.is_well_formed(&operations));
+        let empty_stage_bindings = pipeline_operations
+            .shader_bindings_for_stage(2, &pipeline_plan, 0, 9)
+            .unwrap();
+        assert!(empty_stage_bindings.operations.is_empty());
+        assert!(empty_stage_bindings.is_well_formed(&[]));
     }
 }
