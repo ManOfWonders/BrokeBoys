@@ -1334,6 +1334,16 @@ impl LegacyCompleteShaderOperationPlan<'_> {
         true
     }
 
+    /// Allocates root parameter indices for the remap root SRV and the
+    /// three typed descriptor tables after the pipeline's existing params.
+    pub(crate) fn root_parameters(
+        &self,
+        first_parameter: u32,
+        existing_dword_cost: u32,
+    ) -> Option<LegacyRootParameterPlan> {
+        LegacyRootParameterPlan::checked(first_parameter, existing_dword_cost)
+    }
+
     /// Converts this GPU-planned generation into the shader crate's
     /// second-pass binding contract. The shader register base for each typed
     /// table is zero; heap_base remains a descriptor-heap offset and is used
@@ -1385,6 +1395,46 @@ impl LegacyCompleteShaderOperationPlan<'_> {
             operations: bindings,
         };
         shader_bindings.is_well_formed(operations).then_some(shader_bindings)
+    }
+}
+
+/// Root-parameter indices reserved for one legacy shader binding generation.
+/// The remap root SRV costs two DWORDs; each of the three descriptor tables
+/// costs one DWORD, for five DWORDs total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyRootParameterPlan {
+    pub(crate) remap_root_srv: u32,
+    pub(crate) cbv_table: u32,
+    pub(crate) srv_table: u32,
+    pub(crate) uav_table: u32,
+    pub(crate) parameter_count: u32,
+    pub(crate) dword_cost: u32,
+}
+
+impl LegacyRootParameterPlan {
+    pub(crate) const DWORD_COST: u32 = 5;
+    pub(crate) const PARAMETER_COUNT: u32 = 4;
+    pub(crate) const MAX_ROOT_DWORDS: u32 = 64;
+
+    /// Allocates the legacy parameters after the existing pipeline parameters.
+    /// The caller supplies the current root-signature DWORD cost and next
+    /// parameter index; no D3D12 object is created here.
+    pub(crate) fn checked(
+        first_parameter: u32,
+        existing_dword_cost: u32,
+    ) -> Option<Self> {
+        if existing_dword_cost.checked_add(Self::DWORD_COST)? > Self::MAX_ROOT_DWORDS {
+            return None;
+        }
+        let end = first_parameter.checked_add(Self::PARAMETER_COUNT)?;
+        Some(Self {
+            remap_root_srv: first_parameter,
+            cbv_table: first_parameter.checked_add(1)?,
+            srv_table: first_parameter.checked_add(2)?,
+            uav_table: first_parameter.checked_add(3)?,
+            parameter_count: end.checked_sub(first_parameter)?,
+            dword_cost: Self::DWORD_COST,
+        })
     }
 }
 
