@@ -1189,6 +1189,45 @@ pub(crate) fn runtime_refuses(flags: D3D12_ROOT_SIGNATURE_FLAGS) -> Option<Strin
     }
 }
 
+/// Checks whether a legacy descriptor-table range aliases an existing
+/// root constant or root descriptor in the same register class and space.
+fn legacy_range_overlaps_root_parameter(
+    range: &D3D12_DESCRIPTOR_RANGE1,
+    parameter: &D3D12_ROOT_PARAMETER1,
+) -> bool {
+    let (kind, space, base, count) = unsafe {
+        if parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS {
+            let constants = parameter.Anonymous.Constants;
+            (D3D12_DESCRIPTOR_RANGE_TYPE_CBV, constants.RegisterSpace, constants.ShaderRegister, 1)
+        } else if parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_CBV
+            || parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_SRV
+            || parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_UAV
+        {
+            let descriptor = parameter.Anonymous.Descriptor;
+            let kind = if parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_CBV {
+                D3D12_DESCRIPTOR_RANGE_TYPE_CBV
+            } else if parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_SRV {
+                D3D12_DESCRIPTOR_RANGE_TYPE_SRV
+            } else {
+                D3D12_DESCRIPTOR_RANGE_TYPE_UAV
+            };
+            (kind, descriptor.RegisterSpace, descriptor.ShaderRegister, 1)
+        } else {
+            return false;
+        }
+    };
+    if range.RangeType != kind || range.RegisterSpace != space {
+        return false;
+    }
+    let Some(range_end) = range.BaseShaderRegister.checked_add(range.NumDescriptors) else {
+        return true;
+    };
+    let Some(binding_end) = base.checked_add(count) else {
+        return true;
+    };
+    range.BaseShaderRegister < binding_end && base < range_end
+}
+
 /// Appends the remap root SRV and the three typed descriptor tables for a
 /// legacy shader generation. `ranges` owns the boxed range descriptors for
 as long as the root signature is serialized.
@@ -1205,6 +1244,42 @@ fn append_legacy_root_parameters(
         || allocation.dword_cost != crate::descriptor::legacy::LegacyRootParameterPlan::DWORD_COST
     {
         return None;
+    }
+    // The remap root SRV must not alias any existing root SRV.
+    if params.iter().any(|parameter| {
+        parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_SRV
+            && unsafe {
+                parameter.Anonymous.Descriptor.ShaderRegister == bindings.remap_register
+                    && parameter.Anonymous.Descriptor.RegisterSpace == bindings.remap_space
+            }
+    }) {
+        return None;
+    }
+    for (table, range_type, parameter_index) in [
+        (bindings.tables[0], D3D12_DESCRIPTOR_RANGE_TYPE_CBV, allocation.cbv_table),
+        (bindings.tables[1], D3D12_DESCRIPTOR_RANGE_TYPE_SRV, allocation.srv_table),
+        (bindings.tables[2], D3D12_DESCRIPTOR_RANGE_TYPE_UAV, allocation.uav_table),
+    ] {
+        if table.count == 0 || table.register.checked_add(table.count - 1).is_none() {
+            return None;
+        }
+        let range = D3D12_DESCRIPTOR_RANGE1 {
+            RangeType: range_type,
+            NumDescriptors: table.count,
+            BaseShaderRegister: table.register,
+            RegisterSpace: table.space,
+            ..Default::default()
+        };
+        if params.iter().any(|parameter| legacy_range_overlaps_root_parameter(&range, parameter)) {
+            return None;
+        }
+        if range_type == D3D12_DESCRIPTOR_RANGE_TYPE_SRV
+            && bindings.remap_space == table.space
+            && bindings.remap_register >= table.register
+            && bindings.remap_register < table.register.saturating_add(table.count)
+        {
+            return None;
+        }
     }
     params.push(D3D12_ROOT_PARAMETER1 {
         ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
