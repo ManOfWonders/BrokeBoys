@@ -516,3 +516,12 @@ Code commit: `7fc4d851b1c762770bfaa612540cb34e9d13ab8c`.
 - This fixes a stale borrowed-lifetime declaration left behind during the earlier ownership conversion. Source-level correction only; no build or test was executed.
 
 Code commit: `d4fa178ceda64c3a28b155351345d45daaac48b9`.
+
+### Pipeline-wide shader-stage descriptor inventory (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: added `LegacyPipelineHeapOperations`, which combines dynamic descriptor operations and source provenance from every shader stage into one stable pipeline-wide operation-index namespace. It validates each stage's complete source provenance, rebases operation IDs with checked arithmetic, preserves per-stage operation ranges, and can reconstruct each stage's local operation/provenance view for second-pass shader translation.
+- Added regression tests for multi-stage index rebasing/restoration, missing provenance, mismatched operation contracts, and empty inventories. Corrected the test's `Site` tuple typing during source review.
+- Also corrected the stale borrowed provenance field in `LegacyCompleteShaderOperationPlan` to own cloned records, matching the plan constructor and allowing the plan to be retained independently.
+- These are CPU-side integration primitives. They are not yet connected to pipeline construction, descriptor heap selection at draw time, second-pass stage translation, or native pipeline caching. Tests were authored but not executed; no build or GPU validation was run.
+
+Code commits: `d4fa178ceda64c3a28b155351345d45daaac48b9`, `c4a453c0f31671df748de0730d4f41365244d7f3`, and `84b8d9c955f59b1c6c752554e6eb751199003dd1`.
