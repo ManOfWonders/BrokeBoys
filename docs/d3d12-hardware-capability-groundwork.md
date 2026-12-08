@@ -435,3 +435,10 @@ Code commit: `b3791861d27acf8519c4cbd360f2b3551a41e003`.
 - This is a CPU-side root-layout plan only. `pipeline/host.rs` does not yet consume it to construct the native root signature, and command-list binding is not implemented. Tests are authored but not executed; no build or Windows/GPU validation was run.
 
 Code commits: `4643e90ba2db5e8118ad68e7d6e624e512d802aa` and `b9734cff6ba333df040979800604535962b32f95`.
+
+### Complete typed-table metadata for native root-signature construction (2026-12-07)
+
+- `crates/victory-shader/src/emit/mod.rs`: extended `LegacyShaderBindings` with all three typed table layouts (CBV, SRV, UAV), including each table's register base, descriptor count, and register space. Validation now checks all three table ranges, the remap root-SRV collision, and that each operation's per-operation binding exactly matches its class's canonical table layout. Keeping unused classes in the contract lets the native host build one complete, stable root signature rather than inferring absent tables.
+- `crates/victory-gpu/src/descriptor/legacy.rs`: `LegacyCompleteShaderOperationPlan::shader_bindings` now exports all three table layouts from the generation plan, with shader register base zero kept distinct from descriptor-heap base offsets.
+- Updated shader contract fixtures to cover the complete table metadata and class-specific spaces. The GPU-to-shader conversion test continues to verify the SRV table metadata and collision rejection.
+- These are authored tests only; they have not been run. Native root-signature construction and command-list binding remain outstanding. Code commits: `79ea868cb77a940ecebf0e3137143e6de95d2df2`, `f1c6cb21b90f48c71b43dc442c9e6401bd939300`, and `178875204e334d610608b47a9d033725666bd4ab`.
