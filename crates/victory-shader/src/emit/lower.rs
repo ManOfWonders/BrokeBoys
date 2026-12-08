@@ -8017,7 +8017,7 @@ impl<'a> Lower<'a> {
                 let per_lane = self.x.res.waterfall.loads.contains(load);
                 let h = self.descriptor_heap_handle(
                     site, src, index, sampler, per_lane, props, bounded,
-                );
+                )?;
                 self.handles.insert(key, h);
                 Ok(h)
             }
