@@ -106,6 +106,22 @@ fn register_ranges_overlap(a_start: u32, a_count: u32, b_start: u32, b_count: u3
 
 /// Validates physical descriptor offsets within one root descriptor table.
 /// APPEND (u32::MAX) starts immediately after the preceding range.
+/// Whether two shader-register ranges of the same register class and space overlap.
+fn legacy_register_binding_conflicts(
+    range_type: D3D12_DESCRIPTOR_RANGE_TYPE,
+    range_space: u32,
+    range_base: u32,
+    range_count: u32,
+    binding_type: D3D12_DESCRIPTOR_RANGE_TYPE,
+    binding_space: u32,
+    binding_base: u32,
+    binding_count: u32,
+) -> bool {
+    range_type == binding_type
+        && range_space == binding_space
+        && register_ranges_overlap(range_base, range_count, binding_base, binding_count)
+}
+
 fn descriptor_table_offsets_valid(ranges: &[D3D12_DESCRIPTOR_RANGE1]) -> bool {
     let mut occupied: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
     let mut append_at = 0u32;
@@ -676,6 +692,53 @@ impl Host {
                         )
                 }) {
                     return Err(format!("overlapping legacy {label} descriptor-table register ranges"));
+                }
+            }
+        }
+
+        // A root-constant parameter at b0, space 0 is present for every
+        // stage. A descriptor table must not alias it, nor any title root
+        // view, nor a static sampler declared by one of the stages.
+        for range in tables.resource_ranges {
+            if range.RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_CBV
+                && legacy_register_binding_conflicts(
+                    range.RangeType, range.RegisterSpace, range.BaseShaderRegister,
+                    range.NumDescriptors, D3D12_DESCRIPTOR_RANGE_TYPE_CBV,
+                    super::USER_DATA_SPACE, 0, 1,
+                )
+            {
+                return Err("legacy CBV table collides with the user-data root constants".into());
+            }
+            for (shader, _) in stages {
+                for (slot, kind) in shader.root_cbvs.iter().map(|slot| (*slot, 0))
+                    .chain(shader.root_srvs.iter().map(|slot| (*slot, 1)))
+                    .chain(shader.root_uavs.iter().map(|slot| (*slot, 2)))
+                {
+                    let binding_type = match kind {
+                        0 => D3D12_DESCRIPTOR_RANGE_TYPE_CBV,
+                        1 => D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+                        _ => D3D12_DESCRIPTOR_RANGE_TYPE_UAV,
+                    };
+                    if legacy_register_binding_conflicts(
+                        range.RangeType, range.RegisterSpace, range.BaseShaderRegister,
+                        range.NumDescriptors, binding_type, super::ROOT_CBV_SPACE,
+                        u32::from(slot), 1,
+                    ) {
+                        return Err("legacy descriptor table collides with a shader root view".into());
+                    }
+                }
+            }
+        }
+        for range in tables.sampler_ranges {
+            for (shader, _) in stages {
+                for register in 0..shader.static_samplers.len() {
+                    if legacy_register_binding_conflicts(
+                        range.RangeType, range.RegisterSpace, range.BaseShaderRegister,
+                        range.NumDescriptors, D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,
+                        super::SAMPLER_SPACE, register as u32, 1,
+                    ) {
+                        return Err("legacy sampler table collides with a static sampler".into());
+                    }
                 }
             }
         }
