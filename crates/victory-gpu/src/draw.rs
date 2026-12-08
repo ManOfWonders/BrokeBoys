@@ -1737,7 +1737,7 @@ impl State {
                         }
                         continue;
                     }
-                    let tabled = srv && crate::pipeline::host::bounded_root_srvs();
+                    let tabled = srv && p.legacy_root.is_none() && crate::pipeline::host::bounded_root_srvs();
                     let Some(&Root::View(address)) = self.roots_ref(compute).get(usize::from(slot))
                     else {
                         once!(slot, "a shader reads a root view the title did not set");
@@ -1805,7 +1805,7 @@ impl State {
                         None
                     }
                 };
-                if !self.root_uav(list, address, param, compute, writes) {
+                if !self.root_uav(list, address, param, compute, writes, p.legacy_root.is_some()) {
                     return false;
                 }
             }
@@ -1834,6 +1834,7 @@ impl State {
         param: u32,
         compute: bool,
         writes: bool,
+        legacy_pipeline: bool,
     ) -> bool {
         const UNORDERED: i32 = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0;
         static LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
@@ -1862,7 +1863,7 @@ impl State {
                 s.gpu_writes(list, a, len);
             }
         };
-        if !crate::pipeline::host::bounded_root_srvs() {
+        if legacy_pipeline || !crate::pipeline::host::bounded_root_srvs() {
             let Some((a, s)) = address.and_then(|a| Some((a, find(a)?))) else {
                 once!("a root UAV with nothing to bind: the draw is dropped");
                 return false;
