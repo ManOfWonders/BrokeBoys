@@ -150,3 +150,5 @@ The native host pipeline constructor can now create a legacy-specific PSO from g
 Each native legacy descriptor generation now owns the pipeline-wide operation/provenance inventory and can derive each stage's local second-pass binding contract directly from its own remap plan. This keeps stage boundaries and remap offsets tied to one generation. Runtime draw/dispatch integration and generation-keyed pipeline caching are still outstanding; Legacy remains disabled and not tester-ready.
 
 Legacy shader bindings now carry a shape-compatible typed-null index per operation. Out-of-range source slots and corrupt remap results select that exact null instead of assuming one generic descriptor zero can safely represent every buffer/texture shape. This closes a correctness gap in the fallback path, but does not make Legacy tester-ready; no tests/build/DXIL validation have been executed.
+
+Additional regression coverage now verifies that each operation's binding points to the exact null descriptor matching its complete descriptor shape, and that removing this null makes the plan invalid. The test is authored but has not been executed.
