@@ -3498,6 +3498,14 @@ mod barycentric_tests {
         overflow.operations[0].word_offset = u32::MAX;
         assert!(!overflow.is_well_formed(&operations));
 
+        let mut remap_space_collision = valid.clone();
+        remap_space_collision.tables[1].space = remap_space_collision.remap_space;
+        assert!(!remap_space_collision.is_well_formed(&operations));
+
+        let mut duplicate_table_space = valid.clone();
+        duplicate_table_space.tables[2].space = duplicate_table_space.tables[0].space;
+        assert!(!duplicate_table_space.is_well_formed(&operations));
+
         let mut empty_snapshot = valid.clone();
         empty_snapshot.source_count = 0;
         assert!(!empty_snapshot.is_well_formed(&operations));
