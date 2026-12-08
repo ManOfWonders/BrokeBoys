@@ -1699,7 +1699,7 @@ mod tests {
     fn pipeline_heap_operations_rebase_and_restore_stage_provenance() {
         use super::LegacyPipelineHeapOperations;
         use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource};
-        use victory_shader::resource::{Site, Source};
+        use victory_shader::resource::Source;
 
         let operation = HostHeapOperation {
             sampler: false,
@@ -1710,7 +1710,7 @@ mod tests {
         let source = HostHeapOperationSource {
             operation_index: 0,
             operation,
-            site: (1, 2) as Site,
+            site: (1, 2),
             source: Source::Loaded { load: (3, 4), first: 0 },
         };
         let stage_a_ops = [operation];
