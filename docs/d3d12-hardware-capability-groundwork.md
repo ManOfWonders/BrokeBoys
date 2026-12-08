@@ -662,6 +662,13 @@ These are blockers, not completed work. The existing original pipeline remains u
 - Tester status: not ready. Keep `VICTORY_D3D12_PATH=legacy` fail-closed until those integration points and Windows validation are complete.
 
 
+### Explicit mesh-stage rejection in the legacy pipeline (2026-12-08)
+
+- `crates/victory-gpu/src/pipeline/host.rs`: added a legacy-only stage gate before second-pass translation. Any mesh stage is refused with a specific warning until the planned mesh-to-compute/vertex fallback exists.
+- This closes a compatibility hole in the generation-specific constructor: a mesh-capable high-end adapter could previously proceed into a mesh PSO while `VICTORY_D3D12_PATH=legacy` was selected. A mesh-capable adapter is not evidence that the legacy path can execute that workload on older hardware.
+- The original high-end mesh-shader path is unchanged. No mesh fallback is claimed; unsupported mesh workloads remain fail-closed rather than silently using the high-end feature path.
+- Tests authored: `legacy_pipeline_stage_gate_rejects_mesh_until_fallback_exists`. Tests executed: none. No build, CI, Windows runtime, or GPU validation was run.
+
 ### Pipeline root-parameter collision validation (2026-12-08)
 
 - `crates/victory-gpu/src/pipeline/host.rs`: hardened the actual generation-specific pipeline root-parameter append path. Before adding legacy descriptor tables, it checks each typed table range against the root constants and root CBV/SRV/UAV parameters already assembled for that pipeline, using matching descriptor class and register space. Overflowed ranges fail closed.
