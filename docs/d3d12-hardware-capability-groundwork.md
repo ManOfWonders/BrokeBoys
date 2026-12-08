@@ -387,7 +387,7 @@ Adapted the guarded workaround into BrokeBoys:
 - `crates/victory-shader/src/emit/shader.rs`: on AMD by default, scalarize only dynamic, non-uniform-unmarked **pixel-shader** descriptor indices with DXIL `waveReadLaneFirst` before the existing heap clamp and handle creation. Compute shaders, constant indices, and explicitly non-uniform accesses are unchanged.
 - `crates/victory-gpu/src/shader_cache.rs`: the existing host-settings loop automatically incorporates the new fifth fingerprint word, preventing AMD-workaround DXIL from being confused with translations made with the workaround disabled.
 
-Added source-level tests for AMD-default detection and explicit enable/disable overrides. These tests were authored but not executed. No Windows build, shader validator run, CI run, GPU launch, or hardware measurement was performed.
+Added source-level tests for AMD-default detection, explicit enable/disable overrides, and the scalarization predicate (AMD-only, pixel-only, dynamic-only, and never for explicitly non-uniform indices). These tests were authored but not executed. No Windows build, shader validator run, CI run, GPU launch, or hardware measurement was performed.
 
 **Reference-driven compatibility warning:** the larp-amd README explicitly lists RX 5000/Vega/GTX 10 as unsupported by its current mesh-shader-dependent path. Therefore this pixel-index workaround does not solve the RX 5700 XT target. BrokeBoys still needs a real mesh-workload fallback (or a clear fail-closed unsupported report) as part of legacy readiness. Do not infer RX 5000 support from this change. The original SM 6.6 renderer remains unchanged, and the unfinished Legacy selector remains disabled.
 
