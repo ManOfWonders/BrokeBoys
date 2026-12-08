@@ -594,7 +594,7 @@ impl HostPipeline {
             }
             bound.push(stage);
         }
-        let (root, root_blob) = match root_signature(&host.device, &params, &samplers, compute.is_some()) {
+        let (root, root_blob) = match root_signature(&host.device, &params, &samplers, compute.is_some(), true) {
             Ok(root) => root,
             Err(e) => {
                 tracing::warn!(error = %e, ?shaders, "host root signature refused");
@@ -1063,11 +1063,76 @@ pub(crate) fn runtime_refuses(flags: D3D12_ROOT_SIGNATURE_FLAGS) -> Option<Strin
     }
 }
 
+/// Appends the remap root SRV and the three typed descriptor tables for a
+/// legacy shader generation. `ranges` owns the boxed range descriptors for
+as long as the root signature is serialized.
+#[allow(dead_code)]
+fn append_legacy_root_parameters(
+    params: &mut Vec<D3D12_ROOT_PARAMETER1>,
+    ranges: &mut Vec<Box<D3D12_DESCRIPTOR_RANGE1>>,
+    bindings: &victory_shader::emit::LegacyShaderBindings,
+    allocation: crate::descriptor::legacy::LegacyRootParameterPlan,
+    visibility: D3D12_SHADER_VISIBILITY,
+) -> Option<()> {
+    if u32::try_from(params.len()).ok()? != allocation.remap_root_srv
+        || allocation.parameter_count != crate::descriptor::legacy::LegacyRootParameterPlan::PARAMETER_COUNT
+        || allocation.dword_cost != crate::descriptor::legacy::LegacyRootParameterPlan::DWORD_COST
+    {
+        return None;
+    }
+    params.push(D3D12_ROOT_PARAMETER1 {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                ShaderRegister: bindings.remap_register,
+                RegisterSpace: bindings.remap_space,
+                Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
+            },
+        },
+        ShaderVisibility: visibility,
+    });
+    for (index, (table, range_type, parameter_index)) in [
+        (bindings.tables[0], D3D12_DESCRIPTOR_RANGE_TYPE_CBV, allocation.cbv_table),
+        (bindings.tables[1], D3D12_DESCRIPTOR_RANGE_TYPE_SRV, allocation.srv_table),
+        (bindings.tables[2], D3D12_DESCRIPTOR_RANGE_TYPE_UAV, allocation.uav_table),
+    ].into_iter().enumerate() {
+        if u32::try_from(params.len()).ok()? != parameter_index
+            || table.count == 0
+            || table.register.checked_add(table.count - 1).is_none()
+        {
+            return None;
+        }
+        ranges.push(Box::new(D3D12_DESCRIPTOR_RANGE1 {
+            RangeType: range_type,
+            NumDescriptors: table.count,
+            BaseShaderRegister: table.register,
+            RegisterSpace: table.space,
+            Flags: D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE
+                | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE,
+            OffsetInDescriptorsFromTableStart: 0,
+        }));
+        let range: *const D3D12_DESCRIPTOR_RANGE1 = &**ranges.last()?;
+        params.push(D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE1 {
+                    NumDescriptorRanges: 1,
+                    pDescriptorRanges: range,
+                },
+            },
+            ShaderVisibility: visibility,
+        });
+        let _ = index;
+    }
+    Some(())
+}
+
 fn root_signature(
     device: &ID3D12Device,
     params: &[D3D12_ROOT_PARAMETER1],
     samplers: &[D3D12_STATIC_SAMPLER_DESC],
     compute: bool,
+    directly_indexed: bool,
 ) -> windows::core::Result<(ID3D12RootSignature, Vec<u8>)> {
     let input = if compute {
         D3D12_ROOT_SIGNATURE_FLAG_NONE
@@ -1082,7 +1147,7 @@ fn root_signature(
                 pParameters: params.as_ptr(),
                 NumStaticSamplers: samplers.len() as u32,
                 pStaticSamplers: samplers.as_ptr(),
-                Flags: input | DIRECTLY_INDEXED,
+                Flags: input | if directly_indexed { DIRECTLY_INDEXED } else { D3D12_ROOT_SIGNATURE_FLAG_NONE },
             },
         },
     };
