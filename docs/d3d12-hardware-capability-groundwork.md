@@ -621,3 +621,10 @@ Code commits: `8850b43756af6e629b042db10de6b56e2ceb2010`, `6f1f276044a22adc6eb39
 - Source-level validation correction; no build or test was executed.
 
 Code commit: `da4c626aae35ddbf52948a05bce4be24cae63e36`.
+
+### Empty shader-stage binding regression coverage (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: expanded the shared-remap two-stage regression case with a third stage containing no dynamic heap operations. It verifies that the empty stage receives a valid zero-operation binding contract while sharing the same generation's typed tables and remap root.
+- Test authored but not executed.
+
+Code commit: `c03f7300f6eef3677d94e903ba9338b8ab3459e8`.
