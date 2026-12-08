@@ -398,17 +398,11 @@ impl LegacyShaderBindings {
         if self.source_count == 0
             || operations.is_empty()
             || operations.len() != self.operations.len()
-            || self.source_count.checked_sub(1)
-                .and_then(|last| last.checked_add(0))
-                .is_none()
         {
             return false;
         }
-        let last_source_word = match self.source_count.checked_sub(1)
-            .and_then(|last| last.checked_add(0))
-        {
-            Some(last) => last,
-            None => return false,
+        let Some(last_source_word) = self.source_count.checked_sub(1) else {
+            return false;
         };
         for binding in &self.operations {
             let Ok(index) = usize::try_from(binding.operation_index) else { return false };
@@ -422,7 +416,7 @@ impl LegacyShaderBindings {
             {
                 return false;
             }
-            let expected_class = match operation.props.0 & 0xFF {
+            let expected_class = match operation.props.0 {
                 13 => 0, // CBV
                 11 => 1, // SRV
                 0x100B => 2, // UAV
@@ -3352,4 +3346,76 @@ mod barycentric_tests {
         let words = [0xC812_0000, e0, e1, S_ENDPGM];
         assert!(pixel(&words, PERSP_CENTER).is_err());
     }
+    #[test]
+    fn legacy_shader_bindings_require_complete_typed_operation_coverage() {
+        use super::{HostHeapOperation, LegacyDescriptorBinding, LegacyShaderBindings};
+
+        let operations = [
+            HostHeapOperation { sampler: false, nonuniform: false, bounded: false, props: (11, 0) },
+            HostHeapOperation { sampler: false, nonuniform: true, bounded: false, props: (13, 0) },
+            HostHeapOperation { sampler: false, nonuniform: false, bounded: true, props: (0x100B, 0) },
+        ];
+        let binding = |operation_index, word_offset, resource_class| LegacyDescriptorBinding {
+            operation_index,
+            word_offset,
+            table_register: 0,
+            table_count: 4,
+            table_space: 7,
+            resource_class,
+        };
+        let valid = LegacyShaderBindings {
+            source_count: 16,
+            remap_register: 0,
+            remap_space: 8,
+            operations: vec![binding(0, 0, 1), binding(1, 16, 0), binding(2, 32, 2)],
+        };
+        assert!(valid.is_well_formed(&operations));
+
+        let mut missing = valid.clone();
+        missing.operations.pop();
+        assert!(!missing.is_well_formed(&operations));
+
+        let mut duplicate = valid.clone();
+        duplicate.operations[2].operation_index = 1;
+        assert!(!duplicate.is_well_formed(&operations));
+
+        let mut wrong_class = valid.clone();
+        wrong_class.operations[0].resource_class = 0;
+        assert!(!wrong_class.is_well_formed(&operations));
+
+        let mut overflow = valid.clone();
+        overflow.operations[0].word_offset = u32::MAX;
+        assert!(!overflow.is_well_formed(&operations));
+
+        let mut empty_snapshot = valid.clone();
+        empty_snapshot.source_count = 0;
+        assert!(!empty_snapshot.is_well_formed(&operations));
+    }
+
+    #[test]
+    fn legacy_shader_bindings_reject_sampler_operations_until_sampler_tables_exist() {
+        use super::{HostHeapOperation, LegacyDescriptorBinding, LegacyShaderBindings};
+
+        let operations = [HostHeapOperation {
+            sampler: true,
+            nonuniform: false,
+            bounded: false,
+            props: (0, 0),
+        }];
+        let bindings = LegacyShaderBindings {
+            source_count: 1,
+            remap_register: 0,
+            remap_space: 8,
+            operations: vec![LegacyDescriptorBinding {
+                operation_index: 0,
+                word_offset: 0,
+                table_register: 0,
+                table_count: 1,
+                table_space: 7,
+                resource_class: 1,
+            }],
+        };
+        assert!(!bindings.is_well_formed(&operations));
+    }
+
 }
