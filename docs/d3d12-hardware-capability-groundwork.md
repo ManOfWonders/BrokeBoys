@@ -478,3 +478,11 @@ Code commits: `df99de3a825344e6f1c9ca4237cc23a783e41137` (generation owner type)
 - The retention hook is not yet called by a Legacy draw path because pipeline translation and command-list binding are still not integrated. No runtime test, Rust build, Windows build, or GPU validation was performed.
 
 Code commits: `770753bfdda86df0d2ad71a332eaa4b60794d894`, `39eaafdb02ca1aca40b3ac6ff96281a38dd3ac00`, `c9405be45eacd7bfb6bd20f04638fea687179c54`, and `6518124512f7ce26ea8b96ef98102fa5927bda18`.
+
+### Command-list binding and generation retention hooks (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/host.rs`: added graphics and compute binding helpers for a `LegacyShaderGeneration`. They bind the resource heap, set the remap buffer as a root SRV, and set CBV/SRV/UAV root descriptor tables at the generation's typed heap offsets. Before binding, they validate remap/source-count agreement, typed table counts, and root-parameter allocation metadata. Dynamic samplers remain unsupported and are rejected earlier by generation planning.
+- `crates/victory-gpu/src/host.rs`: added `HostList::bind_legacy_graphics_generation` and `bind_legacy_compute_generation`. These record the bindings through the list's barrier-aware `Rec` wrapper and retain the `Arc<LegacyShaderGeneration>` only after successful binding. The generation is released by `HostList::reset`, after all submissions using that list have completed.
+- These are callable native binding primitives, but no pipeline currently supplies a legacy root signature or invokes them. The runtime still translates/caches the original SM 6.6 shader; the Legacy selector remains disabled. No Windows build, command-list validation, or GPU test was run.
+
+Code commits: `9e61043982f621829e7c8d63c78218d3a96cf799` and `e1c781f5eae6160258ec02396729ff4c48351c36`.
