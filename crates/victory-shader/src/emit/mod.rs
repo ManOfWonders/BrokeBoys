@@ -368,6 +368,9 @@ pub struct LegacyDescriptorBinding {
     pub table_register: u32,
     /// Number of descriptors in that typed table (including typed null at zero).
     pub table_count: u32,
+    /// Class-local descriptor index of the shape-compatible null for this
+    /// operation. It is used for out-of-range source slots and corrupt remaps.
+    pub typed_null_index: u32,
     /// Register space of the typed descriptor table.
     pub table_space: u32,
     /// 0 = CBV, 1 = SRV, 2 = UAV.
@@ -431,6 +434,7 @@ impl LegacyShaderBindings {
             if operation.sampler
                 || binding.resource_class > 2
                 || binding.table_count == 0
+                || binding.typed_null_index >= binding.table_count
                 || binding.table_register.checked_add(binding.table_count - 1).is_none()
                 || binding.word_offset.checked_add(last_source_word)
                     .and_then(|word| word.checked_mul(4)).is_none()
