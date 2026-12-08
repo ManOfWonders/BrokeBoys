@@ -631,7 +631,24 @@ impl HostPipeline {
             }
             bound.push(stage);
         }
-        let (root, root_blob) = match root_signature(&host.device, &params, &samplers, compute.is_some(), true) {
+        let legacy_root = if let Some(bindings) = legacy_bindings {
+            let cost = root_parameter_dword_cost(&params)?;
+            let allocation = crate::descriptor::legacy::LegacyRootParameterPlan::checked(
+                u32::try_from(params.len()).ok()?,
+                cost,
+            )?;
+            append_legacy_root_parameters(
+                &mut params,
+                &mut ranges,
+                bindings,
+                allocation,
+                D3D12_SHADER_VISIBILITY_ALL,
+            )?;
+            Some(allocation)
+        } else {
+            None
+        };
+        let (root, root_blob) = match root_signature(&host.device, &params, &samplers, compute.is_some(), legacy_bindings.is_none()) {
             Ok(root) => root,
             Err(e) => {
                 tracing::warn!(error = %e, ?shaders, "host root signature refused");
@@ -639,13 +656,14 @@ impl HostPipeline {
             }
         };
         let code = |i: usize| {
-            stages.get(i).and_then(|(s, _)| s.translated()).map_or(
-                D3D12_SHADER_BYTECODE::default(),
-                |t| D3D12_SHADER_BYTECODE {
-                    pShaderBytecode: t.host.dxil.as_ptr().cast(),
-                    BytecodeLength: t.host.dxil.len(),
-                },
-            )
+            let translated = match legacy_translations {
+                Some(translations) => translations.get(i).map(Arc::as_ref),
+                None => stages.get(i).and_then(|(shader, _)| shader.translated()),
+            };
+            translated.map_or(D3D12_SHADER_BYTECODE::default(), |t| D3D12_SHADER_BYTECODE {
+                pShaderBytecode: t.host.dxil.as_ptr().cast(),
+                BytecodeLength: t.host.dxil.len(),
+            })
         };
         if compute.is_some() {
             let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
@@ -677,6 +695,7 @@ impl HostPipeline {
                 mesh: false,
                 pso,
                 root,
+                legacy_root,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
@@ -1161,6 +1180,26 @@ fn append_legacy_root_parameters(
         });
     }
     Some(())
+}
+
+/// Computes the D3D12 root-signature DWORD cost for the parameters
+/// already emitted by the original pipeline builder.
+fn root_parameter_dword_cost(params: &[D3D12_ROOT_PARAMETER1]) -> Option<u32> {
+    params.iter().try_fold(0u32, |cost, parameter| {
+        let add = if parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS {
+            unsafe { parameter.Anonymous.Constants.Num32BitValues }
+        } else if parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE {
+            1
+        } else if parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_CBV
+            || parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_SRV
+            || parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_UAV
+        {
+            2
+        } else {
+            return None;
+        };
+        cost.checked_add(add)
+    })
 }
 
 fn root_signature(
