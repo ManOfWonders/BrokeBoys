@@ -1462,6 +1462,9 @@ pub(crate) struct HostList {
     prelude: OnceLock<Option<Prelude>>,
     /// The pipelines the list binds, for reports of slow submissions.
     pipelines: std::sync::Arc<Mutex<std::collections::BTreeSet<String>>>,
+    /// Immutable legacy descriptor generations named by this list. Retained
+    /// until reset, which occurs only after every submission of the list ends.
+    legacy_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>>> ,
     /// What its indirect executions ran, for the report of a removed device.
     #[cfg(feature = "diagnostics")]
     indirects: indirects::Shared,
@@ -4405,6 +4408,7 @@ impl Host {
                 twins: Mutex::default(),
                 prelude,
                 pipelines,
+                legacy_generations: Mutex::default(),
                 #[cfg(feature = "diagnostics")]
                 indirects,
                 budget: OnceLock::new(),
@@ -6694,6 +6698,7 @@ impl HostList {
         self.states.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.twins.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.pipelines.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.legacy_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
         self.indirects.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
@@ -6727,6 +6732,20 @@ impl HostList {
         }
         #[cfg(feature = "diagnostics")]
         crate::copystat::add(crate::copystat::C::ResetNs, started.elapsed().as_nanos() as u64);
+    }
+
+    /// Keeps a legacy shader generation alive through every submission
+    /// recorded on this list. Duplicate references to the same generation
+    /// are stored once; reset releases them only after GPU completion.
+    #[allow(dead_code)]
+    pub(crate) fn keep_legacy_generation(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>,
+    ) {
+        let mut kept = self.legacy_generations.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
+            kept.push(generation);
+        }
     }
 
     /// Something changed in this list that bringing a draw's textures and
