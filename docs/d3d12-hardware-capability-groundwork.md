@@ -590,3 +590,10 @@ Code commits: `86d592bb56c3cef985db90b46ee78d72011da289`, `21dfebb720756b717e6dd
 - Documentation-only clarification; no tests or builds were run.
 
 Code commits: `8c5c896a6e2a367065227937c56b88817a53eb23` and `445a7b95dda236b496dbe64a7e486692e87a8e60`.
+
+### Regression coverage for shape-specific null catalogues (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: extended the complete shader-operation plan test to assert that the emitted binding selects the exact null entry matching its descriptor kind and full shape. A cloned plan with that required null removed is now asserted malformed.
+- Test authored only; not executed.
+
+Code commit: `bc65ef9c11e52895a4483db37f34147f4319cb14`.
