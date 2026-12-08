@@ -3802,6 +3802,102 @@ impl HostHeap {
         })?
     }
 
+    /// Builds the resource heap, operation remap upload, and shader binding
+    /// contract under one descriptor-write barrier. This is the required
+    /// atomic path: the resource descriptors and remap words must describe
+    /// exactly the same title heap snapshot.
+    #[allow(dead_code)]
+    pub(crate) fn build_legacy_shader_generation<'a>(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        sources: &'a [victory_shader::emit::HostHeapOperationSource],
+        contracts: &[(super::legacy::LegacyHeapOperationSignature, super::legacy::LegacyOperationRemapRequest)],
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<LegacyShaderGeneration<'a>> {
+        if self.sampler || operations.is_empty() {
+            return None;
+        }
+        self.with_legacy_source(
+            |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources| {
+                let plan = map.checked_complete_shader_operation_plan(
+                    shapes, raw_shapes, raw_base, source_count, operations, sources,
+                    contracts, register_spaces, reserved_spaces,
+                )?;
+                let shader_bindings = plan.shader_bindings(operations, remap_register, remap_space)?;
+                let remap = LegacyOperationRemapBuffer::upload_shader_plan(&plan, operations)?;
+                let resource_plan = &plan.generation.resources;
+                let total = resource_plan.layout.total();
+                if total == 0 { return None; }
+                let Some(host) = host() else { return None };
+                // SAFETY: this heap is private to the returned immutable generation.
+                let heap = unsafe {
+                    host.device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                        Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                        NumDescriptors: total,
+                        Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                        NodeMask: 0,
+                    })
+                }.ok()?;
+                let destination_start = unsafe { heap.GetCPUDescriptorHandleForHeapStart() };
+                let destination_gpu = unsafe { heap.GetGPUDescriptorHandleForHeapStart() };
+                let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                if step == 0 || self.step == 0 { return None; }
+                let destination = |index: u32| -> Option<D3D12_CPU_DESCRIPTOR_HANDLE> {
+                    let offset = usize::try_from(index.checked_mul(step)?).ok()?;
+                    Some(D3D12_CPU_DESCRIPTOR_HANDLE { ptr: destination_start.ptr.checked_add(offset)? })
+                };
+                let cbv_null = destination(resource_plan.layout.heap_index(super::legacy::DescriptorKind::Cbv, 0)?)?;
+                let cbv_desc = D3D12_CONSTANT_BUFFER_VIEW_DESC::default();
+                unsafe { host.device.CreateConstantBufferView(Some(&cbv_desc), cbv_null) };
+                let srv_null = destination(resource_plan.layout.heap_index(super::legacy::DescriptorKind::Srv, 0)?)?;
+                let srv_desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
+                    Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+                    ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+                    Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+                    Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                        Texture2D: D3D12_TEX2D_SRV { MipLevels: 1, ..Default::default() },
+                    },
+                };
+                unsafe { host.device.CreateShaderResourceView(None::<&ID3D12Resource>, Some(&srv_desc), srv_null) };
+                let uav_null = destination(resource_plan.layout.heap_index(super::legacy::DescriptorKind::Uav, 0)?)?;
+                let uav_desc = null_uav_desc(None);
+                unsafe { host.device.CreateUnorderedAccessView(None::<&ID3D12Resource>, None::<&ID3D12Resource>, Some(&uav_desc), uav_null) };
+                for entry in &resource_plan.copies {
+                    let source_offset = usize::try_from(entry.source_heap_index.checked_mul(self.step)?).ok()?;
+                    let source_handle = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: source_start.ptr.checked_add(source_offset)? };
+                    let target = destination(entry.destination_heap_index)?;
+                    unsafe { host.device.CopyDescriptorsSimple(1, target, source_handle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) };
+                }
+                for null in &resource_plan.nulls {
+                    let target = destination(resource_plan.layout.heap_index(null.kind, null.index)?)?;
+                    match null.kind {
+                        super::legacy::DescriptorKind::Cbv => {
+                            let desc = D3D12_CONSTANT_BUFFER_VIEW_DESC::default();
+                            unsafe { host.device.CreateConstantBufferView(Some(&desc), target) };
+                        }
+                        super::legacy::DescriptorKind::Srv => {
+                            let desc = legacy_null_srv_desc(null.shape)?;
+                            unsafe { host.device.CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), target) };
+                        }
+                        super::legacy::DescriptorKind::Uav => {
+                            let desc = legacy_null_uav_desc(null.shape)?;
+                            unsafe { host.device.CreateUnorderedAccessView(None::<&ID3D12Resource>, None::<&ID3D12Resource>, Some(&desc), target) };
+                        }
+                        super::legacy::DescriptorKind::Sampler => return None,
+                    }
+                }
+                crate::host::name(&heap, || "legacy typed resource descriptor generation".to_owned());
+                let resource_generation = LegacyResourceGeneration {
+                    heap, gpu: destination_gpu, layout: resource_plan.layout, _resources: resources,
+                };
+                Some(LegacyShaderGeneration { resources: resource_generation, remap, plan, shader_bindings })
+            },
+        )?
+    }
+
     /// Builds an immutable shader-visible CBV/SRV/UAV heap from one
     /// coherent source snapshot. Every typed range is populated with the
     /// planned source copies and every shape-specific null is explicitly
