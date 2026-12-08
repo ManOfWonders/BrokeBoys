@@ -566,3 +566,11 @@ Code commit: `c80c1a47a3f3480c549b055ce8098726b0dcda12`.
 - The new constructor is not yet invoked by the runtime pipeline cache or draw/dispatch path. No descriptor generation is selected at draw time yet, and no Windows build, PSO creation, DXIL validation, or GPU test was run.
 
 Code commits: `1fd0b9e6642e39433e3e6c345695cc436c6535e0`, `1e36f106e64cb5b458c05899a91720386ddf4336`, `d2031818891118d12809d3a6b10a3cbccbe3413f`, `85ffd2820e2cff76abcf47ce94311d506eff9f8d`, and `c80c1a47a3f3480c549b055ce8098726b0dcda12`.
+
+### Stage inventory retained by the native descriptor generation (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/host.rs`: `LegacyShaderGeneration` now owns the complete `LegacyPipelineHeapOperations` inventory in addition to the remap plan and typed resource heap. The builder accepts the validated pipeline-wide inventory as one object rather than separate operation/source slices, preserving stage boundaries through generation construction.
+- Added `LegacyShaderGeneration::stage_bindings`, which projects a validated stage-local `LegacyShaderBindings` contract from the exact generation's retained inventory and remap plan. This removes the need for callers to reconstruct or separately retain stage ranges and helps prevent mismatching stage operation indices with another generation's remap offsets.
+- This completes the generation-to-stage binding metadata handoff, but it still does not call the second-pass translator or pipeline constructor from the runtime draw path. Tests/builds were not run.
+
+Code commits: `a1b389dbe9e44799690d6f343ec84e5d762375f4` and `ee404bea1cfd9102cab97628f3113c17468530c5`.
