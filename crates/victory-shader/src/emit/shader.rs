@@ -629,7 +629,7 @@ impl Shader {
 
     /// Loads an operation-specific remap and creates its legacy
     /// descriptor-table handle. Invalid source slots and corrupt/out-of-range
-    /// remap entries resolve to class-local descriptor zero (the typed null).
+    /// remap entries resolve to the operation's shape-compatible typed null.
     ///
     /// `table_count` is the number of descriptors in this typed table;
     /// `table_register` is its first shader register. The remap values are
