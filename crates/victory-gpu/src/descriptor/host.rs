@@ -253,7 +253,7 @@ fn legacy_table_handles(
     let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     if step == 0 { return None; }
     let kinds = [super::legacy::DescriptorKind::Cbv, super::legacy::DescriptorKind::Srv, super::legacy::DescriptorKind::Uav];
-    let mut handles = [D3D12_GPU_DESCRIPTOR_HANDLE::default(); 3];
+    let mut handles = [D3D12_GPU_DESCRIPTOR_HANDLE { ptr: 0 }; 3];
     for index in 0..3 {
         let kind = kinds[index];
         let table = generation.shader_bindings.tables[index];
