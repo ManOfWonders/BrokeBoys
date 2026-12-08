@@ -1333,6 +1333,59 @@ impl LegacyCompleteShaderOperationPlan<'_> {
         }
         true
     }
+
+    /// Converts this GPU-planned generation into the shader crate's
+    /// second-pass binding contract. The shader register base for each typed
+    /// table is zero; heap_base remains a descriptor-heap offset and is used
+    /// only by the native descriptor-copy/root-table setup. The remap buffer
+    /// is a root SRV in the explicitly supplied register/space.
+    pub(crate) fn shader_bindings(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        if !self.is_well_formed(operations) {
+            return None;
+        }
+        let mut bindings = Vec::with_capacity(operations.len());
+        for (operation_index, operation) in operations.iter().enumerate() {
+            // Samplers use a separate heap and are deliberately rejected
+            // until the second-pass sampler-table emitter is integrated.
+            if operation.sampler {
+                return None;
+            }
+            let resource_class = match operation.props.0 {
+                13 => 0, // CBV
+                11 => 1, // SRV
+                0x100B => 2, // UAV
+                _ => return None,
+            };
+            let kind = match resource_class {
+                0 => DescriptorKind::Cbv,
+                1 => DescriptorKind::Srv,
+                2 => DescriptorKind::Uav,
+                _ => return None,
+            };
+            let table = self.tables.binding(kind)?;
+            let word_offset = self.operation_word_offsets.get(operation_index).copied().flatten()?;
+            bindings.push(victory_shader::emit::LegacyDescriptorBinding {
+                operation_index: u32::try_from(operation_index).ok()?,
+                word_offset,
+                table_register: 0,
+                table_count: table.descriptor_count,
+                table_space: table.register_space,
+                resource_class,
+            });
+        }
+        let shader_bindings = victory_shader::emit::LegacyShaderBindings {
+            source_count: self.source_count,
+            remap_register,
+            remap_space,
+            operations: bindings,
+        };
+        shader_bindings.is_well_formed(operations).then_some(shader_bindings)
+    }
 }
 
 /// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
