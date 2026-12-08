@@ -195,6 +195,29 @@ impl Shader {
 
 #[cfg(windows)]
 impl Shader {
+    /// Translates this shader for one immutable legacy descriptor generation.
+    /// Unlike the ordinary translation, this result is intentionally not stored
+    /// in the shader-wide OnceLock: remap offsets and typed-table bounds belong
+    /// to the exact generation that will be bound with its pipeline variant.
+    pub(crate) fn translated_legacy(
+        &self,
+        bindings: &victory_shader::emit::LegacyShaderBindings,
+    ) -> Option<Translated> {
+        let _translation = crate::timeline::span("pipeline: translate a legacy shader generation");
+        match translate_legacy(&self.container, bindings) {
+            Ok(translated) => Some(translated),
+            Err(error) => {
+                tracing::warn!(
+                    stage = self.stage,
+                    hash = %self.hash,
+                    error = %error,
+                    "legacy shader generation does not translate"
+                );
+                None
+            }
+        }
+    }
+
     /// The console programs of the container; `None` if they are not known.
     pub(crate) fn programs(&self) -> Option<Vec<victory_shader::NativeProgram>> {
         use victory_shader::{Container, FourCC};
