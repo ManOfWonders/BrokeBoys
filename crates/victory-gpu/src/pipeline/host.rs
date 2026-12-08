@@ -1091,11 +1091,11 @@ fn append_legacy_root_parameters(
         },
         ShaderVisibility: visibility,
     });
-    for (index, (table, range_type, parameter_index)) in [
+    for (table, range_type, parameter_index) in [
         (bindings.tables[0], D3D12_DESCRIPTOR_RANGE_TYPE_CBV, allocation.cbv_table),
         (bindings.tables[1], D3D12_DESCRIPTOR_RANGE_TYPE_SRV, allocation.srv_table),
         (bindings.tables[2], D3D12_DESCRIPTOR_RANGE_TYPE_UAV, allocation.uav_table),
-    ].into_iter().enumerate() {
+    ] {
         if u32::try_from(params.len()).ok()? != parameter_index
             || table.count == 0
             || table.register.checked_add(table.count - 1).is_none()
@@ -1122,7 +1122,6 @@ fn append_legacy_root_parameters(
             },
             ShaderVisibility: visibility,
         });
-        let _ = index;
     }
     Some(())
 }
