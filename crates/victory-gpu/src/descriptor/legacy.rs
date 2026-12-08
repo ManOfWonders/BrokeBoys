@@ -1359,6 +1359,7 @@ impl LegacyPipelineHeapOperations {
                 word_offset,
                 table_register: 0,
                 table_count: table.descriptor_count,
+                typed_null_index: self.typed_null_index(global_index)?,
                 table_space: table.register_space,
                 resource_class,
             });
@@ -1426,6 +1427,17 @@ pub(crate) struct LegacyCompleteShaderOperationPlan {
 }
 
 impl LegacyCompleteShaderOperationPlan {
+    /// Finds the exact shape-compatible null descriptor reserved for one
+    /// operation's remap contract. A generic per-class null is not safe for
+    /// texture/buffer dimensions that differ between shader operations.
+    fn typed_null_index(&self, operation_index: usize) -> Option<u32> {
+        let remap_index = usize::try_from(self.operation_to_remap.get(operation_index).copied().flatten()?).ok()?;
+        let request = self.generation.remaps.entries.get(remap_index)?.request;
+        self.generation.resources.nulls.iter()
+            .find(|entry| entry.kind == request.kind && entry.shape == request.shape)
+            .map(|entry| entry.index)
+    }
+
     /// Revalidates the combined contract at the point a future pipeline or
     /// command-binding consumer takes ownership. This catches accidental
     /// mutation or mixing of operation metadata, remap offsets and tables.
@@ -1537,6 +1549,7 @@ impl LegacyCompleteShaderOperationPlan {
                 word_offset,
                 table_register: 0,
                 table_count: table.descriptor_count,
+                typed_null_index: self.typed_null_index(operation_index)?,
                 table_space: table.register_space,
                 resource_class,
             });
