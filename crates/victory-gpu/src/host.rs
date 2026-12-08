@@ -6748,6 +6748,32 @@ impl HostList {
         }
     }
 
+    /// Binds a legacy resource generation for graphics work and retains it
+    /// until this list has completed every submission that can reference it.
+    #[allow(dead_code)]
+    pub(crate) fn bind_legacy_graphics_generation(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>,
+        root: crate::descriptor::legacy::LegacyRootParameterPlan,
+    ) -> Option<()> {
+        crate::descriptor::host::bind_legacy_graphics(&*self.list, &generation, root)?;
+        self.keep_legacy_generation(generation);
+        Some(())
+    }
+
+    /// Binds a legacy resource generation for compute work and retains it
+    /// until this list has completed every submission that can reference it.
+    #[allow(dead_code)]
+    pub(crate) fn bind_legacy_compute_generation(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>,
+        root: crate::descriptor::legacy::LegacyRootParameterPlan,
+    ) -> Option<()> {
+        crate::descriptor::host::bind_legacy_compute(&*self.list, &generation, root)?;
+        self.keep_legacy_generation(generation);
+        Some(())
+    }
+
     /// Something changed in this list that bringing a draw's textures and
     /// buffers up to date depends on: a texture's state, a twin, what was
     /// refreshed.
