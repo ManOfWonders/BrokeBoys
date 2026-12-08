@@ -460,3 +460,12 @@ Code commits: `f74fca391ccb05e09e2d430c496e7c23bcfd8bbb`, `68d780dd9c26b6e95c0a2
 - This helper is deliberately not wired into `HostPipeline::new`: the runtime still only caches/translates the original SM 6.6 shader and has no coherent per-generation pipeline variant or command-list binding. Legacy root signatures must be created with direct indexing disabled, but the existing pipeline path remains unchanged. The new test was authored but not executed; no Windows build or GPU test was run.
 
 Code commits: `bed68fbb197651c6bab4fe7f9ab37a3fb551a16a`, `a44e5f8c431c5c29b8c21bbdd3a9d21d23ab0b8f`, and `b665cc7704056cc43ad10bb2eb986f5a241bd2f1`.
+
+### Atomic legacy shader-generation construction (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/host.rs`: added `LegacyShaderGeneration` and `HostHeap::build_legacy_shader_generation`. Under one `with_legacy_source` write barrier, the method captures the descriptor class/raw-twin/shape/resource snapshot, builds the provenance-complete operation plan, derives the shader binding contract, uploads that exact plan's remap buffer, creates the shader-visible typed CBV/SRV/UAV heap, initializes typed nulls, copies the planned source descriptors, and transfers the cloned resource holds into the returned generation.
+- The returned object keeps the resource heap, remap upload, CPU plan, and shader binding contract together. This avoids independently capturing a second descriptor snapshot for the remap and typed heap, which could otherwise pair mismatched descriptor contents.
+- This builder is not yet called by the pipeline or command-list runtime. Root-signature integration, SetDescriptorHeaps/root-table/root-SRV calls, sampler generation support, and submission-safe retirement remain outstanding. Dynamic sampler operations are rejected by the current shader binding conversion.
+- Source code was reviewed only. No Rust build, Windows build, descriptor-copy test, or GPU execution was run.
+
+Code commits: `df99de3a825344e6f1c9ca4237cc23a783e41137` (generation owner type) and `7e1f5ab3bb79a5499cd5da22fa72fca266aa478a` (atomic builder).
