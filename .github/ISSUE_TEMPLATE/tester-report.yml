@@ -1,0 +1,130 @@
+name: Tester report
+description: Report a reproducible BrokeBoys runtime, graphics, compatibility, or memory issue.
+title: "[Tester report] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report only builds identified by a commit SHA. Legacy D3D12 is not available yet; do not select it.
+        Inspect logs and remove account names, personal paths, machine names, tokens, and unrelated private data before attaching anything. Never attach game files or executables.
+  - type: input
+    id: commit
+    attributes:
+      label: BrokeBoys commit SHA
+      placeholder: Full commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build type
+      options:
+        - diag
+        - release
+        - Other / unknown
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows edition and build
+      placeholder: e.g. Windows 11 24H2, OS build ...
+    validations:
+      required: true
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU model
+    validations:
+      required: true
+  - type: input
+    id: ram
+    attributes:
+      label: Installed system RAM
+      placeholder: e.g. 16 GB
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Exact GPU model
+      placeholder: Include board/model if known
+    validations:
+      required: true
+  - type: input
+    id: vram
+    attributes:
+      label: Dedicated VRAM
+      placeholder: e.g. 8 GB
+    validations:
+      required: true
+  - type: input
+    id: driver
+    attributes:
+      label: GPU driver version
+    validations:
+      required: true
+  - type: dropdown
+    id: path
+    attributes:
+      label: D3D12 path
+      options:
+        - Auto
+        - Original
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: cache
+    attributes:
+      label: Shader/pipeline cache state
+      options:
+        - Cold / first launch
+        - Warm / later launch
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: What happened?
+      options:
+        - Does not launch
+        - Crash or device removed
+        - Black screen or rendering corruption
+        - Distant objects flicker
+        - Indoor lighting issue
+        - Textures appear late or missing
+        - Stutter or pipeline compilation
+        - Memory use grows unexpectedly
+        - Frame capture or watchdog issue
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Include the scene, settings, launch switches, and exact environment overrides. Change one setting at a time.
+      placeholder: |
+        1. Launch with ...
+        2. Enter ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected versus actual result
+    validations:
+      required: true
+  - type: textarea
+    id: memory
+    attributes:
+      label: Memory readings (optional)
+      description: Include units and checkpoints (startup, menu, gameplay, 10 min, 30 min).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant sanitized log excerpt
+      description: Remove personal information before pasting. Attach only application logs; no game files, executables, or memory dumps.
