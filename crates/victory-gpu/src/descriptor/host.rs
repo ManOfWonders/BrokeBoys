@@ -241,6 +241,24 @@ pub(crate) struct LegacyShaderGeneration {
     pub(crate) shader_bindings: victory_shader::emit::LegacyShaderBindings,
 }
 
+impl LegacyShaderGeneration {
+    /// Produces the stage-local second-pass binding contract from the exact
+    /// pipeline inventory and remap plan owned by this generation.
+    pub(crate) fn stage_bindings(
+        &self,
+        stage_index: usize,
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        self.pipeline_operations.shader_bindings_for_stage(
+            stage_index,
+            &self.plan,
+            remap_register,
+            remap_space,
+        )
+    }
+}
+
 /// Records the bindings for a resource-only legacy shader generation.
 /// Dynamic samplers are not supported by this path yet; the generation builder
 /// rejects them before this function can be reached.
