@@ -355,3 +355,13 @@ This section continues the permanent change log. The entries below describe code
 ## Change-log policy
 
 Every future meaningful code change in this repository is to be recorded in this document. Each entry should name the affected files or subsystems, explain the behavior added or changed, list tests authored and tests actually executed separately, and state any remaining limitations. README changes should keep the top-level Recent Developments link pointing here. Never report an unrun build, test, or hardware check as successful.
+
+
+### Add controlled tester readiness and AMD reference findings (2026-12-07)
+
+- Added `docs/tester-readiness.md` with release gates, a GPU-family coverage matrix, controlled smoke-test sequence, memory checkpoints, required report fields, privacy rules, and the outstanding Legacy blockers.
+- Added `.github/ISSUE_TEMPLATE/tester-report.yml` so reports capture the exact commit, build type, Windows build, CPU/RAM, GPU/VRAM/driver, selected D3D12 path, cache state, reproduction steps, and sanitized logs.
+- Linked the guide near the top of the main README. This adapts useful operational practices from [iceboerg00/larp-amd](https://github.com/iceboerg00/larp-amd): first-run shader-build expectations, precise hardware/driver reports, issue-ready logs, and GPU-specific changelog discipline.
+- Important compatibility finding: larp-amd's README says RX 5000, Vega, and GTX 10 are unsupported in that implementation because it requires mesh shaders. Its RX 6000-specific AMD fixes therefore do not solve BrokeBoys' RX 5700 XT target. Its descriptor-lifetime and wave-width work are reference material only and must be audited before porting.
+- Tests authored/executed: no code tests were added or run in this documentation-only step. The existing Windows CI workflow has Clippy, default workspace tests, and all-features diagnostics tests, but no successful run for the current branch head has been verified here.
+- Limitation: this prepares the eventual reporting process; it does not complete the Legacy shader pass, native heap/root binding, raw-twin address mapping, mesh fallback, release packaging, or hardware validation. The repository is not yet ready for a Legacy-path tester handoff.
