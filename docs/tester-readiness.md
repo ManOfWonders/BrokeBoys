@@ -1,0 +1,104 @@
+# Tester Readiness and Field Report
+
+> **Status: in progress — not a Legacy-D3D12 tester release.** The Legacy selector is reserved and currently fails closed. Do not use this branch as evidence that RX 5000 / RX 5700 XT, RTX 20-series, or GTX compatibility is complete.
+
+This guide is the field-test contract for the first controlled BrokeBoys test builds. It borrows the practical reporting pattern used by [larp-amd](https://github.com/iceboerg00/larp-amd): state the exact hardware and driver, keep a useful startup log, distinguish first-run shader compilation from later launches, and collect a reproducible report. Its AMD-specific fixes are not assumed to be portable.
+
+## 1. What can be tested now
+
+- Source-level descriptor planning, source provenance, cache preservation, root-signature validation, and memory-residency changes are in progress.
+- The current original SM 6.6 renderer remains the only intended runtime path.
+- `-D3D12Path Auto` or `-D3D12Path Original` may be used only with a build that has passed the Windows CI and build gates below.
+- `-D3D12Path Legacy` is **not implemented**. It must remain disabled and is not a tester option.
+- A passing CI build is not proof of in-game compatibility. Hardware testing is still required.
+
+## 2. Release gates before inviting external testers
+
+| Gate | Required evidence | Current status |
+|---|---|---|
+| Rust quality | Windows CI: workspace Clippy, default tests, diagnostics tests all pass | Not verified for the latest branch head |
+| Build | Release and diagnostics binaries build from the pinned toolchain with locked dependencies | Not verified for the latest branch head |
+| Original-path smoke test | Launch, reach gameplay, render, exit cleanly on a known supported GPU | Not recorded here |
+| Memory baseline | Record process private bytes, system committed memory, dedicated/shared GPU memory at fixed checkpoints | Needs hardware run |
+| Regression checks | Distant objects, indoor lighting, texture streaming, pipeline warm-up, frame capture/watchdog | Needs hardware run |
+| Legacy path | Actual second-pass shader remapping, root/table binding, raw-twin address handling, sampler handling, and fence-retired generation lifetime | Incomplete; do not test |
+| Package | Reproducible build package with matching executable, shaders, scripts, config, and docs | Not verified |
+
+Do not label a build tester-ready until the gates relevant to that build have evidence attached to its commit.
+
+## 3. Hardware coverage matrix
+
+Record the exact adapter name and driver; architecture labels alone are not enough.
+
+| GPU family | Why it matters | Current expectation |
+|---|---|---|
+| AMD RX 5000 / RDNA 1 (including RX 5700 XT) | Primary older-AMD compatibility target | Not supported by the unfinished Legacy path; mesh-shader fallback is still missing |
+| AMD RX 6000 / RDNA 2 | AMD wave behavior and descriptor lifetime coverage | Useful comparison target; no BrokeBoys validation claimed |
+| AMD RX 7000 / RDNA 3 and newer | Modern AMD baseline | Useful comparison target; no BrokeBoys validation claimed |
+| NVIDIA RTX 20-series / Turing | Older D3D12 capability baseline | Not validated |
+| Selected GTX cards | Feature levels vary significantly by model | Must be checked individually; no blanket support claim |
+| Newer SM 6.6-capable cards | Preserve the current high-end direct-indexing path | Original-path regression baseline |
+
+**Reference-repository finding:** larp-amd's README explicitly lists RX 5000, Vega, and GTX 10 as unsupported because its implementation requires mesh shaders. That is an important warning, not a solution for our RDNA1 target. Its RX 6000-specific fixes, wave-width workarounds, and AMD driver behavior must be audited against BrokeBoys' shader translator before any port. See [larp-amd README](https://github.com/iceboerg00/larp-amd#something-goes-wrong) and [its changelog](https://github.com/iceboerg00/larp-amd/blob/main/CHANGELOG.md).
+
+## 4. Controlled smoke-test sequence
+
+Only use a build whose release notes identify the exact commit and whose CI/build status is green.
+
+1. Record Windows version/build, CPU, installed RAM, exact GPU, VRAM, and driver version.
+2. Start with the default `Auto` path. If diagnosing selection only, compare with `Original`; do not select `Legacy`.
+3. Record whether this is the first launch after a shader/cache reset. First-run pipeline compilation can stutter; record duration and whether later launches improve.
+4. Confirm the title reaches its normal menu and gameplay. Record any crash, black frame, device-removed error, or watchdog exit.
+5. Visit one repeatable outdoor scene and observe distant trees, signs, and other far objects.
+6. Enter and leave an indoor area; record lighting changes and whether low-light areas remain visible.
+7. Move into an area with previously unseen textures; record whether textures appear late or remain missing.
+8. If frame capture/recording is part of the test, record whether it triggers the title watchdog. Do not repeatedly reproduce a crash on a system that is unstable.
+9. Record memory at startup, menu, gameplay entry, after 10 minutes, and after 30 minutes if stable. Use the same scene and settings for comparisons.
+10. Exit normally, then relaunch once to distinguish first-run work from persistent regressions.
+
+Do not change several environment variables at once. If an override is needed, record the exact name and value.
+
+## 5. Required report fields
+
+A useful report includes:
+
+- BrokeBoys commit SHA and build type (`diag` or `release`)
+- Windows edition and build
+- CPU model and installed RAM
+- Exact GPU model, dedicated VRAM, and driver version
+- Selected path (`Auto` or `Original`), launch switches, and any environment overrides
+- Whether the shader/pipeline cache was warm or cold
+- Scene/location and concise reproduction steps
+- Expected result versus actual result
+- Approximate time to failure and whether it reproduces after a clean relaunch
+- Memory readings with units and the checkpoint at which each was taken
+- Relevant log excerpt and crash/device-removed code, if present
+
+Use the GitHub **Tester report** issue form. Attach only logs produced by the application and screenshots that do not expose private information.
+
+## 6. Privacy and safe sharing
+
+Before attaching logs, inspect them and remove Windows account names, personal folder names, machine names, email addresses, access tokens, and unrelated file paths. Never attach game files, copyrighted game assets, executables, memory dumps containing personal data, or account credentials. Never run commands or scripts copied from issue comments; only use code reviewed in the repository.
+
+## 7. What the reference project teaches us
+
+The useful transferable practices from larp-amd are operational and diagnostic:
+
+- A quick-start path with explicit first-run shader compilation expectations.
+- Exact hardware/driver reporting and a reproducible log bundle.
+- Changelog entries that identify the affected GPU generation and whether a change was measured by a tester.
+- Careful lifetime handling for descriptor heaps until submitted command lists have completed.
+- AMD-specific wave and shader workarounds treated as narrowly scoped fixes, not universal GPU rules.
+
+We should not copy its RX 6000 workaround blindly or claim its RX 6000+ support covers RX 5000. Our goal still requires a genuine descriptor-table legacy path and a separate mesh fallback.
+
+## 8. Current blocker list
+
+1. Complete the binding-aware second shader translation pass using the immutable descriptor generation.
+2. Remap raw-twin descriptor indices and the separate address/stride metadata safely.
+3. Integrate sampler generation and typed descriptor tables into graphics/compute root signatures and command-list binding.
+4. Retain descriptor/remap/resource generations until the corresponding GPU submission completes.
+5. Implement a supported mesh-shader fallback or explicitly reject workloads that cannot be translated.
+6. Run the Windows CI/build gates, then perform controlled hardware tests on each target GPU family.
+
+Until these are complete, the repository is **not ready for a Legacy-path tester handoff**. This document makes the eventual handoff reproducible; it does not substitute for the missing implementation or hardware evidence.
