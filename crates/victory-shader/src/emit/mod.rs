@@ -417,13 +417,10 @@ impl LegacyShaderBindings {
             return false;
         };
         for (class, table) in self.tables.iter().enumerate() {
-            if table.count == 0 || table.register.checked_add(table.count - 1).is_none() {
-                return false;
-            }
-            if class == 1
-                && table.space == self.remap_space
-                && self.remap_register >= table.register
-                && self.remap_register - table.register < table.count
+            if table.count == 0
+                || table.register.checked_add(table.count - 1).is_none()
+                || table.space == self.remap_space
+                || self.tables[..class].iter().any(|previous| previous.space == table.space)
             {
                 return false;
             }
