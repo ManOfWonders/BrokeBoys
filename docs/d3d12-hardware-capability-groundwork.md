@@ -410,3 +410,12 @@ Reference reviewed: `iceboerg00/larp-amd` main tree `122dec1db720927111fadbdeb67
 - Tests authored in the previous binding-contract change remain in place. No new integration test was executed, and no Rust build, DXIL validator, Windows build, or GPU runtime test was run. The legacy-bound emitter currently handles the established retry forms only; wave64 retry parity and full host integration remain outstanding.
 
 Code commits for this stage: `05f7839db7fd0fdeddeab897e22ad53eb35920d3`, `ef413429625069703f2def27a29a586feeaf0fd2`, `28fd7858a819c5447765a11c909b8b6f003b4d03`, `f68f3c21a03af9bcbbd1f2b22cf059fb79faa9b7`, `9cc2e4afc22fbb787e747861ccbf37981f3a4ff1`, and `6503eefa5c0b46cfe423ba88e2ba71e91b4b710b`.
+
+### GPU-plan to shader-binding bridge (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: added `LegacyCompleteShaderOperationPlan::shader_bindings`. It converts the validated GPU-side generation into the shader crate's immutable `LegacyShaderBindings`, preserving per-operation remap offsets and typed table counts/register spaces. Shader register base is explicitly zero; GPU heap bases remain separate metadata for native heap-copy/root-table setup. Dynamic sampler operations are rejected until their separate second-pass table path exists.
+- Extended `complete_shader_operation_plan_joins_provenance_offsets_and_tables` to cover the conversion, all emitted operation/table fields, shader-side validation, and rejection when the remap root SRV overlaps the typed SRV table register range.
+- Together with the preceding second-pass lowering API, this now provides a source-level route from the GPU planner's complete generation plan to the shader emitter's second-pass binding contract. It is not yet invoked by the runtime pipeline: live descriptor snapshot capture, descriptor heap creation/copying, root-signature construction, SetDescriptorHeaps/root-table binding, remap-root binding, and submission-safe generation retention remain unimplemented.
+- The new regression assertions were authored but not executed. No Rust build, Windows build, DXIL validation, or GPU test was run.
+
+Code commits for this bridge: `4f441fe190ce60f8fb7bbbd94634268f3997bc8e` and `cae0781f0bf1c81e69d85cceb64c42293ebe47c5`.
