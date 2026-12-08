@@ -152,3 +152,5 @@ Each native legacy descriptor generation now owns the pipeline-wide operation/pr
 Legacy shader bindings now carry a shape-compatible typed-null index per operation. Out-of-range source slots and corrupt remap results select that exact null instead of assuming one generic descriptor zero can safely represent every buffer/texture shape. This closes a correctness gap in the fallback path, but does not make Legacy tester-ready; no tests/build/DXIL validation have been executed.
 
 Additional regression coverage now verifies that each operation's binding points to the exact null descriptor matching its complete descriptor shape, and that removing this null makes the plan invalid. The test is authored but has not been executed.
+
+A heap-binding conflict was addressed in the legacy PSO/draw groundwork: legacy pipelines no longer use bounded root SRV/UAV one-view tables allocated in the original title heap. Those root views bind through root descriptors instead, while the original renderer keeps its existing optimization. This is not a substitute for actual generation binding; no build/GPU validation has run.
