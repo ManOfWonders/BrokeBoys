@@ -372,6 +372,10 @@ fn legacy_table_registers_cannot_alias_root_constants_or_views() {
         D3D12_DESCRIPTOR_RANGE_TYPE_CBV, super::USER_DATA_SPACE, 1, 4,
         D3D12_DESCRIPTOR_RANGE_TYPE_CBV, super::USER_DATA_SPACE, 0, 1,
     ));
+    assert!(legacy_register_binding_conflicts(
+        D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 7, 3, 2,
+        D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 7, 4, 1,
+    ));
 }
 
 #[cfg(test)]
