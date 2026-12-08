@@ -2540,6 +2540,16 @@ mod tests {
         // A remap root SRV cannot alias the typed SRV descriptor table.
         assert!(plan.shader_bindings(&operations, 0, 2).is_none());
 
+        let root_params = plan.root_parameters(7, 40).unwrap();
+        assert_eq!(root_params.remap_root_srv, 7);
+        assert_eq!(root_params.cbv_table, 8);
+        assert_eq!(root_params.srv_table, 9);
+        assert_eq!(root_params.uav_table, 10);
+        assert_eq!(root_params.parameter_count, 4);
+        assert_eq!(root_params.dword_cost, 5);
+        assert!(plan.root_parameters(7, 60).is_none());
+        assert!(plan.root_parameters(u32::MAX - 1, 0).is_none());
+
         let mut malformed = plan.clone();
         malformed.operation_word_offsets[0] = Some(1);
         assert!(!malformed.is_well_formed(&operations));
