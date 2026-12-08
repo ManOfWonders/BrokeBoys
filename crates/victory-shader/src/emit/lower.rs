@@ -8152,6 +8152,7 @@ impl<'a> Lower<'a> {
                 bindings.remap_space,
                 binding.table_register,
                 binding.table_count,
+                binding.typed_null_index,
                 binding.table_space,
                 binding.resource_class,
                 nonuniform,
