@@ -160,3 +160,5 @@ An end-to-end `HostPipeline::new_legacy_generation` helper now derives every sta
 The generation-to-stage helper now also verifies that every projected shader contract uses the same remap root register and register space stored with the GPU generation. A mismatched caller cannot silently create shader bytecode that reads a different root SRV binding.
 
 A regression case now includes a graphics pipeline stage with no dynamic descriptor operations, verifying it can still receive a valid empty binding contract while sharing the same legacy generation. The test is authored but not executed.
+
+The remaining runtime blockers are now explicitly documented: the current draw `TablePlan` path still binds static tables through the original host heap; legacy PSOs need a generation-aware cache/lifetime policy; and descriptor operation shape contracts must be discovered from authoritative metadata rather than guessed from resource class. Until these are solved, the native legacy generation/PSO helpers are groundwork only and must not be handed to testers as a functioning renderer.
