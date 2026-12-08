@@ -158,3 +158,5 @@ A heap-binding conflict was addressed in the legacy PSO/draw groundwork: legacy 
 An end-to-end `HostPipeline::new_legacy_generation` helper now derives every stage's binding contract from one retained generation, performs the generation-scoped second translation, creates the legacy PSO, and stores the generation with that PSO. Stages with no dynamic descriptor operations are supported through validated empty contracts. This helper is not yet called by the runtime draw path; descriptor-shape contract discovery and PSO caching remain incomplete. Legacy remains disabled and not tester-ready.
 
 The generation-to-stage helper now also verifies that every projected shader contract uses the same remap root register and register space stored with the GPU generation. A mismatched caller cannot silently create shader bytecode that reads a different root SRV binding.
+
+A regression case now includes a graphics pipeline stage with no dynamic descriptor operations, verifying it can still receive a valid empty binding contract while sharing the same legacy generation. The test is authored but not executed.
