@@ -574,3 +574,12 @@ Code commits: `1fd0b9e6642e39433e3e6c345695cc436c6535e0`, `1e36f106e64cb5b458c05
 - This completes the generation-to-stage binding metadata handoff, but it still does not call the second-pass translator or pipeline constructor from the runtime draw path. Tests/builds were not run.
 
 Code commits: `a1b389dbe9e44799690d6f343ec84e5d762375f4` and `ee404bea1cfd9102cab97628f3113c17468530c5`.
+
+### Shape-compatible null fallback for every shader operation (2026-12-07)
+
+- `crates/victory-shader/src/emit/mod.rs`: `LegacyDescriptorBinding` now carries an explicit class-local `typed_null_index`; binding validation rejects indices outside the operation's typed table.
+- `crates/victory-shader/src/emit/shader.rs` and `emit/lower.rs`: the legacy descriptor-table emitter now uses that operation-specific null index both when the source slot is outside the captured title heap and when a remapped value is outside the typed table. It no longer silently falls back to descriptor zero, which may have an incompatible texture/buffer shape.
+- `crates/victory-gpu/src/descriptor/legacy.rs`: complete plans resolve each operation's null from the exact remap request `(DescriptorKind, LegacyDescriptorShape)`, project it into global and stage-local binding contracts, and reject plans where the matching null is missing or out of table bounds.
+- Added/updated shader binding and emitter assertions for null-index bounds. Tests were authored but not executed; no DXIL validator, Rust build, or GPU test was run.
+
+Code commits: `86d592bb56c3cef985db90b46ee78d72011da289`, `21dfebb720756b717e6ddc6b751a72d6c7d82743`, `370f7c1a74db8e3c5bfcaa076949f4b9debb123b`, `4c7179dc31b492d5f3a5291131b13c7460e2ebce`, `037dbcdb63d73728282bc62c50f4ead3b1ec0482`, `d59279297b53836399986e15b8694a863ca9a4dd`, and `8540b84252e7d0e698f94164b4b679a2fa0adb3b`.
