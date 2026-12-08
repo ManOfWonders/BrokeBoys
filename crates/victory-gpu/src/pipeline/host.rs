@@ -408,6 +408,14 @@ pub(crate) struct HostPipeline {
     pub(crate) state: String,
 }
 
+/// Whether a legacy pipeline can use the requested shader stages.
+/// Mesh shaders require a real mesh-to-compute/vertex fallback; merely
+/// creating a mesh PSO on a mesh-capable adapter does not make this a legacy
+/// renderer. Until that fallback exists, reject mesh stages on every adapter.
+fn legacy_pipeline_stages_supported<'a>(stages: impl IntoIterator<Item = &'a str>) -> bool {
+    !stages.into_iter().any(|stage| stage == "mesh")
+}
+
 /// Logs a pipeline that gets no host pipeline, once per reason.
 fn refuse(reason: &'static str, shaders: &[Arc<Shader>]) -> Option<HostPipeline> {
     static SEEN: std::sync::Mutex<Vec<&str>> = std::sync::Mutex::new(Vec::new());
@@ -467,6 +475,9 @@ impl HostPipeline {
             ordered.extend(find("pixel"));
             ordered
         };
+        if !legacy_pipeline_stages_supported(shaders.iter().map(|shader| shader.stage.as_str())) {
+            return refuse("legacy mesh-shader fallback is not implemented; refusing mesh pipeline", shaders);
+        }
         if ordered.len() != generation.pipeline_operations.stage_ranges.len() {
             return refuse("legacy generation stage inventory does not match pipeline stages", shaders);
         }
@@ -1395,6 +1406,13 @@ mod tests {
     use std::sync::atomic::Ordering;
 
     use super::*;
+
+    #[test]
+    fn legacy_pipeline_stage_gate_rejects_mesh_until_fallback_exists() {
+        assert!(legacy_pipeline_stages_supported(["compute"]));
+        assert!(legacy_pipeline_stages_supported(["vertex", "pixel"]));
+        assert!(!legacy_pipeline_stages_supported(["mesh", "pixel"]));
+    }
 
     #[test]
     fn legacy_table_ranges_reject_aliases_with_root_parameters() {
