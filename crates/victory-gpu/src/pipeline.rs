@@ -243,6 +243,46 @@ fn translate(container: &[u8]) -> Result<Translated, String> {
     })
 }
 
+/// Translates one shader for an immutable legacy descriptor generation.
+/// The resulting DXIL must only be paired with that generation's root signature
+/// and descriptor heap; callers must retain both for every submitted draw.
+#[cfg(windows)]
+fn translate_legacy(
+    container: &[u8],
+    bindings: &victory_shader::emit::LegacyShaderBindings,
+) -> Result<Translated, String> {
+    use victory_shader::{Container, FourCC, HwStage};
+    crate::descriptor::host::probe_view_limit();
+    let parsed = Container::parse(container).map_err(|error| error.to_string())?;
+    let programs = match parsed.part(FourCC::DXIL).or(parsed.part(FourCC::ACCC)) {
+        Some(part) => victory_shader::native_programs(part.data).map_err(|error| error.to_string())?,
+        None => Vec::new(),
+    };
+    let host = victory_shader::emit::translate_with_legacy_bindings(container, bindings)
+        .map_err(|error| error.to_string())?;
+    let stores = programs.is_empty() || programs.iter().any(stores);
+    let threads = programs.iter().find_map(|program| match &program.io {
+        victory_shader::native::StageIo::Cs(cs) if cs.threads.iter().all(|&n| n > 0) => Some(cs.threads),
+        _ => None,
+    });
+    let stores_by_address = programs.is_empty() || programs.iter().any(stores_by_address);
+    let used = programs
+        .into_iter()
+        .find(|program| matches!(program.stage, HwStage::Vs | HwStage::Ps | HwStage::Ms | HwStage::Cs))
+        .map(|program| program.used)
+        .unwrap_or_default();
+    let tables = crate::draw::TablePlan::new(&used, &host.root_indexed_views);
+    Ok(Translated {
+        host,
+        threads,
+        used,
+        tables,
+        stores,
+        stores_by_address,
+        picks: Default::default(),
+    })
+}
+
 /// The compute pipelines of the console's ray-tracing structure builder
 /// (`XboxBvhBuilder.dll`; its programs are the ones with a spilled
 /// user-data table) run **all or none**. Its stages feed each other
