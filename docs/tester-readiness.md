@@ -116,3 +116,7 @@ The new regression tests are authored but have not been run. No build, DXIL vali
 The shader translator now exposes `emit_with_legacy_bindings` for a second pass, and dynamic resource operations can emit remapped typed descriptor-table handles using their original title-side slot values. The GPU planner now has a conversion method that produces the shader-side contract from a validated complete generation plan. Dynamic sampler operations still fail closed.
 
 This is not runtime integration or tester readiness. The pipeline does not yet capture and freeze a live descriptor snapshot, create/copy the native shader-visible resource heap, construct/bind the matching root signature and descriptor tables, bind the remap root SRV, or retain each generation until GPU completion. Legacy mode remains disabled. The new conversion regression assertions and existing shader-contract tests are authored but not executed; no build or GPU validation is claimed.
+
+### Root-signature layout groundwork — 2026-12-07
+
+The GPU-side planner can now assign the four additional root parameters needed by a legacy generation: one root SRV for the remap buffer and three typed descriptor tables. The planner accounts for the five-DWORD cost and rejects layouts exceeding D3D12's 64-DWORD root-signature limit. This is planning data only; the native pipeline root-signature builder and command-list binding do not consume it yet. Legacy remains disabled and is not ready for testers.
