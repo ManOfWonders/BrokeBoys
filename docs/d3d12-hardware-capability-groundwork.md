@@ -614,3 +614,10 @@ Code commits: `a0d8ccd1686297a34982b44f6ca2102228ec5d87` and `0ed5fec62b076b1774
 - The helper is not yet called by `Pending`/the runtime draw path; generation construction still requires explicit operation-shape contracts, and no generation-keyed PSO cache or command-list handoff is wired. Tests/builds were not executed.
 
 Code commits: `8850b43756af6e629b042db10de6b56e2ceb2010`, `6f1f276044a22adc6eb3956d02f8750a4eaf1762`, `516e78ee00ea82fc8a67f92122d79266b32da1b9`, `fb34980a3e52a36c9661bf6044b0890ca59159f1`, and `e4e03491fae66c0af01c806aefacb40cb271e41a`.
+
+### Generation root-register consistency check (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/host.rs`: `LegacyShaderGeneration::stage_bindings` now rejects remap register/space arguments that differ from the values stored in the generation's original shader binding contract. This prevents second-pass stage DXIL from reading a root SRV register/space different from the one the generation was planned to bind.
+- Source-level validation correction; no build or test was executed.
+
+Code commit: `da4c626aae35ddbf52948a05bce4be24cae63e36`.
