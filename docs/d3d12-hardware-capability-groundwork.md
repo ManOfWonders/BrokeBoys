@@ -365,3 +365,11 @@ Every future meaningful code change in this repository is to be recorded in this
 - Important compatibility finding: larp-amd's README says RX 5000, Vega, and GTX 10 are unsupported in that implementation because it requires mesh shaders. Its RX 6000-specific AMD fixes therefore do not solve BrokeBoys' RX 5700 XT target. Its descriptor-lifetime and wave-width work are reference material only and must be audited before porting.
 - Tests authored/executed: no code tests were added or run in this documentation-only step. The existing Windows CI workflow has Clippy, default workspace tests, and all-features diagnostics tests, but no successful run for the current branch head has been verified here.
 - Limitation: this prepares the eventual reporting process; it does not complete the Legacy shader pass, native heap/root binding, raw-twin address mapping, mesh fallback, release packaging, or hardware validation. The repository is not yet ready for a Legacy-path tester handoff.
+
+
+### Strengthen Windows CI with explicit release builds (2026-12-07)
+
+- `.github/workflows/ci.yml`: added a Windows CI job that builds the complete workspace in release mode and builds the `victory` diagnostics executable with the repository's `diag` profile and `diagnostics` feature.
+- Made the aggregate `check` job require this build job alongside Clippy, default tests, and all-features diagnostics tests. This prevents a test-only green result from being treated as sufficient build evidence for a tester package.
+- Tests authored/executed: no Rust tests were added or run in this workflow-edit step. GitHub Actions must execute the updated workflow before its result can be reported; no successful run is claimed here.
+- Limitation: this verifies compilation only. It does not package runtime dependencies, validate a real game launch, test GPU compatibility, or enable the incomplete Legacy renderer.
