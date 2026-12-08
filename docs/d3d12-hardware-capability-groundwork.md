@@ -486,3 +486,10 @@ Code commits: `770753bfdda86df0d2ad71a332eaa4b60794d894`, `39eaafdb02ca1aca40b3a
 - These are callable native binding primitives, but no pipeline currently supplies a legacy root signature or invokes them. The runtime still translates/caches the original SM 6.6 shader; the Legacy selector remains disabled. No Windows build, command-list validation, or GPU test was run.
 
 Code commits: `9e61043982f621829e7c8d63c78218d3a96cf799` and `e1c781f5eae6160258ec02396729ff4c48351c36`.
+
+### Owned-plan lifetime correction (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs` and `crates/victory-gpu/src/descriptor/host.rs`: completed the transition from borrowed provenance to owned `LegacyCompleteShaderOperationPlan` values, including the remap-upload API signature. This lets a generation outlive the translated shader object while retaining its own provenance records.
+- Corrected the final stale lifetime annotation in `checked_complete_shader_operation_plan` after source review. This is a compile-oriented correction; no build or tests were executed.
+
+Code commits: `997c05d7e56d661e215a120a439c2313c946eb96` and `744a6626b77d651382bb5d3eaae2bed8bcc169a9`.
