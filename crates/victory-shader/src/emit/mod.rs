@@ -590,6 +590,21 @@ pub fn translate_with_legacy_bindings(
     container: &[u8],
     bindings: &LegacyShaderBindings,
 ) -> Result<HostShader, ShaderError> {
+    match translate_legacy_plain(container, bindings) {
+        Err(ShaderError::Unsupported { what, .. }) if what == lower::FIRST_HALF => {
+            lower::with_first_half_pairs(|| translate_legacy_plain(container, bindings))
+        }
+        Err(ShaderError::Unsupported { what, .. }) if what == lower::MASK_ELSEWHERE => {
+            lower::with_mask_ops_on_numbers(|| translate_legacy_plain(container, bindings))
+        }
+        other => other,
+    }
+}
+
+fn translate_legacy_plain(
+    container: &[u8],
+    bindings: &LegacyShaderBindings,
+) -> Result<HostShader, ShaderError> {
     let c = Container::parse(container)?;
     let dxil = c
         .part(FourCC::DXIL)
