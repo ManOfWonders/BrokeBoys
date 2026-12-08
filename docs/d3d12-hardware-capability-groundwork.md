@@ -427,3 +427,11 @@ Code commits for this bridge: `4f441fe190ce60f8fb7bbbd94634268f3997bc8e` and `ca
 - This is a source-level refactor; no build or tests were executed. The GPU plan-to-shader binding bridge and second-pass API remain unconnected to the live runtime pipeline.
 
 Code commit: `b3791861d27acf8519c4cbd360f2b3551a41e003`.
+
+### Legacy root-parameter allocation plan (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: added `LegacyRootParameterPlan`, allocating the remap root SRV followed by CBV, SRV, and UAV descriptor-table parameters after existing pipeline root parameters. It explicitly accounts for the D3D12 root-signature cost (two DWORDs for the root SRV plus one per descriptor table), enforces the 64-DWORD limit, and checks parameter-index arithmetic.
+- Added regression assertions for the parameter ordering, parameter count, five-DWORD cost, root-signature cost rejection, and index overflow rejection.
+- This is a CPU-side root-layout plan only. `pipeline/host.rs` does not yet consume it to construct the native root signature, and command-list binding is not implemented. Tests are authored but not executed; no build or Windows/GPU validation was run.
+
+Code commits: `4643e90ba2db5e8118ad68e7d6e624e512d802aa` and `b9734cff6ba333df040979800604535962b32f95`.
