@@ -8010,8 +8010,11 @@ impl<'a> Lower<'a> {
                     return Ok(h);
                 }
                 let source_index = self.heap_index(*load, *first, sampler)?;
-                let (physical_index, bounded) = self.raw_twin(src, source_index, sampler, props);
-                let index = if self.legacy_bindings.is_some() { source_index } else { physical_index };
+                let (index, bounded) = if self.legacy_bindings.is_some() {
+                    (source_index, self.raw_twin_needed(src, sampler, props))
+                } else {
+                    self.raw_twin(src, source_index, sampler, props)
+                };
                 // A waterfall loop's load at the first lane's offset reads
                 // each lane's own entry (see `resource::Waterfall`).
                 let per_lane = self.x.res.waterfall.loads.contains(load);
@@ -8063,8 +8066,11 @@ impl<'a> Lower<'a> {
             }
             Source::Phi { block, args } => {
                 let source_index = self.descriptor_phi(*block, args, sampler, 8)?;
-                let (physical_index, bounded) = self.raw_twin(src, source_index, sampler, props);
-                let index = if self.legacy_bindings.is_some() { source_index } else { physical_index };
+                let (index, bounded) = if self.legacy_bindings.is_some() {
+                    (source_index, self.raw_twin_needed(src, sampler, props))
+                } else {
+                    self.raw_twin(src, source_index, sampler, props)
+                };
                 self.descriptor_heap_handle(site, src, index, sampler, false, props, bounded)
             }
             Source::Select { scc, args } => {
@@ -8083,8 +8089,11 @@ impl<'a> Lower<'a> {
                 let set = self.heap_index(a, fa, sampler)?;
                 let clear = self.heap_index(b, fb, sampler)?;
                 let source_index = self.s.m.select(self.cur, cond, set, clear);
-                let (physical_index, bounded) = self.raw_twin(src, source_index, sampler, props);
-                let index = if self.legacy_bindings.is_some() { source_index } else { physical_index };
+                let (index, bounded) = if self.legacy_bindings.is_some() {
+                    (source_index, self.raw_twin_needed(src, sampler, props))
+                } else {
+                    self.raw_twin(src, source_index, sampler, props)
+                };
                 self.descriptor_heap_handle(site, src, index, sampler, false, props, bounded)
             }
             Source::Fetched { .. } | Source::Lanes { .. } | Source::LanePhi { .. } => {
@@ -8092,8 +8101,11 @@ impl<'a> Lower<'a> {
                 // reads it from the first active lane): each lane's heap
                 // index, non-uniform.
                 let source_index = self.lane_heap_index(src, sampler)?;
-                let (physical_index, bounded) = self.raw_twin(src, source_index, sampler, props);
-                let index = if self.legacy_bindings.is_some() { source_index } else { physical_index };
+                let (index, bounded) = if self.legacy_bindings.is_some() {
+                    (source_index, self.raw_twin_needed(src, sampler, props))
+                } else {
+                    self.raw_twin(src, source_index, sampler, props)
+                };
                 self.descriptor_heap_handle(site, src, index, sampler, true, props, bounded)
             }
         }
@@ -8185,12 +8197,10 @@ impl<'a> Lower<'a> {
     /// a pixel program of the main pass (3711fdad456538a1, stopped at in the
     /// device losses of runs n03 and n04) reads a structured one of 8 byte
     /// elements at 8 as raw bytes per lane.
-    fn raw_twin(&mut self, src: &Source, index: V, sampler: bool, props: (u32, u32)) -> (V, bool) {
-        // Legacy translation must remap from the original title source slot
-        // before this transform. The returned index is the physical slot in
-        // the existing SM 6.6 mirror (possibly its raw-twin region), not a
-        // source-slot key and must never be used to index the legacy remap.
-        // Raw and constant buffers (DXIL resource kinds 11 and 13).
+    /// Whether this title-side slot has a raw-twin representation. This
+    /// query is side-effect free so the legacy path can preserve the original
+    /// source slot without emitting the SM 6.6 physical-index transform.
+    fn raw_twin_needed(&self, src: &Source, sampler: bool, props: (u32, u32)) -> bool {
         const RAW: u32 = 11;
         const CONSTANT: u32 = 13;
         let first = super::shader::raw_views();
@@ -8205,13 +8215,24 @@ impl<'a> Lower<'a> {
                     p.root == RootType::ResourceHeap || (p.root == RootType::Table && props.0 & 0xFF == RAW)
                 })
         };
-        if first == 0 || sampler || !matches!(props.0 & 0xFF, RAW | CONSTANT) || !src.leaves().iter().all(picked) {
+        first != 0
+            && !sampler
+            && matches!(props.0 & 0xFF, RAW | CONSTANT)
+            && src.leaves().iter().all(picked)
+    }
+
+    /// Maps a title-side raw/constant-buffer slot into the SM 6.6 mirror's
+    /// physical raw-twin region. Legacy translation uses `raw_twin_needed`
+    /// only and remaps the original title slot directly.
+    fn raw_twin(&mut self, src: &Source, index: V, sampler: bool, props: (u32, u32)) -> (V, bool) {
+        if !self.raw_twin_needed(src, sampler, props) {
             return (index, false);
         }
+        let first = super::shader::raw_views();
         let c = self.cur;
         let (last, first) = (self.s.m.i32(first - 1), self.s.m.i32(first));
         let i32t = self.s.t.i32;
-        // (As `dx.op.binary` UMin, see `heap_handle`.)
+        // (As dx.op.binary UMin, see heap_handle.)
         let index = self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 40, &[index, last]);
         self.s.m.tag(index, Tag::Clamp);
         (self.s.m.bin(c, Bin::Or, index, first), true)
