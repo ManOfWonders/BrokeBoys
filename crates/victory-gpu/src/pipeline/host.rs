@@ -358,6 +358,8 @@ pub(crate) fn bounded_root_srvs() -> bool {
 /// One stage of a host pipeline and where its bindings go.
 pub(crate) struct Stage {
     pub(crate) shader: Arc<Shader>,
+    /// Present only for a generation-specific legacy pipeline variant.
+    legacy_translation: Option<Arc<Translated>>,
     /// The root parameter of its user data, and its size in dwords.
     pub(crate) user_data: Option<(u32, u32)>,
     /// Root parameters of its root views: (title root parameter, ours).
@@ -370,9 +372,11 @@ pub(crate) struct Stage {
 
 impl Stage {
     pub(crate) fn translated(&self) -> &Translated {
-        self.shader
-            .translated()
-            .expect("host pipelines are made from translated shaders")
+        self.legacy_translation.as_deref().unwrap_or_else(|| {
+            self.shader
+                .translated()
+                .expect("host pipelines are made from translated shaders")
+        })
     }
 }
 
@@ -383,6 +387,8 @@ pub(crate) struct HostPipeline {
     pub(crate) mesh: bool,
     pub(crate) pso: ID3D12PipelineState,
     pub(crate) root: ID3D12RootSignature,
+    /// Root parameters used by the generation-specific legacy descriptor binding.
+    pub(crate) legacy_root: Option<crate::descriptor::legacy::LegacyRootParameterPlan>,
     /// Vertex, then pixel stage, or the compute stage.
     pub(crate) stages: Vec<Stage>,
     /// The vertex buffer slots it reads (bit per slot).
@@ -415,6 +421,28 @@ impl HostPipeline {
     /// A host pipeline for vertex and pixel shaders with the graphics
     /// state `g`, or for one compute shader.
     pub(crate) fn new(shaders: &[Arc<Shader>], g: Option<&GraphicsState>) -> Option<HostPipeline> {
+        Self::new_internal(shaders, g, None, None)
+    }
+
+    /// Builds a generation-specific legacy pipeline from second-pass shader
+    /// translations. The caller must pass translations in the same stage
+    /// order selected below and retain the resulting pipeline with its exact
+    /// descriptor generation.
+    pub(crate) fn new_legacy(
+        shaders: &[Arc<Shader>],
+        g: Option<&GraphicsState>,
+        translations: &[Arc<Translated>],
+        bindings: &victory_shader::emit::LegacyShaderBindings,
+    ) -> Option<HostPipeline> {
+        Self::new_internal(shaders, g, Some(translations), Some(bindings))
+    }
+
+    fn new_internal(
+        shaders: &[Arc<Shader>],
+        g: Option<&GraphicsState>,
+        legacy_translations: Option<&[Arc<Translated>]>,
+        legacy_bindings: Option<&victory_shader::emit::LegacyShaderBindings>,
+    ) -> Option<HostPipeline> {
         // For the report when the host device is removed: what this thread
         // has in the library from here on.
         super::library::label(format!("{shaders:?}"));
@@ -449,7 +477,11 @@ impl HostPipeline {
         if mesh.is_some() && !host()?.mesh_shaders() {
             return refuse("the host GPU has no mesh shaders (or no shader model 6.6)", shaders);
         }
-        {
+        if let Some(translations) = legacy_translations {
+            if translations.len() != stages.len() {
+                return refuse("legacy shader translation count does not match pipeline stages", shaders);
+            }
+        } else {
             let _shaders = crate::timeline::span("pipeline: get translated shaders");
             for (s, _) in &stages {
                 s.translated()?;
@@ -477,10 +509,15 @@ impl HostPipeline {
         let mut ranges: Vec<Box<D3D12_DESCRIPTOR_RANGE1>> = Vec::new();
         let mut samplers = Vec::new();
         let mut bound = Vec::new();
-        for &(shader, visibility) in &stages {
-            let t = &shader.translated()?.host;
+        for (stage_index, &(shader, visibility)) in stages.iter().enumerate() {
+            let translated = match legacy_translations {
+                Some(translations) => translations.get(stage_index).map(Arc::as_ref)?,
+                None => shader.translated()?,
+            };
+            let t = &translated.host;
             let mut stage = Stage {
                 shader: shader.clone(),
+                legacy_translation: legacy_translations.and_then(|translations| translations.get(stage_index).cloned()),
                 user_data: None,
                 root_cbvs: Vec::new(),
                 root_srvs: Vec::new(),
