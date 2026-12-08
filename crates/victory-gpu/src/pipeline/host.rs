@@ -873,6 +873,7 @@ impl HostPipeline {
             mesh: false,
             pso,
             root,
+            legacy_root,
             stages: bound,
             name: format!("{shaders:?}"),
             slots: g.slots(),
@@ -1436,8 +1437,8 @@ mod tests {
             assert_eq!(runtime_refuses(flags), None);
         }
         if sm66 {
-            assert!(root_signature(&host.device, &[], &[], false).is_ok());
-            assert!(root_signature(&host.device, &[], &[], true).is_ok());
+            assert!(root_signature(&host.device, &[], &[], false, true).is_ok());
+            assert!(root_signature(&host.device, &[], &[], true, true).is_ok());
         }
     }
 
@@ -1501,7 +1502,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let vs = compile(&dxc, dir.path(), VS, "vs_6_5");
         let ps = compile(&dxc, dir.path(), PS, "ps_6_5");
-        let (root, root_blob) = root_signature(&host.device, &[], &[], false).unwrap();
+        let (root, root_blob) = root_signature(&host.device, &[], &[], false, true).unwrap();
 
         let mut g = GraphicsState::default();
         // WARP can ignore depth bounds with DepthEnable off even when it
