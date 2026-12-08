@@ -1265,7 +1265,7 @@ pub(crate) struct LegacyCompleteShaderBindingGenerationPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LegacyCompleteShaderOperationPlan {
     pub(crate) generation: LegacyCompleteShaderGenerationPlan,
-    pub(crate) sources: Vec<&'a victory_shader::emit::HostHeapOperationSource>,
+    pub(crate) sources: Vec<victory_shader::emit::HostHeapOperationSource>,
     pub(crate) operation_to_remap: Vec<Option<u32>>,
     pub(crate) operation_word_offsets: Vec<Option<u32>>,
     pub(crate) source_count: u32,
