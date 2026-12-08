@@ -533,3 +533,11 @@ Code commits: `d4fa178ceda64c3a28b155351345d45daaac48b9`, `c4a453c0f31671df748de
 - This now supplies a concrete per-stage binding-contract bridge, but pipeline creation still does not call it or invoke the second shader translation pass. The descriptor snapshot still needs to be selected at draw/dispatch time, and sampler handling remains incomplete. Tests authored, not executed; no build or GPU validation was run.
 
 Code commits: `e109a2e4e04e349326069435250f1e8992fec579` and `88411d09a63158129ebb53dd73191883f58242a6`.
+
+### Generation-scoped second-pass shader translation in the GPU host (2026-12-07)
+
+- `crates/victory-gpu/src/pipeline.rs`: added `Shader::translated_legacy` and a dedicated `translate_legacy` path. It calls `victory_shader::emit::translate_with_legacy_bindings`, then reconstructs the same host-side native-program metadata used by the original translation (thread dimensions, stores/store-by-address classification, used resources, and table plan).
+- The legacy result is deliberately not inserted into the shader's ordinary `OnceLock`: remap word offsets and table bounds belong to one immutable descriptor generation, so caching a variant without a generation-aware key could pair stale shader code with a different heap/remap buffer. Translation failures are logged with shader stage/hash and fail closed.
+- This exposes the real second-pass translator to the GPU host but does not yet create a legacy PSO or connect it to the draw/dispatch path. No build, shader validation, or GPU test was run.
+
+Code commits: `1fa356dd210b455aa641495bd18d0315696e4cae` and `91587e2c2e0fc14cb8dd4b76344352ae5f148da2`.
