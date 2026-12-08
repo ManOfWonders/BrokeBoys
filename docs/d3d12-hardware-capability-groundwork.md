@@ -660,3 +660,13 @@ These are blockers, not completed work. The existing original pipeline remains u
 - Tests authored: root binding collision regression coverage. Tests executed: none. No Windows build, root-signature serialization, CI workflow, runtime launch, or GPU validation was performed.
 - Remaining integration blockers: prove full pipeline creation calls the second-pass translator with a generation from the exact same descriptor snapshot; complete heap-view address/stride remapping; wire root parameter/table binding into actual graphics and compute command-list recording; retain each generation through submission retirement; implement dynamic sampler tables; and provide a correct mesh fallback or explicitly reject unsupported mesh workloads.
 - Tester status: not ready. Keep `VICTORY_D3D12_PATH=legacy` fail-closed until those integration points and Windows validation are complete.
+
+
+### Pipeline root-parameter collision validation (2026-12-08)
+
+- `crates/victory-gpu/src/pipeline/host.rs`: hardened the actual generation-specific pipeline root-parameter append path. Before adding legacy descriptor tables, it checks each typed table range against the root constants and root CBV/SRV/UAV parameters already assembled for that pipeline, using matching descriptor class and register space. Overflowed ranges fail closed.
+- The same preflight rejects a remap root SRV that aliases an existing root SRV, and rejects a typed SRV table range that aliases the remap root SRV register. This is separate from the shader-side root-signature helper because the live pipeline constructor builds its own root parameter vector.
+- Added `legacy_table_ranges_reject_aliases_with_root_parameters` covering user-data CBV constants, root SRV overlap, class mismatch, and register-space mismatch.
+- Files changed: `crates/victory-gpu/src/pipeline/host.rs` and this log.
+- Tests authored: root-parameter collision regression test. Tests executed: none. No Windows build, root-signature serialization, CI, runtime, or GPU validation was performed.
+- Limitation: this hardens the legacy PSO constructor's layout checks; the runtime pipeline cache/draw path still does not select and submit these generation-specific PSOs. Dynamic sampler support and full GPU validation remain outstanding. Legacy remains disabled for tester use.
