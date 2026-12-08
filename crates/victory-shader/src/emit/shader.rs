@@ -122,6 +122,15 @@ pub(crate) mod flags {
     pub const SAMPLER_HEAP: u64 = 1 << 31;
 }
 
+fn should_scalarize_amd_pixel_heap_index(
+    amd_workaround: bool,
+    pixel: bool,
+    nonuniform: bool,
+    constant_index: bool,
+) -> bool {
+    amd_workaround && pixel && !nonuniform && !constant_index
+}
+
 pub(crate) struct Types {
     pub void: Ty,
     pub i1: Ty,
@@ -701,11 +710,12 @@ impl Shader {
         // is made. Do not apply this to compute shaders: their lanes commonly
         // own distinct indices, and do not scalarize explicitly non-uniform
         // accesses. This is part of the shader translation cache key.
-        let index = if super::lower::heap_first_lane()
-            && self.pixel
-            && !nonuniform
-            && !matches!(index, V::Const(_))
-        {
+        let index = if should_scalarize_amd_pixel_heap_index(
+            super::lower::heap_first_lane(),
+            self.pixel,
+            nonuniform,
+            matches!(index, V::Const(_)),
+        ) {
             self.flags |= flags::WAVE_OPS;
             let i32t = self.t.i32;
             self.op(
@@ -1260,6 +1270,15 @@ impl Shader {
 #[cfg(test)]
 mod heap_operation_tests {
     use super::{HeapOperation, Shader};
+
+    #[test]
+    fn amd_pixel_heap_index_scalarization_is_narrowly_scoped() {
+        assert!(super::should_scalarize_amd_pixel_heap_index(true, true, false, false));
+        assert!(!super::should_scalarize_amd_pixel_heap_index(false, true, false, false));
+        assert!(!super::should_scalarize_amd_pixel_heap_index(true, false, false, false));
+        assert!(!super::should_scalarize_amd_pixel_heap_index(true, true, true, false));
+        assert!(!super::should_scalarize_amd_pixel_heap_index(true, true, false, true));
+    }
 
     #[test]
     fn heap_operation_inventory_deduplicates_exact_signatures() {
