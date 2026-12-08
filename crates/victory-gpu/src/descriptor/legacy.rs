@@ -2789,7 +2789,15 @@ mod tests {
         assert_eq!(shader_bindings.operations[0].table_count,
             plan.tables.binding(DescriptorKind::Srv).unwrap().descriptor_count);
         assert_eq!(shader_bindings.operations[0].table_space, 2);
+        let expected_null = plan.generation.resources.nulls.iter()
+            .find(|entry| entry.kind == DescriptorKind::Srv && entry.shape == shape)
+            .unwrap().index;
+        assert_eq!(shader_bindings.operations[0].typed_null_index, expected_null);
         assert!(shader_bindings.is_well_formed(&operations));
+
+        let mut missing_shape_null = plan.clone();
+        missing_shape_null.generation.resources.nulls.clear();
+        assert!(!missing_shape_null.is_well_formed(&operations));
         // A remap root SRV cannot alias the typed SRV descriptor table.
         assert!(plan.shader_bindings(&operations, 0, 2).is_none());
 
