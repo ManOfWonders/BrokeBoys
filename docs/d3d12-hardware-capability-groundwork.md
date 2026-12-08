@@ -373,3 +373,22 @@ Every future meaningful code change in this repository is to be recorded in this
 - Made the aggregate `check` job require this build job alongside Clippy, default tests, and all-features diagnostics tests. This prevents a test-only green result from being treated as sufficient build evidence for a tester package.
 - Tests authored/executed: no Rust tests were added or run in this workflow-edit step. GitHub Actions must execute the updated workflow before its result can be reported; no successful run is claimed here.
 - Limitation: this verifies compilation only. It does not package runtime dependencies, validate a real game launch, test GPU compatibility, or enable the incomplete Legacy renderer.
+
+
+### AMD pixel-shader descriptor-index compatibility reference and port (2026-12-07)
+
+Reviewed the public GPL-3.0-or-later reference fork [iceboerg00/larp-amd](https://github.com/iceboerg00/larp-amd), based on the same Xbox-to-Windows D3D12 compatibility-layer family. The reference README and shader emitter document an AMD Windows-driver issue in pixel shaders: a descriptor index that is uniform by D3D12 rules can be mishandled when its handle is formed inside divergent quad code. Its workaround reads the first lane's value before creating the descriptor handle. The reference reports tester measurements on RX 6750 XT and later AMD cards. This is a narrowly scoped driver workaround, not a general legacy-renderer implementation.
+
+Adapted the guarded workaround into BrokeBoys:
+
+- `crates/victory-gpu/src/host.rs`: determine AMD vendor identity independently of the OPTIONS1 wave-query result and pass it to the shader translator.
+- `crates/victory-shader/src/emit/lower.rs`: add the AMD host flag, the `VICTORY_HEAP_FIRST_LANE=0|1` override, and include the effective setting in the translator host-settings fingerprint.
+- `crates/victory-shader/src/emit/mod.rs`: export the AMD host setter.
+- `crates/victory-shader/src/emit/shader.rs`: on AMD by default, scalarize only dynamic, non-uniform-unmarked **pixel-shader** descriptor indices with DXIL `waveReadLaneFirst` before the existing heap clamp and handle creation. Compute shaders, constant indices, and explicitly non-uniform accesses are unchanged.
+- `crates/victory-gpu/src/shader_cache.rs`: the existing host-settings loop automatically incorporates the new fifth fingerprint word, preventing AMD-workaround DXIL from being confused with translations made with the workaround disabled.
+
+Added source-level tests for AMD-default detection and explicit enable/disable overrides. These tests were authored but not executed. No Windows build, shader validator run, CI run, GPU launch, or hardware measurement was performed.
+
+**Reference-driven compatibility warning:** the larp-amd README explicitly lists RX 5000/Vega/GTX 10 as unsupported by its current mesh-shader-dependent path. Therefore this pixel-index workaround does not solve the RX 5700 XT target. BrokeBoys still needs a real mesh-workload fallback (or a clear fail-closed unsupported report) as part of legacy readiness. Do not infer RX 5000 support from this change. The original SM 6.6 renderer remains unchanged, and the unfinished Legacy selector remains disabled.
+
+Reference reviewed: `iceboerg00/larp-amd` main tree `122dec1db720927111fadbdeb671ebb90efc19de`; relevant reference implementation: `crates/larp-shader/src/emit/shader.rs` and `crates/larp-shader/src/emit/lower.rs`. Both projects identify GPL-3.0-or-later licensing; this entry records the source of the compatibility technique.
