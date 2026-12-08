@@ -357,6 +357,93 @@ pub struct HostHeapOperationSource {
     pub source: crate::resource::Source,
 }
 
+/// One dynamic resource operation's immutable legacy descriptor-table binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LegacyDescriptorBinding {
+    /// Stable first-use index in HostShader::heap_operations.
+    pub operation_index: u32,
+    /// Word offset in the packed source-slot remap buffer.
+    pub word_offset: u32,
+    /// First shader register in the class-specific descriptor table.
+    pub table_register: u32,
+    /// Number of descriptors in that typed table (including typed null at zero).
+    pub table_count: u32,
+    /// Register space of the typed descriptor table.
+    pub table_space: u32,
+    /// 0 = CBV, 1 = SRV, 2 = UAV.
+    pub resource_class: u8,
+}
+
+/// Immutable inputs for a second, legacy-only shader translation pass.
+///
+/// The caller must build this from the same immutable descriptor generation
+/// that will be bound to the command list. This type deliberately carries no
+/// GPU objects: the shader crate remains independent of D3D12 host ownership.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyShaderBindings {
+    pub source_count: u32,
+    pub remap_register: u32,
+    pub remap_space: u32,
+    /// Exactly one entry is required for every dynamic resource operation.
+    /// Dynamic sampler operations are rejected until their separate legacy
+    /// sampler-table path is implemented.
+    pub operations: Vec<LegacyDescriptorBinding>,
+}
+
+impl LegacyShaderBindings {
+    /// Validates a complete, operation-indexed binding contract before DXIL
+    /// emission. This prevents stale plans, missing operations, sampler
+    /// operations accidentally using the resource heap, and address overflow.
+    pub fn is_well_formed(&self, operations: &[HostHeapOperation]) -> bool {
+        if self.source_count == 0
+            || operations.is_empty()
+            || operations.len() != self.operations.len()
+            || self.source_count.checked_sub(1)
+                .and_then(|last| last.checked_add(0))
+                .is_none()
+        {
+            return false;
+        }
+        let last_source_word = match self.source_count.checked_sub(1)
+            .and_then(|last| last.checked_add(0))
+        {
+            Some(last) => last,
+            None => return false,
+        };
+        for binding in &self.operations {
+            let Ok(index) = usize::try_from(binding.operation_index) else { return false };
+            let Some(operation) = operations.get(index) else { return false };
+            if operation.sampler
+                || binding.resource_class > 2
+                || binding.table_count == 0
+                || binding.table_register.checked_add(binding.table_count - 1).is_none()
+                || binding.word_offset.checked_add(last_source_word)
+                    .and_then(|word| word.checked_mul(4)).is_none()
+            {
+                return false;
+            }
+            let expected_class = match operation.props.0 & 0xFF {
+                13 => 0, // CBV
+                11 => 1, // SRV
+                0x100B => 2, // UAV
+                _ => return false,
+            };
+            if binding.resource_class != expected_class {
+                return false;
+            }
+        }
+        let mut seen = vec![false; operations.len()];
+        for binding in &self.operations {
+            let index = binding.operation_index as usize;
+            if seen[index] {
+                return false;
+            }
+            seen[index] = true;
+        }
+        seen.into_iter().all(|present| present)
+    }
+}
+
 /// A translated shader and what the host binds for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostShader {
