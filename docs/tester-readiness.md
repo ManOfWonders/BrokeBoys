@@ -136,3 +136,5 @@ Graphics and compute command-list helpers can now bind the legacy resource heap,
 The legacy binding planner now requires a dedicated remap root-register space and distinct CBV/SRV/UAV table spaces; the atomic generation builder reserves the remap namespace before selecting table spaces. This reduces root-signature collision risk but does not replace native pipeline integration or testing. Legacy remains disabled.
 
 A source review also tightened Windows GPU descriptor-handle initialization and completed owned-plan lifetime annotations. These are compile-safety corrections only; no build or tests have run.
+
+Pipeline-level groundwork now merges dynamic descriptor operations from all shader stages into one checked operation-index space and can reconstruct each stage's local provenance view for a future second translation pass. This is still a CPU-side planning primitive: the pipeline cache does not yet create a legacy PSO, and draw-time heap selection/binding is not connected. Legacy remains disabled and not tester-ready. The provenance ownership declaration was also corrected; no tests/build were executed.
