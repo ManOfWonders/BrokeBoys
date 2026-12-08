@@ -374,6 +374,14 @@ pub struct LegacyDescriptorBinding {
     pub resource_class: u8,
 }
 
+/// One typed descriptor table in the legacy root signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LegacyDescriptorTable {
+    pub register: u32,
+    pub count: u32,
+    pub space: u32,
+}
+
 /// Immutable inputs for a second, legacy-only shader translation pass.
 ///
 /// The caller must build this from the same immutable descriptor generation
@@ -384,6 +392,10 @@ pub struct LegacyShaderBindings {
     pub source_count: u32,
     pub remap_register: u32,
     pub remap_space: u32,
+    /// Complete CBV, SRV, and UAV table layout, in that order. These are
+    /// present even when a particular shader has no operation of that class,
+    /// so the host can build one stable root signature.
+    pub tables: [LegacyDescriptorTable; 3],
     /// Exactly one entry is required for every dynamic resource operation.
     /// Dynamic sampler operations are rejected until their separate legacy
     /// sampler-table path is implemented.
@@ -404,6 +416,18 @@ impl LegacyShaderBindings {
         let Some(last_source_word) = self.source_count.checked_sub(1) else {
             return false;
         };
+        for (class, table) in self.tables.iter().enumerate() {
+            if table.count == 0 || table.register.checked_add(table.count - 1).is_none() {
+                return false;
+            }
+            if class == 1
+                && table.space == self.remap_space
+                && self.remap_register >= table.register
+                && self.remap_register - table.register < table.count
+            {
+                return false;
+            }
+        }
         for binding in &self.operations {
             let Ok(index) = usize::try_from(binding.operation_index) else { return false };
             let Some(operation) = operations.get(index) else { return false };
@@ -425,12 +449,10 @@ impl LegacyShaderBindings {
             if binding.resource_class != expected_class {
                 return false;
             }
-            // The remap buffer is itself an SRV root binding. It must not
-            // overlap the shader-visible SRV table in the same register space.
-            if binding.resource_class == 1
-                && binding.table_space == self.remap_space
-                && self.remap_register >= binding.table_register
-                && self.remap_register - binding.table_register < binding.table_count
+            let table = &self.tables[binding.resource_class as usize];
+            if binding.table_register != table.register
+                || binding.table_count != table.count
+                || binding.table_space != table.space
             {
                 return false;
             }
@@ -3403,10 +3425,16 @@ mod barycentric_tests {
             table_space: 7,
             resource_class,
         };
+        let tables = [
+            LegacyDescriptorTable { register: 0, count: 4, space: 6 },
+            LegacyDescriptorTable { register: 0, count: 4, space: 7 },
+            LegacyDescriptorTable { register: 0, count: 4, space: 5 },
+        ];
         let valid = LegacyShaderBindings {
             source_count: 16,
             remap_register: 0,
             remap_space: 8,
+            tables,
             operations: vec![binding(0, 0, 1), binding(1, 16, 0), binding(2, 32, 2)],
         };
         assert!(valid.is_well_formed(&operations));
@@ -3446,6 +3474,11 @@ mod barycentric_tests {
             source_count: 1,
             remap_register: 0,
             remap_space: 8,
+            tables: [
+                LegacyDescriptorTable { register: 0, count: 1, space: 6 },
+                LegacyDescriptorTable { register: 0, count: 1, space: 7 },
+                LegacyDescriptorTable { register: 0, count: 1, space: 5 },
+            ],
             operations: vec![LegacyDescriptorBinding {
                 operation_index: 0,
                 word_offset: 0,
