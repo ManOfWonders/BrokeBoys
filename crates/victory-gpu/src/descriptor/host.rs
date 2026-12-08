@@ -250,6 +250,11 @@ impl LegacyShaderGeneration {
         remap_register: u32,
         remap_space: u32,
     ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        if remap_register != self.shader_bindings.remap_register
+            || remap_space != self.shader_bindings.remap_space
+        {
+            return None;
+        }
         self.pipeline_operations.shader_bindings_for_stage(
             stage_index,
             &self.plan,
