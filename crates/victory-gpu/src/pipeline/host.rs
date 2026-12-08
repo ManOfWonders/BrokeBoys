@@ -1397,6 +1397,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_table_ranges_reject_aliases_with_root_parameters() {
+        let root_cbv = D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                Constants: D3D12_ROOT_CONSTANTS {
+                    ShaderRegister: 0,
+                    RegisterSpace: USER_DATA_SPACE,
+                    Num32BitValues: 4,
+                },
+            },
+            ..Default::default()
+        };
+        let root_srv = D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                    ShaderRegister: 3,
+                    RegisterSpace: ROOT_CBV_SPACE,
+                    Flags: D3D12_ROOT_DESCRIPTOR_FLAG_NONE,
+                },
+            },
+            ..Default::default()
+        };
+        let range = |kind, space, base, count| D3D12_DESCRIPTOR_RANGE1 {
+            RangeType: kind,
+            RegisterSpace: space,
+            BaseShaderRegister: base,
+            NumDescriptors: count,
+            ..Default::default()
+        };
+        assert!(legacy_range_overlaps_root_parameter(
+            &range(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, USER_DATA_SPACE, 0, 2),
+            &root_cbv,
+        ));
+        assert!(legacy_range_overlaps_root_parameter(
+            &range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, ROOT_CBV_SPACE, 2, 2),
+            &root_srv,
+        ));
+        assert!(!legacy_range_overlaps_root_parameter(
+            &range(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, ROOT_CBV_SPACE, 2, 2),
+            &root_srv,
+        ));
+        assert!(!legacy_range_overlaps_root_parameter(
+            &range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, ROOT_CBV_SPACE + 1, 2, 2),
+            &root_srv,
+        ));
+    }
+
+    #[test]
     fn legacy_root_parameter_builder_appends_remap_srv_and_three_typed_tables() {
         use victory_shader::emit::{LegacyDescriptorTable, LegacyShaderBindings};
         use crate::descriptor::legacy::LegacyRootParameterPlan;
