@@ -411,7 +411,6 @@ impl LegacyShaderBindings {
     /// operations accidentally using the resource heap, and address overflow.
     pub fn is_well_formed(&self, operations: &[HostHeapOperation]) -> bool {
         if self.source_count == 0
-            || operations.is_empty()
             || operations.len() != self.operations.len()
         {
             return false;
