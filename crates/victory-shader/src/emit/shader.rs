@@ -775,7 +775,7 @@ impl Shader {
     /// Adds one unique dynamic heap-operation signature in first-use order.
     /// Keeping the original properties avoids guessing a native view format
     /// or dimension during the later legacy translation pass.
-    fn record_heap_operation(&mut self, operation: HeapOperation) {
+    pub(crate) fn record_heap_operation(&mut self, operation: HeapOperation) {
         if !self.heap_operations.contains(&operation) {
             self.heap_operations.push(operation);
         }
