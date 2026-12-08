@@ -233,10 +233,10 @@ pub(crate) struct LegacyResourceGeneration {
 /// operation remap upload, and the exact CPU plan used to translate its shader.
 /// The caller must retain this object until every submitted list using it retires.
 #[allow(dead_code)]
-pub(crate) struct LegacyShaderGeneration<'a> {
+pub(crate) struct LegacyShaderGeneration {
     pub(crate) resources: LegacyResourceGeneration,
     pub(crate) remap: LegacyOperationRemapBuffer,
-    pub(crate) plan: super::legacy::LegacyCompleteShaderOperationPlan<'a>,
+    pub(crate) plan: super::legacy::LegacyCompleteShaderOperationPlan,
     pub(crate) shader_bindings: victory_shader::emit::LegacyShaderBindings,
 }
 
@@ -3807,16 +3807,16 @@ impl HostHeap {
     /// atomic path: the resource descriptors and remap words must describe
     /// exactly the same title heap snapshot.
     #[allow(dead_code)]
-    pub(crate) fn build_legacy_shader_generation<'a>(
+    pub(crate) fn build_legacy_shader_generation(
         &self,
         operations: &[victory_shader::emit::HostHeapOperation],
-        sources: &'a [victory_shader::emit::HostHeapOperationSource],
+        sources: &[victory_shader::emit::HostHeapOperationSource],
         contracts: &[(super::legacy::LegacyHeapOperationSignature, super::legacy::LegacyOperationRemapRequest)],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
         remap_register: u32,
         remap_space: u32,
-    ) -> Option<LegacyShaderGeneration<'a>> {
+    ) -> Option<LegacyShaderGeneration> {
         if self.sampler || operations.is_empty() {
             return None;
         }
