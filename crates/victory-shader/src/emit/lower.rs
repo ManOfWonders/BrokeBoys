@@ -2957,6 +2957,17 @@ impl<'a> Lower<'a> {
         let cmp_samplers = self.s.cmp_samplers;
         let wave_size = self.s.wave_size;
         let heap_operations = self.s.heap_operations.clone();
+        if let Some(bindings) = self.legacy_bindings {
+            let host_operations: Vec<_> = heap_operations.iter().map(|operation| super::HostHeapOperation {
+                sampler: operation.sampler,
+                nonuniform: operation.nonuniform,
+                bounded: operation.bounded,
+                props: operation.props,
+            }).collect();
+            if !bindings.is_well_formed(&host_operations) {
+                return Err(unsupported(0, "an incomplete or inconsistent legacy descriptor binding generation"));
+            }
+        }
         let heap_operation_sources = self.heap_operation_sources;
         Ok(Lowered {
             wave_size,
@@ -7998,8 +8009,9 @@ impl<'a> Lower<'a> {
                 if let Some(&h) = self.handles.get(&key) {
                     return Ok(h);
                 }
-                let index = self.heap_index(*load, *first, sampler)?;
-                let (index, bounded) = self.raw_twin(src, index, sampler, props);
+                let source_index = self.heap_index(*load, *first, sampler)?;
+                let (physical_index, bounded) = self.raw_twin(src, source_index, sampler, props);
+                let index = if self.legacy_bindings.is_some() { source_index } else { physical_index };
                 // A waterfall loop's load at the first lane's offset reads
                 // each lane's own entry (see `resource::Waterfall`).
                 let per_lane = self.x.res.waterfall.loads.contains(load);
@@ -8050,11 +8062,10 @@ impl<'a> Lower<'a> {
                 }
             }
             Source::Phi { block, args } => {
-                let phi = self.descriptor_phi(*block, args, sampler, 8)?;
-                let (index, bounded) = self.raw_twin(src, phi, sampler, props);
-                Ok(self.descriptor_heap_handle(
-                    site, src, index, sampler, false, props, bounded,
-                ))
+                let source_index = self.descriptor_phi(*block, args, sampler, 8)?;
+                let (physical_index, bounded) = self.raw_twin(src, source_index, sampler, props);
+                let index = if self.legacy_bindings.is_some() { source_index } else { physical_index };
+                self.descriptor_heap_handle(site, src, index, sampler, false, props, bounded)
             }
             Source::Select { scc, args } => {
                 // The heap index of each choice, picked by SCC (uniform).
@@ -8071,21 +8082,19 @@ impl<'a> Lower<'a> {
                 };
                 let set = self.heap_index(a, fa, sampler)?;
                 let clear = self.heap_index(b, fb, sampler)?;
-                let index = self.s.m.select(self.cur, cond, set, clear);
-                let (index, bounded) = self.raw_twin(src, index, sampler, props);
-                Ok(self.descriptor_heap_handle(
-                    site, src, index, sampler, false, props, bounded,
-                ))
+                let source_index = self.s.m.select(self.cur, cond, set, clear);
+                let (physical_index, bounded) = self.raw_twin(src, source_index, sampler, props);
+                let index = if self.legacy_bindings.is_some() { source_index } else { physical_index };
+                self.descriptor_heap_handle(site, src, index, sampler, false, props, bounded)
             }
             Source::Fetched { .. } | Source::Lanes { .. } | Source::LanePhi { .. } => {
                 // A descriptor each lane has its own of (a waterfall loop
                 // reads it from the first active lane): each lane's heap
                 // index, non-uniform.
-                let index = self.lane_heap_index(src, sampler)?;
-                let (index, bounded) = self.raw_twin(src, index, sampler, props);
-                Ok(self.descriptor_heap_handle(
-                    site, src, index, sampler, true, props, bounded,
-                ))
+                let source_index = self.lane_heap_index(src, sampler)?;
+                let (physical_index, bounded) = self.raw_twin(src, source_index, sampler, props);
+                let index = if self.legacy_bindings.is_some() { source_index } else { physical_index };
+                self.descriptor_heap_handle(site, src, index, sampler, true, props, bounded)
             }
         }
     }
@@ -8103,16 +8112,44 @@ impl<'a> Lower<'a> {
         nonuniform: bool,
         props: (u32, u32),
         bounded: bool,
-    ) -> V {
+    ) -> Result<V, Why> {
         let operation = super::shader::HeapOperation {
             sampler,
             nonuniform,
             bounded,
             props,
         };
-        let handle = self.s.heap_handle_at(
-            self.cur, index, sampler, nonuniform, props, bounded,
-        );
+        let handle = if let Some(bindings) = self.legacy_bindings {
+            if sampler {
+                return Err("a dynamic sampler in the legacy resource-table path");
+            }
+            self.s.record_heap_operation(operation);
+            let operation_index = self.s.heap_operations.iter()
+                .position(|candidate| *candidate == operation)
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("a legacy descriptor operation index")?;
+            let binding = bindings.operations.iter()
+                .find(|binding| binding.operation_index == operation_index)
+                .ok_or("a legacy descriptor operation without a generation binding")?;
+            self.s.legacy_descriptor_table_handle(
+                self.cur,
+                index,
+                bindings.source_count,
+                binding.word_offset,
+                bindings.remap_register,
+                bindings.remap_space,
+                binding.table_register,
+                binding.table_count,
+                binding.table_space,
+                binding.resource_class,
+                nonuniform,
+                props,
+            ).ok_or("a legacy descriptor-table handle that failed validation")?
+        } else {
+            self.s.heap_handle_at(
+                self.cur, index, sampler, nonuniform, props, bounded,
+            )
+        };
         // heap_handle_at records the operation in first-use order. Retain
         // that stable ID so the host planner can join provenance to its
         // operation inventory without guessing from source order.
@@ -8133,7 +8170,7 @@ impl<'a> Lower<'a> {
                 self.heap_operation_sources.push(provenance);
             }
         }
-        handle
+        Ok(handle)
     }
 
     /// The heap index to read descriptor `src` at, `index` being the title's:
