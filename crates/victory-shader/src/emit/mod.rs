@@ -617,17 +617,7 @@ pub fn emit_with_legacy_bindings(
     res: &resource::Resources,
     bindings: &LegacyShaderBindings,
 ) -> Result<HostShader, ShaderError> {
-    lower::take_needs();
-    let run = || emit_program(c, native, p, st, io, res, Some(bindings)).map(|(shader, _)| shader);
-    match run() {
-        Err(ShaderError::Unsupported { what, .. }) if what == lower::FIRST_HALF => {
-            lower::with_first_half_pairs(run)
-        }
-        Err(ShaderError::Unsupported { what, .. }) if what == lower::MASK_ELSEWHERE => {
-            lower::with_mask_ops_on_numbers(run)
-        }
-        other => other,
-    }
+    emit_internal(c, native, p, st, io, res, Some(bindings))
 }
 
 /// Emits a program whose earlier stages already ran.
@@ -639,9 +629,21 @@ pub fn emit(
     io: &io::Io,
     res: &resource::Resources,
 ) -> Result<HostShader, ShaderError> {
+    emit_internal(c, native, p, st, io, res, None)
+}
+
+fn emit_internal(
+    c: &Container,
+    native: &NativeProgram,
+    p: &ir::Program,
+    st: &structure::Structured,
+    io: &io::Io,
+    res: &resource::Resources,
+    legacy_bindings: Option<&LegacyShaderBindings>,
+) -> Result<HostShader, ShaderError> {
     // (what an earlier program's lowering on this thread left behind)
     lower::take_needs();
-    let original = emit_program(c, native, p, st, io, res, None);
+    let original = emit_program(c, native, p, st, io, res, legacy_bindings);
     // A console wave64 compute program on a host of 32-lane waves that
     // still needs 64 lanes, or whose cross-lane code sits where not every
     // lane runs: once more with its early-outs left out
@@ -700,7 +702,7 @@ pub fn emit(
         ];
         for (name, f) in &forms {
             if let Some((p, st, io, res)) = f {
-                let again = emit_program(c, native, p, st, io, res, None);
+                let again = emit_program(c, native, p, st, io, res, legacy_bindings);
                 report(name, &again);
                 if done(&again) {
                     return again.map(|(shader, _)| shader);
@@ -725,7 +727,7 @@ pub fn emit(
                 let deep_on = std::env::var_os("VICTORY_WAVE_DEEP_SKIPS").is_none_or(|v| v != "0");
                 let deep = if deep_on { form(ir::without_skips(p, true)) } else { None };
                 if let Some((p, st, io, res)) = &deep {
-                    let again = emit_program(c, native, p, st, io, res, None);
+                    let again = emit_program(c, native, p, st, io, res, legacy_bindings);
                     report("without skips, scalars followed", &again);
                     if done(&again) {
                         return again.map(|(shader, _)| shader);
@@ -742,7 +744,7 @@ pub fn emit(
                         Some(p),
                     ];
                     if let Some(base) = bases.into_iter().flatten().next() {
-                        let again = widen(c, native, base, why);
+                        let again = widen(c, native, base, why, legacy_bindings);
                         report("wave-wide branches", &again);
                         if done(&again) {
                             return again.map(|(shader, _)| shader);
@@ -760,7 +762,7 @@ pub fn emit(
                 if let Some((p, st, io, res)) = f
                     && idiom(p, st) == exact
                 {
-                    let local = lower::with_local_waves(|| emit_program(c, native, p, st, io, res, None));
+                    let local = lower::with_local_waves(|| emit_program(c, native, p, st, io, res, legacy_bindings));
                     report(&format!("local waves ({}), {name}", if exact { "idiom" } else { "APPROXIMATE" }), &local);
                     if done(&local) {
                         return local.map(|(shader, _)| shader);
@@ -768,7 +770,7 @@ pub fn emit(
                 }
             }
             if idiom(p, st) == exact {
-                let local = lower::with_local_waves(|| emit_program(c, native, p, st, io, res, None));
+                let local = lower::with_local_waves(|| emit_program(c, native, p, st, io, res, legacy_bindings));
                 report(if exact { "local waves (idiom)" } else { "local waves (APPROXIMATE)" }, &local);
                 if done(&local) {
                     return local.map(|(shader, _)| shader);
@@ -780,14 +782,14 @@ pub fn emit(
             if !strict {
                 for (name, f) in &forms {
                     if let Some((p, st, io, res)) = f {
-                        let local = lower::with_local_waves_any(|| emit_program(c, native, p, st, io, res, None));
+                        let local = lower::with_local_waves_any(|| emit_program(c, native, p, st, io, res, legacy_bindings));
                         report(&format!("local waves (APPROXIMATE, any mask), {name}"), &local);
                         if done(&local) {
                             return local.map(|(shader, _)| shader);
                         }
                     }
                 }
-                let local = lower::with_local_waves_any(|| emit_program(c, native, p, st, io, res, None));
+                let local = lower::with_local_waves_any(|| emit_program(c, native, p, st, io, res, legacy_bindings));
                 report("local waves (APPROXIMATE, any mask)", &local);
                 if done(&local) {
                     return local.map(|(shader, _)| shader);
@@ -807,7 +809,7 @@ pub fn emit(
             let again = widen(c, native, p, std::env::var_os("VICTORY_WAVE_WHY").is_some());
             match again {
                 Ok(_) => again,
-                Err(_) => emit_program(c, native, p, st, io, res, None),
+                Err(_) => emit_program(c, native, p, st, io, res, legacy_bindings),
             }
         }
         other => other,
@@ -826,7 +828,7 @@ pub fn emit(
     let st = structure::structure(&p)?;
     let io = io::raise(&p, native)?;
     let res = resource::track(&p, &native.layout, native.stage, Some(&st))?;
-    emit_program(c, native, &p, &st, &io, &res, None).map(|(shader, _)| shader)
+    emit_program(c, native, &p, &st, &io, &res, legacy_bindings).map(|(shader, _)| shader)
 }
 
 /// `p` (a console wave64 compute program on a host of 32-lane waves) with the per-lane
@@ -841,6 +843,7 @@ fn widen(
     native: &NativeProgram,
     p: &ir::Program,
     why: bool,
+    legacy_bindings: Option<&LegacyShaderBindings>,
 ) -> Result<(HostShader, Option<u32>), ShaderError> {
     const NOT: ShaderError = ShaderError::Unsupported {
         offset: 0,
@@ -864,7 +867,7 @@ fn widen(
         let io = io::raise(p, native)?;
         let res = resource::track(p, &native.layout, native.stage, Some(&st))?;
         lower::take_needs();
-        let r = emit_program(c, native, p, &st, &io, &res, None);
+        let r = emit_program(c, native, p, &st, &io, &res, legacy_bindings);
         let needs = lower::take_needs();
         // (or translated for 64-lane waves still: shared memory read and written where not
         // every lane runs, whose blocks the lowering names too)
