@@ -502,3 +502,10 @@ Code commits: `997c05d7e56d661e215a120a439c2313c946eb96` and `744a6626b77d651382
 - Tests were authored but not executed. No build or GPU validation was run.
 
 Code commits: `691ff6e9d2a1c4d719612357e875a080fab88deb`, `d484a3f1cce71ac738b3bdb9a21aa4a0470cf5aa`, and `815a4d06ae407d0082e7a17c284fde35245e3eef`.
+
+### Explicit GPU handle initialization correction (2026-12-07)
+
+- `crates/victory-gpu/src/descriptor/host.rs`: initialized the three typed-table GPU handles with explicit zero handles before checked offset assignment, avoiding reliance on a generated `Default` implementation for the Windows SDK handle wrapper.
+- Source-level portability correction only. No build or test was executed.
+
+Code commit: `7fc4d851b1c762770bfaa612540cb34e9d13ab8c`.
