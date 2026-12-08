@@ -154,7 +154,7 @@ impl LegacyOperationRemapBuffer {
     /// uploading a well-formed but unrelated remap plan beside stale shader
     /// operation IDs or descriptor-table metadata.
     pub(crate) fn upload_shader_plan(
-        plan: &super::legacy::LegacyCompleteShaderOperationPlan<'_>,
+        plan: &super::legacy::LegacyCompleteShaderOperationPlan,
         operations: &[victory_shader::emit::HostHeapOperation],
     ) -> Option<Self> {
         if !plan.is_well_formed(operations)
