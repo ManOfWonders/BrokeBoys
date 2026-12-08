@@ -550,3 +550,10 @@ Code commits: `1fa356dd210b455aa641495bd18d0315696e4cae` and `91587e2c2e0fc14cb8
 - This creates the native PSO construction entry point, but it is not called by the runtime's existing pipeline cache/draw path. Descriptor-generation selection, generation-keyed PSO caching, actual draw/dispatch binding, and dynamic samplers remain outstanding. No Windows build, DXIL validation, or GPU test was run.
 
 Code commits: `1fd0b9e6642e39433e3e6c345695cc436c6535e0`, `1e36f106e64cb5b458c05899a91720386ddf4336`, `d2031818891118d12809d3a6b10a3cbccbe3413f`, and `85ffd2820e2cff76abcf47ce94311d506eff9f8d`.
+
+### Per-stage binding validation for legacy PSO construction (2026-12-07)
+
+- `crates/victory-gpu/src/pipeline/host.rs`: strengthened `HostPipeline::new_legacy` to accept one optional binding contract per translated stage. Every provided contract is validated against that stage's exact `HostShader::heap_operations`; stages with no dynamic descriptor operations must explicitly have no legacy contract. Root-signature construction selects a validated stage contract for the shared remap/table layout. This supports pipelines where only one graphics stage performs dynamic heap accesses without falsely requiring every stage to have operations.
+- The shared constructor continues to leave the original SM 6.6 pipeline path unchanged. No build, test execution, Windows PSO creation, or GPU validation was performed.
+
+Code commit: `c80c1a47a3f3480c549b055ce8098726b0dcda12`.
