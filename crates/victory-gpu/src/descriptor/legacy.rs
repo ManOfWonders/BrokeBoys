@@ -1331,9 +1331,6 @@ impl LegacyPipelineHeapOperations {
         let start = usize::try_from(range.start).ok()?;
         let end = usize::try_from(range.end).ok()?;
         let stage_operations = self.operations.get(start..end)?;
-        if stage_operations.is_empty() {
-            return None;
-        }
         let mut bindings = Vec::with_capacity(stage_operations.len());
         for (local_index, operation) in stage_operations.iter().enumerate() {
             if operation.sampler {
