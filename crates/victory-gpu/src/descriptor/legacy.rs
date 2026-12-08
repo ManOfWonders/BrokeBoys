@@ -1479,7 +1479,10 @@ impl LegacyCompleteShaderOperationPlan {
                 let Some(remap_id) = remap_id else { return false };
                 let Ok(remap_index) = usize::try_from(remap_id) else { return false };
                 let Some(entry) = self.generation.remaps.entries.get(remap_index) else { return false };
+                let Some(null_index) = self.typed_null_index(index) else { return false };
+                let Some(table) = self.tables.binding(entry.request.kind) else { return false };
                 if word_offset != Some(entry.word_offset)
+                    || null_index >= table.descriptor_count
                     || entry.word_offset.checked_add(self.source_count).map_or(true, |end| {
                         usize::try_from(end).map_or(true, |end| end > self.generation.remaps.words.len())
                     })
