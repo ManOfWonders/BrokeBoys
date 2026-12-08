@@ -557,3 +557,12 @@ Code commits: `1fd0b9e6642e39433e3e6c345695cc436c6535e0`, `1e36f106e64cb5b458c05
 - The shared constructor continues to leave the original SM 6.6 pipeline path unchanged. No build, test execution, Windows PSO creation, or GPU validation was performed.
 
 Code commit: `c80c1a47a3f3480c549b055ce8098726b0dcda12`.
+
+### Native legacy PSO constructor wiring and stage metadata ownership (2026-12-07)
+
+- `crates/victory-gpu/src/pipeline/host.rs`: the existing `HostPipeline::new` now delegates to a shared constructor with no legacy inputs, preserving its original directly-indexed behavior. Added `HostPipeline::new_legacy`, which consumes a stage-ordered vector of generation-scoped translations and optional per-stage binding contracts. Each supplied contract is checked against that exact stage's dynamic operation inventory; a stage with no dynamic operations must have no contract.
+- The shared constructor appends the legacy remap SRV and typed descriptor tables after the ordinary per-stage user-data/root-view parameters. It calculates the existing root parameter DWORD cost and checks the remaining 64-DWORD budget before serializing a non-directly-indexed root signature. The allocated root parameter indices are retained in `HostPipeline::legacy_root`.
+- `Stage` now owns an optional `Arc<Translated>` for the legacy variant, and `Stage::translated()` selects it instead of the ordinary shader-wide translation. Compute, mesh, and graphics PSO bytecode comes from the selected generation's translations; the rectangle geometry helper also uses the selected generation's vertex/pixel bytecode. Original PSOs continue to use the original translation and direct-index flags.
+- The new constructor is not yet invoked by the runtime pipeline cache or draw/dispatch path. No descriptor generation is selected at draw time yet, and no Windows build, PSO creation, DXIL validation, or GPU test was run.
+
+Code commits: `1fd0b9e6642e39433e3e6c345695cc436c6535e0`, `1e36f106e64cb5b458c05899a91720386ddf4336`, `d2031818891118d12809d3a6b10a3cbccbe3413f`, `85ffd2820e2cff76abcf47ce94311d506eff9f8d`, and `c80c1a47a3f3480c549b055ce8098726b0dcda12`.
