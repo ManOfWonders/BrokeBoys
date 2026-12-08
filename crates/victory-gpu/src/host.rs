@@ -1464,7 +1464,7 @@ pub(crate) struct HostList {
     pipelines: std::sync::Arc<Mutex<std::collections::BTreeSet<String>>>,
     /// Immutable legacy descriptor generations named by this list. Retained
     /// until reset, which occurs only after every submission of the list ends.
-    legacy_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>>> ,
+    legacy_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>>>,
     /// What its indirect executions ran, for the report of a removed device.
     #[cfg(feature = "diagnostics")]
     indirects: indirects::Shared,
