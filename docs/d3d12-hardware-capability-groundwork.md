@@ -628,3 +628,13 @@ Code commit: `da4c626aae35ddbf52948a05bce4be24cae63e36`.
 - Test authored but not executed.
 
 Code commit: `c03f7300f6eef3677d94e903ba9338b8ab3459e8`.
+
+### Runtime draw-path integration blockers identified (2026-12-07)
+
+Source inspection of `crates/victory-gpu/src/draw.rs` and `pipeline/make.rs` found three remaining integration constraints that must be resolved before calling the new generation-to-PSO helper:
+
+1. **One bound resource heap:** `Draw::tables` still allocates/binds static descriptor-table groups through the original title-mirroring `HostHeap`. Binding the current separate compact legacy resource heap would displace that heap, leaving those static table handles invalid. Root SRV/UAV one-view tables were switched to root descriptors for legacy pipelines, but the static `TablePlan` path also needs to be migrated into the legacy heap or the generation architecture must allocate typed ranges in the same heap.
+2. **Generation-aware pipeline lifetime/cache:** `pipeline::make::Pending` currently stores one `OnceLock<Option<HostPipeline>>` for the original pipeline. Legacy PSOs are generation-specific and need a bounded cache/key that includes descriptor-generation identity and the per-stage binding contract, with pipeline and generation lifetimes retained safely by submitted lists.
+3. **Operation shape contracts:** `HostHeapOperation.props` is intentionally preserved verbatim and is not treated as a complete D3D12 descriptor shape. `build_legacy_shader_generation` therefore still requires explicit `LegacyOperationRemapRequest` contracts. Runtime contract discovery must derive/validate the expected view shape from authoritative shader metadata and observed descriptors, or fail closed; guessing from a resource class is unsafe.
+
+These are blockers, not completed work. The existing original pipeline remains unchanged; Legacy remains disabled. No tests or builds were executed for this source inspection.
