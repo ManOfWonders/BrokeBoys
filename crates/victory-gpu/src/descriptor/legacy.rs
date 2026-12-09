@@ -1684,14 +1684,27 @@ impl LegacyRootParameterPlan {
             return None;
         }
         let end = first_parameter.checked_add(Self::PARAMETER_COUNT)?;
-        Some(Self {
+        let plan = Self {
             remap_root_srv: first_parameter,
             cbv_table: first_parameter.checked_add(1)?,
             srv_table: first_parameter.checked_add(2)?,
             uav_table: first_parameter.checked_add(3)?,
             parameter_count: end.checked_sub(first_parameter)?,
             dword_cost: Self::DWORD_COST,
-        })
+        };
+        plan.is_well_formed().then_some(plan)
+    }
+
+    /// Revalidates externally carried root indices immediately before they
+    /// are used with a command list. A copied or stale plan must not alias
+    /// two root parameters or address an index outside its reserved span.
+    pub(crate) fn is_well_formed(self) -> bool {
+        self.parameter_count == Self::PARAMETER_COUNT
+            && self.dword_cost == Self::DWORD_COST
+            && self.remap_root_srv.checked_add(1) == Some(self.cbv_table)
+            && self.cbv_table.checked_add(1) == Some(self.srv_table)
+            && self.srv_table.checked_add(1) == Some(self.uav_table)
+            && self.uav_table.checked_add(1).is_some()
     }
 }
 
@@ -2989,6 +3002,16 @@ mod tests {
         assert_eq!(root_params.uav_table, 10);
         assert_eq!(root_params.parameter_count, 4);
         assert_eq!(root_params.dword_cost, 5);
+        assert!(root_params.is_well_formed());
+        let mut aliased_root_params = root_params;
+        aliased_root_params.srv_table = aliased_root_params.cbv_table;
+        assert!(!aliased_root_params.is_well_formed());
+        let mut truncated_root_params = root_params;
+        truncated_root_params.parameter_count -= 1;
+        assert!(!truncated_root_params.is_well_formed());
+        let mut overflowing_root_params = root_params;
+        overflowing_root_params.uav_table = u32::MAX;
+        assert!(!overflowing_root_params.is_well_formed());
         assert!(plan.root_parameters(7, 60).is_none());
         assert!(plan.root_parameters(u32::MAX - 1, 0).is_none());
 
