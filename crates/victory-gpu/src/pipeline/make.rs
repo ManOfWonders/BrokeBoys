@@ -218,6 +218,34 @@ impl Pending {
         Some(pipeline)
     }
 
+    /// Resolves the exact title view heap by its registered handle before
+    /// constructing a legacy variant. The descriptor registry read guard keeps
+    /// the title heap and its HostHeap alive for the complete snapshot/build;
+    /// callers must pass the handle captured from the command-list state, never
+    /// a guessed or merely largest heap. This is a safe worker entry point, but
+    /// does not itself enqueue work or make Legacy selectable.
+    #[cfg(windows)]
+    pub(crate) fn make_legacy_generation_pipeline_for_title_heap(
+        &self,
+        title_heap: usize,
+        contract_hints: &[crate::descriptor::legacy::LegacyOperationContractHint],
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<Arc<HostPipeline>> {
+        crate::descriptor::with_view_host_heap(title_heap, |heap| {
+            self.make_legacy_generation_pipeline(
+                heap,
+                contract_hints,
+                register_spaces,
+                reserved_spaces,
+                remap_register,
+                remap_space,
+            )
+        })?
+    }
+
     fn make(&self) {
         // Not through `OnceLock::get_or_init`: a worker the driver's compiler
         // crashed under stays inside the call for good (see [`guard_start`]),
