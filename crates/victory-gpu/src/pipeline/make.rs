@@ -136,18 +136,23 @@ pub(crate) fn request_legacy_variant(
     )?;
     let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(job) = jobs.get(&key).cloned() {
-        let result = job.result.lock().unwrap_or_else(|e| e.into_inner());
-        match result.as_ref() {
-            Some(Some(pipeline)) => {
-                if let Some(pipeline) = pipeline.upgrade() {
-                    return Some(pipeline);
+        let mut expired = false;
+        {
+            let result = job.result.lock().unwrap_or_else(|e| e.into_inner());
+            match result.as_ref() {
+                Some(Some(pipeline)) => {
+                    if let Some(pipeline) = pipeline.upgrade() {
+                        return Some(pipeline);
+                    }
+                    // The Pending-owned bounded cache evicted this variant.
+                    expired = true;
                 }
-                // The Pending-owned bounded cache evicted this variant. Drop
-                // the expired job record and allow the factory to rebuild it.
-                drop(result);
-                jobs.remove(&key);
+                Some(None) | None => return None,
             }
-            Some(None) | None => return None,
+        }
+        if expired {
+            // Allow the factory to rebuild an evicted variant.
+            jobs.remove(&key);
         }
     }
     // Keep completed success entries bounded; in-flight jobs remain registered
