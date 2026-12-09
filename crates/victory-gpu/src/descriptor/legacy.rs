@@ -1432,18 +1432,11 @@ impl LegacyPipelineHeapOperations {
                 return None;
             }
             let global_index = start.checked_add(local_index)?;
-            let resource_class = match operation.props.0 {
-                13 => 0,
-                11 => 1,
-                0x100B => 2,
-                _ => return None,
-            };
-            let kind = match resource_class {
-                0 => DescriptorKind::Cbv,
-                1 => DescriptorKind::Srv,
-                2 => DescriptorKind::Uav,
-                _ => return None,
-            };
+            let kind = DescriptorKind::from_dxil_resource_props(operation.props.0)?;
+            let resource_class = u32::try_from(kind.index()).ok()?;
+            if kind == DescriptorKind::Sampler {
+                return None;
+            }
             let table = plan.tables.binding(kind)?;
             let word_offset = plan.operation_word_offsets.get(global_index).copied().flatten()?;
             bindings.push(victory_shader::emit::LegacyDescriptorBinding {
