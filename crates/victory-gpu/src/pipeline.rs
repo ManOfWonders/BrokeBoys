@@ -876,6 +876,25 @@ mod library;
 #[cfg(windows)]
 mod make;
 
+/// Requests the experimental legacy descriptor-table variant for the
+/// exact title view heap. Register spaces are reserved away from the current
+/// emitter contract: user data/static samplers use space 0 and root views use
+/// space 1; the three typed tables use 2..=4 and the remap root SRV uses space 5.
+#[cfg(windows)]
+pub(crate) fn request_legacy_variant_for_title_heap(
+    pending: &PendingPipeline,
+    title_heap: usize,
+) -> Option<Arc<host::HostPipeline>> {
+    make::request_legacy_variant(
+        pending,
+        title_heap,
+        [2, 3, 4],
+        &[victory_shader::emit::USER_DATA_SPACE, victory_shader::emit::ROOT_CBV_SPACE, victory_shader::emit::SAMPLER_SPACE],
+        0,
+        5,
+    )
+}
+
 /// Lets the pipeline library's mapped file go from memory when no pipeline
 /// has loaded for a while (`library::trim`); called by the host's sweep.
 #[cfg(windows)]
