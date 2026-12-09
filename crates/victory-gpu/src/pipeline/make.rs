@@ -116,10 +116,7 @@ impl Pending {
     pub(crate) fn make_legacy_generation_pipeline(
         &self,
         heap: &crate::descriptor::host::HostHeap,
-        contracts: &[(
-            crate::descriptor::legacy::LegacyHeapOperationSignature,
-            crate::descriptor::legacy::LegacyOperationRemapRequest,
-        )],
+        contract_hints: &[crate::descriptor::legacy::LegacyOperationContractHint],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
         remap_register: u32,
@@ -133,7 +130,7 @@ impl Pending {
         }
         let generation = Arc::new(heap.build_legacy_shader_generation(
             &operations,
-            contracts,
+            contract_hints,
             register_spaces,
             reserved_spaces,
             remap_register,
