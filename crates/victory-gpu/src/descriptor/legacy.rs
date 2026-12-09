@@ -1572,6 +1572,10 @@ pub(crate) struct LegacyPipelineHeapOperationPartition {
     pub(crate) sampler_ids: Vec<u32>,
     pub(crate) resource_ids_by_stage: Vec<Vec<u32>>,
     pub(crate) sampler_ids_by_stage: Vec<Vec<u32>>,
+    /// Pipeline-global index -> compact resource-plan index, when this is a resource op.
+    pub(crate) resource_local_by_pipeline_id: Vec<Option<u32>>,
+    /// Pipeline-global index -> compact sampler-plan index, when this is a sampler op.
+    pub(crate) sampler_local_by_pipeline_id: Vec<Option<u32>>,
 }
 
 impl LegacyPipelineHeapOperations {
@@ -1628,6 +1632,8 @@ impl LegacyPipelineHeapOperations {
         }
         let mut resource_ids = Vec::new();
         let mut sampler_ids = Vec::new();
+        let mut resource_local_by_pipeline_id = vec![None; self.operations.len()];
+        let mut sampler_local_by_pipeline_id = vec![None; self.operations.len()];
         let mut resource_ids_by_stage = Vec::with_capacity(self.stage_ranges.len());
         let mut sampler_ids_by_stage = Vec::with_capacity(self.stage_ranges.len());
         let mut expected_start = 0u32;
@@ -1645,10 +1651,14 @@ impl LegacyPipelineHeapOperations {
             for (local, operation) in self.operations[start..end].iter().enumerate() {
                 let global = range.start.checked_add(u32::try_from(local).ok()?)?;
                 if operation.sampler {
+                    let local_id = u32::try_from(sampler_ids.len()).ok()?;
                     sampler_ids.push(global);
+                    sampler_local_by_pipeline_id[usize::try_from(global).ok()?] = Some(local_id);
                     stage_samplers.push(global);
                 } else {
+                    let local_id = u32::try_from(resource_ids.len()).ok()?;
                     resource_ids.push(global);
+                    resource_local_by_pipeline_id[usize::try_from(global).ok()?] = Some(local_id);
                     stage_resources.push(global);
                 }
             }
@@ -1666,6 +1676,8 @@ impl LegacyPipelineHeapOperations {
             sampler_ids,
             resource_ids_by_stage,
             sampler_ids_by_stage,
+            resource_local_by_pipeline_id,
+            sampler_local_by_pipeline_id,
         })
     }
 
@@ -3371,6 +3383,8 @@ mod tests {
         assert_eq!(partition.sampler_ids, vec![1, 2]);
         assert_eq!(partition.resource_ids_by_stage, vec![vec![0], vec![3]]);
         assert_eq!(partition.sampler_ids_by_stage, vec![vec![1], vec![2]]);
+        assert_eq!(partition.resource_local_by_pipeline_id, vec![Some(0), None, None, Some(1)]);
+        assert_eq!(partition.sampler_local_by_pipeline_id, vec![None, Some(0), Some(1), None]);
     }
 
     #[test]
