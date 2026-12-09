@@ -1614,6 +1614,25 @@ impl LegacyPipelineHeapOperations {
         remap_register: u32,
         remap_space: u32,
     ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        self.shader_bindings_for_stage_with_sampler(
+            stage_index, plan, remap_register, remap_space, None, None,
+        )
+    }
+
+    /// Builds a stage-local contract for both descriptor namespaces. Sampler
+    /// metadata is supplied only by a generation builder that captured the
+    /// sampler heap/remap from the same title-heap snapshot as the resources.
+    /// Keeping it explicit prevents a resource-only generation from silently
+    /// accepting sampler operations with a fabricated table.
+    pub(crate) fn shader_bindings_for_stage_with_sampler(
+        &self,
+        stage_index: usize,
+        plan: &LegacyCompleteShaderOperationPlan,
+        remap_register: u32,
+        remap_space: u32,
+        sampler_remap: Option<(u32, u32)>,
+        sampler_table: Option<victory_shader::emit::LegacyDescriptorTable>,
+    ) -> Option<victory_shader::emit::LegacyShaderBindings> {
         if !plan.is_well_formed(&self.operations)
             || plan.source_count != plan.generation.remaps.source_count()
         {
@@ -1624,16 +1643,30 @@ impl LegacyPipelineHeapOperations {
         let end = usize::try_from(range.end).ok()?;
         let stage_operations = self.operations.get(start..end)?;
         let mut bindings = Vec::with_capacity(stage_operations.len());
+        let mut sampler_bindings = Vec::new();
         for (local_index, operation) in stage_operations.iter().enumerate() {
-            if operation.sampler {
-                return None;
-            }
             let global_index = start.checked_add(local_index)?;
+            if operation.sampler {
+                let table = sampler_table?;
+                let word_offset = plan.sampler_operation_word_offsets
+                    .get(global_index).copied().flatten()?;
+                if table.count == 0 {
+                    return None;
+                }
+                sampler_bindings.push(victory_shader::emit::LegacySamplerDescriptorBinding {
+                    operation_index: u32::try_from(local_index).ok()?,
+                    word_offset,
+                    table_register: table.register,
+                    table_count: table.count,
+                    table_space: table.space,
+                });
+                continue;
+            }
             let kind = DescriptorKind::from_dxil_resource_props(operation.props.0)?;
-            let resource_class = u32::try_from(kind.index()).ok()?;
             if kind == DescriptorKind::Sampler {
                 return None;
             }
+            let resource_class = u32::try_from(kind.index()).ok()?;
             let table = plan.tables.binding(kind)?;
             let word_offset = plan.operation_word_offsets.get(global_index).copied().flatten()?;
             bindings.push(victory_shader::emit::LegacyDescriptorBinding {
@@ -1660,9 +1693,9 @@ impl LegacyPipelineHeapOperations {
             remap_space,
             tables,
             operations: bindings,
-            sampler_remap: None,
-            sampler_table: None,
-            sampler_operations: Vec::new(),
+            sampler_remap,
+            sampler_table: if sampler_bindings.is_empty() { None } else { sampler_table },
+            sampler_operations: sampler_bindings,
         };
         shader_bindings.is_well_formed(stage_operations).then_some(shader_bindings)
     }
