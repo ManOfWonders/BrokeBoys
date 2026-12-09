@@ -1415,10 +1415,23 @@ impl LegacyTypedNullPlan {
         {
             return None;
         }
-        // Samplers belong to a separate heap; resource operations must have
-        // a packed remap offset and sampler operations must not.
-        for (operation, offset) in operations.iter().zip(&operation_word_offsets) {
-            if operation.sampler != offset.is_none() {
+        // Keep resource and sampler remap namespaces distinct. Samplers
+        // share one dense source-slot map, while resource operations retain
+        // their operation-specific typed descriptor remaps.
+        let sampler_operation_word_offsets = if operations.iter().any(|operation| operation.sampler) {
+            LegacySamplerOperationPlan::build(self, operations)?.operation_word_offsets
+        } else {
+            vec![None; operations.len()]
+        };
+        for ((operation, resource_offset), sampler_offset) in operations.iter()
+            .zip(&operation_word_offsets)
+            .zip(&sampler_operation_word_offsets)
+        {
+            if operation.sampler {
+                if resource_offset.is_some() || *sampler_offset != Some(0) {
+                    return None;
+                }
+            } else if resource_offset.is_none() || sampler_offset.is_some() {
                 return None;
             }
         }
@@ -1430,6 +1443,7 @@ impl LegacyTypedNullPlan {
             sources: shader.sources.into_iter().cloned().collect(),
             operation_to_remap: shader.binding.operation_to_remap,
             operation_word_offsets,
+            sampler_operation_word_offsets,
             source_count,
             tables,
         }).filter(|plan| plan.is_well_formed(operations))
@@ -1689,7 +1703,11 @@ pub(crate) struct LegacyCompleteShaderOperationPlan {
     pub(crate) generation: LegacyCompleteShaderGenerationPlan,
     pub(crate) sources: Vec<victory_shader::emit::HostHeapOperationSource>,
     pub(crate) operation_to_remap: Vec<Option<u32>>,
+    /// Resource-operation offsets into the resource remap upload.
     pub(crate) operation_word_offsets: Vec<Option<u32>>,
+    /// Sampler-operation offsets into the separate dense sampler remap.
+    /// This is metadata only until the sampler upload/root-table path is joined.
+    pub(crate) sampler_operation_word_offsets: Vec<Option<u32>>,
     pub(crate) source_count: u32,
     pub(crate) tables: LegacyDescriptorTablePlan,
 }
@@ -1716,6 +1734,7 @@ impl LegacyCompleteShaderOperationPlan {
         if self.source_count == 0
             || operations.len() != self.operation_to_remap.len()
             || operations.len() != self.operation_word_offsets.len()
+            || operations.len() != self.sampler_operation_word_offsets.len()
             || self.generation.remaps.source_count() != self.source_count
             || !self.generation.remaps.is_well_formed()
             || self.sources.is_empty()
@@ -1739,11 +1758,15 @@ impl LegacyCompleteShaderOperationPlan {
         for (index, operation) in operations.iter().enumerate() {
             let remap_id = self.operation_to_remap[index];
             let word_offset = self.operation_word_offsets[index];
+            let sampler_word_offset = self.sampler_operation_word_offsets[index];
             if operation.sampler {
-                if remap_id.is_some() || word_offset.is_some() {
+                if remap_id.is_some() || word_offset.is_some() || sampler_word_offset != Some(0) {
                     return false;
                 }
             } else {
+                if sampler_word_offset.is_some() {
+                    return false;
+                }
                 let Some(remap_id) = remap_id else { return false };
                 let Ok(remap_index) = usize::try_from(remap_id) else { return false };
                 let Some(entry) = self.generation.remaps.entries.get(remap_index) else { return false };
