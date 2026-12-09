@@ -1053,6 +1053,17 @@ Code commits:
 
 
 
+
+### Provenance-derived raw twins and draw-time legacy variant selection (2026-12-08)
+
+- Fixed the source-contract validation call to use the actual `checked_contract_hints_from_sources(operations, sources)` API, then explicitly compare each derived `raw_twin` bit with the worker request. This prevents a caller-supplied twin policy from disagreeing with the lowering provenance.
+- Removed raw-twin guesses from the draw-facing request API. `Pending::legacy_raw_twins` now derives the complete per-operation twin vector from the shader's retained operation/source inventory and rejects missing, sampler, or incomplete contracts.
+- Added an audited register-space contract for the experimental variant: user-data/static-sampler space 0 and root-view space 1 remain reserved; typed CBV/SRV/UAV tables use spaces 2, 3, and 4; the remap root SRV uses register 0 in space 5.
+- Connected `draw::State::prepare_for` to the exact-heap enqueue/poll API when the developer-only `VICTORY_D3D12_RENDERER=legacy` opt-in is set. A pending, stale, or unsupported variant drops that draw rather than falling back to an unrelated Original PSO. The existing `State::bind` generation path then checks heap freshness, binds the generation-owned descriptor heap/root tables, and marks ordinary heaps dirty so they are restored before a later Original pipeline.
+- Important limitation: this does **not** enable the launcher's `VICTORY_D3D12_PATH=legacy`. The shader-host device selector still deliberately rejects that path and enforces the Original SM 6.6/direct-indexing device requirements. The new environment override is only an internal experimental path on a device that already passes the Original device gate; it is not an older-GPU compatibility mode or a tester instruction.
+- Dynamic sampler remapping/binding, title descriptor-table migration, broader descriptor-shape support, mesh fallback, lower-shader-model device selection, Windows build/tests, and actual GPU validation remain open. Legacy is not tester-ready.
+- Source changes: `crates/victory-gpu/src/pipeline/make.rs`, `pipeline.rs`, `host.rs`, and `draw.rs`. No Rust build or test run was performed.
+
 ### Add an independent, deduplicated legacy-variant worker queue (2026-12-08)
 
 - Added a dedicated legacy worker and queue in `crates/victory-gpu/src/pipeline/make.rs`. It does not consume or reorder the ordinary pipeline worker queues; its thread runs at Windows lowest priority so title recording/streaming work retains priority.
