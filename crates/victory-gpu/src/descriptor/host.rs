@@ -4262,6 +4262,119 @@ impl HostHeap {
         })?
     }
 
+    /// Builds a sampler generation only when the already-built resource
+    /// shader generation still matches the resource heap revision captured
+    /// together with the sampler heap. The paired snapshot holds both heaps'
+    /// write barriers until all sampler descriptors and resource holds are
+    /// copied, so a changed resource heap causes a clean rejection.
+    #[allow(dead_code)]
+    pub(crate) fn build_legacy_sampler_generation_for_resource(
+        &self,
+        resource_heap: &Self,
+        resource_generation: &LegacyShaderGeneration,
+    ) -> Option<LegacySamplerGeneration> {
+        if !self.sampler || resource_heap.sampler || std::ptr::eq(self, resource_heap) {
+            return None;
+        }
+        Self::with_legacy_resource_sampler_sources(
+            resource_heap,
+            self,
+            |_, _, _, resource_raw_base, _, _, _, _, resource_id, resource_revision,
+             sampler_source, sampler_start, sampler_count, sampler_raw_base,
+             sampler_map, _, _, sampler_resources, sampler_id, sampler_revision| {
+                if resource_raw_base.is_some()
+                    || sampler_raw_base.is_some()
+                    || resource_generation.source_heap_id != resource_id
+                    || resource_generation.source_revision != resource_revision
+                    || resource_id == sampler_id
+                    || resource_revision == 0
+                    || sampler_revision == 0
+                {
+                    return None;
+                }
+                let plan = sampler_map.checked_copy_plan(
+                    super::legacy::DescriptorKind::Sampler,
+                    None,
+                    sampler_count,
+                )?;
+                let words = sampler_map.sampler_operation_words();
+                let bytes = words.len().checked_mul(std::mem::size_of::<u32>())?;
+                let (remap, remap_data) = host()?.upload_buffer(u64::try_from(bytes).ok()?);
+                if remap_data.is_null() {
+                    return None;
+                }
+                // SAFETY: upload_buffer maps at least max(bytes, 1) writable
+                // bytes, and words came from the locked sampler snapshot.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        words.as_ptr(),
+                        remap_data.cast::<u32>(),
+                        words.len(),
+                    );
+                }
+                let remap_gpu = unsafe { remap.GetGPUVirtualAddress() };
+                crate::host::name(&remap, || "legacy paired sampler slot remap".to_owned());
+                let count = sampler_map.range_counts()[3];
+                if count == 0 || count > 2048 {
+                    tracing::warn!(count, "legacy paired sampler generation exceeds D3D12 heap limits");
+                    return None;
+                }
+                let host = host()?;
+                // SAFETY: this private shader-visible sampler heap belongs to
+                // the returned immutable generation.
+                let heap = unsafe {
+                    host.device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                        Type: D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                        NumDescriptors: count,
+                        Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                        NodeMask: 0,
+                    })
+                }
+                .ok()?;
+                let destination_start = unsafe { heap.GetCPUDescriptorHandleForHeapStart() };
+                let destination_gpu = unsafe { heap.GetGPUDescriptorHandleForHeapStart() };
+                let step = host.device.GetDescriptorHandleIncrementSize(
+                    D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                );
+                if step == 0 || self.step == 0 {
+                    return None;
+                }
+                null_sampler(destination_start);
+                for (copy, source_index) in plan {
+                    let source_offset = usize::try_from(source_index.checked_mul(self.step)?).ok()?;
+                    let destination_offset = usize::try_from(copy.destination_index.checked_mul(step)?).ok()?;
+                    let source = D3D12_CPU_DESCRIPTOR_HANDLE {
+                        ptr: sampler_start.ptr.checked_add(source_offset)?,
+                    };
+                    let destination = D3D12_CPU_DESCRIPTOR_HANDLE {
+                        ptr: destination_start.ptr.checked_add(destination_offset)?,
+                    };
+                    // SAFETY: source indices came from the locked sampler
+                    // map and destination indices from its checked copy plan.
+                    unsafe {
+                        host.device.CopyDescriptorsSimple(
+                            1,
+                            destination,
+                            source,
+                            D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                        );
+                    }
+                }
+                Some(LegacySamplerGeneration {
+                    source_heap_id: sampler_id,
+                    source_revision: sampler_revision,
+                    paired_resource_source: Some((resource_id, resource_revision)),
+                    heap,
+                    gpu: destination_gpu,
+                    count,
+                    remap,
+                    remap_gpu,
+                    _resources: sampler_resources,
+                })
+            },
+        )?
+    }
+
     /// Builds the resource heap, operation remap upload, and shader binding
     /// contract under one descriptor-write barrier. This is the required
     /// atomic path: the resource descriptors and remap words must describe
