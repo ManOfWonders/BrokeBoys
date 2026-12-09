@@ -303,9 +303,7 @@ pub(crate) fn bind_legacy_graphics(
     generation: &LegacyShaderGeneration,
     root: super::legacy::LegacyRootParameterPlan,
 ) -> Option<()> {
-    if root.parameter_count != super::legacy::LegacyRootParameterPlan::PARAMETER_COUNT
-        || root.dword_cost != super::legacy::LegacyRootParameterPlan::DWORD_COST
-    { return None; }
+    if !root.is_well_formed() { return None; }
     let tables = legacy_table_handles(generation)?;
     unsafe {
         list.SetDescriptorHeaps(&[Some(generation.resources.heap.clone())]);
@@ -325,9 +323,7 @@ pub(crate) fn bind_legacy_compute(
     generation: &LegacyShaderGeneration,
     root: super::legacy::LegacyRootParameterPlan,
 ) -> Option<()> {
-    if root.parameter_count != super::legacy::LegacyRootParameterPlan::PARAMETER_COUNT
-        || root.dword_cost != super::legacy::LegacyRootParameterPlan::DWORD_COST
-    { return None; }
+    if !root.is_well_formed() { return None; }
     let tables = legacy_table_handles(generation)?;
     unsafe {
         list.SetDescriptorHeaps(&[Some(generation.resources.heap.clone())]);
