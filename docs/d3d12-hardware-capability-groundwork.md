@@ -966,3 +966,12 @@ Code commits:
 - The caller still supplies one raw-twin policy flag per operation. That policy depends on title resource-layout guarantees and cannot safely be inferred from the instruction family alone.
 - Added a focused regression test for successful derivation and rejection of contradictory source metadata.
 - This remains an explicit construction path, not normal pipeline-worker/renderer selection. No build or tests were executed; Legacy remains unsupported.
+
+### Reject same-family heterogeneous image shapes (2026-12-08)
+
+- Extended the descriptor-contract regression coverage to include two image SRVs with the same dimension but different formats. Image-versus-buffer provenance cannot distinguish those views, so the resolver must reject the operation rather than choose the first matching descriptor or build a potentially incompatible typed-null/remap contract.
+- This confirms the current boundary: the live heap snapshot supplies exact ten-dword descriptor shapes, and shader lowering supplies image-versus-buffer use family, but neither source proves which of multiple image formats (or texture dimensions) a dynamic descriptor index can select.
+- No format/dimension inference was fabricated from the DXIL resource-property words. Supporting these cases requires stronger operation-level typing or a safe runtime strategy that preserves all possible view shapes; until then the generation remains fail-closed.
+- File changed: `crates/victory-gpu/src/descriptor/legacy.rs`.
+- Test authored: same-family image SRVs with differing formats are rejected. Tests executed: none; no local Rust build, Windows CI, runtime launch, or GPU validation was performed.
+- Status: this is a safety regression test, not broader heterogeneous-shape support. Legacy remains unsupported and not tester-ready.
