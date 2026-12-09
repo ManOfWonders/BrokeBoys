@@ -59,6 +59,9 @@ pub(crate) struct HeapOperationSource {
     pub operation: super::shader::HeapOperation,
     /// Resource-consuming instruction family at this exact use site.
     pub access: super::HeapOperationAccess,
+    /// Whether this use requires the host's raw twin, decided with the
+    /// original native resource-layout and translator settings.
+    pub raw_twin: bool,
     pub site: Site,
     pub source: Source,
 }
@@ -8190,6 +8193,7 @@ impl<'a> Lower<'a> {
                 operation_index,
                 operation,
                 access,
+                raw_twin: self.raw_twin_needed(src, sampler, props),
                 site,
                 source: src.clone(),
             };
