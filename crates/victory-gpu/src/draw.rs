@@ -1054,7 +1054,7 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
 impl State {
     pub(crate) fn reset(&mut self, pipeline: This) {
         *self = State::default();
-        self.pipeline = pipeline as usize;
+        self.set_pipeline(pipeline);
     }
 
     /// The title's topology; console-only ones become host lists (see
