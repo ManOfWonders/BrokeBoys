@@ -1221,3 +1221,12 @@ Code commits:
 - This is a guarded two-step construction: the resource generation must be built first, and if its source heap changes before the paired sampler snapshot, sampler construction rejects. The resource heap is not recopied here; matching identity plus unchanged revision proves it still represents the captured resource snapshot.
 - The older standalone sampler builder remains unpaired and is rejected by paired binders. Dynamic samplers are still not enabled in the active pipeline path; root-signature and pipeline construction integration remain outstanding.
 - Verification was source read-back only. No Rust build, tests, Windows runtime, or GPU validation was performed.
+
+
+## 2026-12-09 — Centralize paired sampler-generation validation
+
+- Extracted a pure validator for the shared safety contract used by stage binding and both graphics/compute command-list binders: nonzero resource/sampler heap identities and revisions, distinct heaps, exact paired resource identity/revision, a valid remap GPU address, and a matching nonzero sampler table/heap count within the D3D12 sampler-heap limit.
+- Routed the three call sites through that one validator so their acceptance rules cannot drift independently.
+- Added focused unit coverage for missing identities/revisions, stale resource revisions, absent pairing, zero remap addresses, zero/oversized counts, aliased heaps, and table-count mismatches. Tests are authored but have not been run.
+- This is validation consolidation only. Dynamic samplers remain rejected by the active pipeline factory; sampler-heap discovery, generation ownership in the pipeline object, root-signature construction, and active stage binding are still not integrated. No legacy or older-GPU support claim is made.
+- No Rust build, tests, Windows CI, runtime launch, or GPU validation was performed.
