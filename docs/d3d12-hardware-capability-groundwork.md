@@ -808,3 +808,13 @@ Code commits:
 - Tests authored: none. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
 - Outstanding: normal draw/dispatch pipeline variant creation and cache wiring, semantic shape resolution for heterogeneous heaps, dynamic samplers, title-table migration, raw address/stride mapping, and mesh fallback. Legacy remains disabled/fail-closed.
 - Commit: `48e1162`.
+
+
+### Draw-time stale-generation rejection (2026-12-08)
+
+- Connected the exact title-heap lookup and generation freshness check to the legacy branch of `State::bind` in `crates/victory-gpu/src/draw.rs`.
+- Before a legacy PSO binds its compact descriptor heap, the recorder now verifies that the generation belongs to the exact view heap currently bound in that command-list state and that the source descriptor revision is unchanged. If the heap was switched, destroyed, unavailable, or rewritten, the draw is rejected rather than binding stale descriptor copies.
+- This is a safety gate, not automatic regeneration: the normal pipeline worker/cache still does not construct or replace a generation for each heap/revision. Existing in-flight submissions continue to retain their immutable generation through the command-list retention path.
+- Tests authored: none. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
+- Remaining readiness blockers include normal worker/cache generation creation, descriptor-shape inference for heterogeneous heaps, dynamic samplers, complete title-table/raw-address migration, mesh fallback, and hardware validation. Legacy remains fail-closed unless a valid generation is explicitly supplied.
+- Commit: `13dfcc8`.
