@@ -205,9 +205,12 @@ impl Pending {
             remap_space,
         )?);
 
-        // Keep the cache bounded. A new revision for this same title heap
-        // supersedes its cache entries, while outstanding Arcs keep submitted
-        // variants alive until their command lists retire.
+        // Keep the cache bounded across both heap churn and descriptor
+        // revisions. Clearing cache ownership never invalidates a variant
+        // already retained by a command list or caller.
+        if cache.len() >= 8 {
+            cache.clear();
+        }
         cache.retain(|old, _| old.heap_id != heap_id || old.revision == revision);
         cache.insert(key, pipeline.clone());
         Some(pipeline)
