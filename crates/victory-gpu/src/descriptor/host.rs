@@ -234,6 +234,10 @@ pub(crate) struct LegacyResourceGeneration {
 /// The caller must retain this object until every submitted list using it retires.
 #[allow(dead_code)]
 pub(crate) struct LegacyShaderGeneration {
+    /// Identity of the exact title heap whose descriptor snapshot was copied.
+    pub(crate) source_heap_id: usize,
+    /// Monotonic metadata revision captured while all title slots were locked.
+    pub(crate) source_revision: u64,
     pub(crate) resources: LegacyResourceGeneration,
     pub(crate) remap: LegacyOperationRemapBuffer,
     pub(crate) plan: super::legacy::LegacyCompleteShaderOperationPlan,
@@ -373,6 +377,9 @@ pub(crate) struct HostHeap {
     legacy_shapes: Mutex<Vec<Option<super::legacy::LegacyDescriptorShape>>>,
     /// Raw-twin SRVs have their own buffer shape, independent of the original view.
     legacy_raw_shapes: Mutex<Vec<Option<super::legacy::LegacyDescriptorShape>>>,
+    /// Changes whenever a title slot's logical descriptor contract changes.
+    /// Read only while `made.lock_all()` is held when forming a generation key.
+    legacy_revision: std::sync::atomic::AtomicU64,
     /// The same for a slot whose descriptor is made and stays (else 0): what
     /// [`HostHeap::mirror`] asks first, without the lock. Changed under it.
     quick: Vec<std::sync::atomic::AtomicU64>,
@@ -2008,6 +2015,7 @@ impl HostHeap {
             legacy_kinds: Mutex::new(vec![None; count as usize]),
             legacy_shapes: Mutex::new(vec![None; count as usize]),
             legacy_raw_shapes: Mutex::new(vec![None; count as usize]),
+            legacy_revision: std::sync::atomic::AtomicU64::new(0),
             quick: (0..count).map(|_| std::sync::atomic::AtomicU64::new(0)).collect(),
             copied: Mutex::new(Vec::new()),
             waiting: Mutex::default(),
@@ -3747,6 +3755,7 @@ impl HostHeap {
         if let Some(slot) = self.legacy_raw_shapes.lock().unwrap_or_else(|e| e.into_inner()).get_mut(index as usize) {
             *slot = raw_shape;
         }
+        self.legacy_revision.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
 
     /// Runs a generation-construction callback while title-slot writers are
@@ -3770,6 +3779,8 @@ impl HostHeap {
             &[Option<super::legacy::LegacyDescriptorShape>],
             &[Option<super::legacy::LegacyDescriptorShape>],
             Vec<ID3D12Resource>,
+            usize,
+            u64,
         ) -> R,
     ) -> Option<R> {
         let _slots = self.made.lock_all();
@@ -3791,6 +3802,8 @@ impl HostHeap {
             .take(self.count as usize)
             .filter_map(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).clone())
             .collect();
+        let source_heap_id = std::ptr::from_ref(self) as usize;
+        let source_revision = self.legacy_revision.load(std::sync::atomic::Ordering::Acquire);
         Some(build(
             source,
             D3D12_CPU_DESCRIPTOR_HANDLE { ptr: source_cpu },
@@ -3800,6 +3813,8 @@ impl HostHeap {
             &shapes,
             &raw_shapes,
             resources,
+            source_heap_id,
+            source_revision,
         ))
     }
 
@@ -3917,7 +3932,7 @@ impl HostHeap {
         let mut occupied_spaces = reserved_spaces.to_vec();
         occupied_spaces.push(remap_space);
         self.with_legacy_source(
-            |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources| {
+            |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources, source_heap_id, source_revision| {
                 let contracts = map.checked_uniform_operation_contracts(
                     shapes, raw_shapes, &pipeline_operations.operations, contract_hints,
                 )?;
@@ -3993,7 +4008,7 @@ impl HostHeap {
                 let resource_generation = LegacyResourceGeneration {
                     heap, gpu: destination_gpu, layout: resource_plan.layout, _resources: resources,
                 };
-                Some(LegacyShaderGeneration { resources: resource_generation, remap, plan, pipeline_operations: pipeline_operations.clone(), shader_bindings })
+                Some(LegacyShaderGeneration { source_heap_id, source_revision, resources: resource_generation, remap, plan, pipeline_operations: pipeline_operations.clone(), shader_bindings })
             },
         )?
     }
