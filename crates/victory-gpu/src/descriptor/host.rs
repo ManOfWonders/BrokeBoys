@@ -212,6 +212,10 @@ impl LegacyOperationRemapBuffer {
 }
 
 pub(crate) struct LegacySamplerGeneration {
+    /// Identity of the exact title sampler heap captured for this generation.
+    pub(crate) source_heap_id: usize,
+    /// Revision of the title sampler heap captured under its write barrier.
+    pub(crate) source_revision: u64,
     pub(crate) heap: ID3D12DescriptorHeap,
     pub(crate) gpu: D3D12_GPU_DESCRIPTOR_HANDLE,
     /// Exact descriptor count in the shader-visible sampler heap.
@@ -331,6 +335,11 @@ pub(crate) fn bind_legacy_graphics_with_sampler(
     }
     if table.count != sampler.count
         || generation.remap.source_count != sampler_bindings.source_count
+        // Keep source identity available for the future unified snapshot
+        // validator; independently captured heaps are not yet proven paired.
+        || sampler.source_heap_id == 0
+        || sampler.source_revision == 0
+        || sampler.source_heap_id == generation.source_heap_id
     {
         return None;
     }
@@ -378,6 +387,11 @@ pub(crate) fn bind_legacy_compute_with_sampler(
     }
     if table.count != sampler.count
         || generation.remap.source_count != sampler_bindings.source_count
+        // Keep source identity available for the future unified snapshot
+        // validator; independently captured heaps are not yet proven paired.
+        || sampler.source_heap_id == 0
+        || sampler.source_revision == 0
+        || sampler.source_heap_id == generation.source_heap_id
     {
         return None;
     }
@@ -4086,7 +4100,7 @@ impl HostHeap {
         if !self.sampler {
             return None;
         }
-        self.with_legacy_source(|source, source_start, source_count, raw_base, map, _shapes, _raw_shapes, resources| {
+        self.with_legacy_source(|source, source_start, source_count, raw_base, map, _shapes, _raw_shapes, resources, source_heap_id, source_revision| {
             if raw_base.is_some() {
                 return None;
             }
@@ -4162,6 +4176,8 @@ impl HostHeap {
                 }
             }
             Some(LegacySamplerGeneration {
+                source_heap_id,
+                source_revision,
                 heap,
                 gpu: destination_gpu,
                 count,
