@@ -366,6 +366,12 @@ impl LegacyDescriptorMap {
             if contracts.iter().any(|(signature, _)| *signature == hint.signature) {
                 return None;
             }
+            // The semantic hint may select a descriptor shape and raw twin,
+            // but it cannot override the resource class encoded by the shader.
+            // Reject contradictory caller metadata before inspecting the heap.
+            if DescriptorKind::from_dxil_resource_props(hint.signature.props.0)? != hint.kind {
+                return None;
+            }
             let shape = if hint.raw_twin {
                 if hint.kind != DescriptorKind::Srv { return None; }
                 let mut found = None;
@@ -1618,18 +1624,11 @@ impl LegacyCompleteShaderOperationPlan {
             if operation.sampler {
                 return None;
             }
-            let resource_class = match operation.props.0 {
-                13 => 0, // CBV
-                11 => 1, // SRV
-                0x100B => 2, // UAV
-                _ => return None,
-            };
-            let kind = match resource_class {
-                0 => DescriptorKind::Cbv,
-                1 => DescriptorKind::Srv,
-                2 => DescriptorKind::Uav,
-                _ => return None,
-            };
+            let kind = DescriptorKind::from_dxil_resource_props(operation.props.0)?;
+            let resource_class = u32::try_from(kind.index()).ok()?;
+            if kind == DescriptorKind::Sampler {
+                return None;
+            }
             let table = self.tables.binding(kind)?;
             let word_offset = self.operation_word_offsets.get(operation_index).copied().flatten()?;
             bindings.push(victory_shader::emit::LegacyDescriptorBinding {
