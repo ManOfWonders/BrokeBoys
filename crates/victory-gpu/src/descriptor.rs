@@ -906,6 +906,38 @@ pub(crate) fn with_sampler_host_heap<T>(
     Some(f(title_heap.host()?))
 }
 
+/// Resolves the exact resource and sampler heaps captured by one command-list
+/// state while holding a single registry read guard. The callback cannot see a
+/// replacement heap or a guessed heap selected by size. Both title heaps remain
+/// registered for the full callback, and their descriptor classes must differ
+/// in the expected resource-then-sampler order.
+#[cfg(windows)]
+pub(crate) fn with_view_sampler_host_heaps<T>(
+    resource_heap: usize,
+    sampler_heap: usize,
+    f: impl FnOnce(&host::HostHeap, &host::HostHeap) -> T,
+) -> Option<T> {
+    if resource_heap == 0 || sampler_heap == 0 || resource_heap == sampler_heap {
+        return None;
+    }
+    let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+    let (_, _, resource_at) = heaps.iter()
+        .find(|&&(_, _, registered)| registered == resource_heap)?;
+    let (_, _, sampler_at) = heaps.iter()
+        .find(|&&(_, _, registered)| registered == sampler_heap)?;
+    // SAFETY: the shared registry guard prevents either Heap::drop from
+    // unregistering or freeing these exact title heaps until the callback ends.
+    let resource_title = unsafe { &*(*resource_at as *const Heap) };
+    // SAFETY: same registry-guard lifetime guarantee as the resource heap.
+    let sampler_title = unsafe { &*(*sampler_at as *const Heap) };
+    if resource_title.samplers() || !sampler_title.samplers() {
+        return None;
+    }
+    let resource_host = resource_title.host()?;
+    let sampler_host = sampler_title.host()?;
+    Some(f(resource_host, sampler_host))
+}
+
 /// Runs `f` with the host heap of the title's largest view heap, if there is
 /// one (nothing is waited for).
 #[cfg(windows)]
