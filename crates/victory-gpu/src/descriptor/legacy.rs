@@ -533,6 +533,54 @@ impl LegacyHeapOperationInventory {
         Some(LegacyHeapOperationBindingPlan { operation_to_remap, requests })
     }
 
+    /// Derives resource descriptor classes directly from the shader's
+    /// DXIL operation properties. The parallel raw-twin flags must come from
+    /// the lowering pass that has the title resource-layout context; they are
+    /// never inferred from descriptor indices or guessed from heap contents.
+    /// Repeated operation signatures must agree on raw-twin behavior because
+    /// the current remap contract is signature-keyed.
+    pub(crate) fn checked_contract_hints(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        raw_twins: &[bool],
+    ) -> Option<Vec<LegacyOperationContractHint>> {
+        if operations.len() != self.entries.len() || raw_twins.len() != operations.len() {
+            return None;
+        }
+        let mut hints: Vec<LegacyOperationContractHint> = Vec::new();
+        for (index, (operation, raw_twin)) in operations.iter().zip(raw_twins).enumerate() {
+            let signature = LegacyHeapOperationSignature {
+                sampler: operation.sampler,
+                nonuniform: operation.nonuniform,
+                bounded: operation.bounded,
+                props: operation.props,
+            };
+            if self.entries.get(index).copied()? != signature {
+                return None;
+            }
+            if operation.sampler {
+                if *raw_twin {
+                    return None;
+                }
+                continue;
+            }
+            let kind = DescriptorKind::from_dxil_resource_props(operation.props.0)?;
+            if let Some(existing) = hints.iter().find(|hint| hint.signature == signature) {
+                if existing.kind != kind || existing.raw_twin != *raw_twin {
+                    return None;
+                }
+                continue;
+            }
+            hints.push(LegacyOperationContractHint {
+                signature,
+                kind,
+                raw_twin: *raw_twin,
+            });
+        }
+        (hints.len() == self.entries.iter().filter(|entry| !entry.sampler).count())
+            .then_some(hints)
+    }
+
     /// Builds the binding plan only after validating that the shader's
     /// operation IDs still have complete source provenance. Keeping the
     /// records beside the remap IDs prevents later stages from silently
@@ -1795,6 +1843,54 @@ mod tests {
         assert_eq!(DescriptorKind::from_dxil_resource_props(0), None);
         assert_eq!(DescriptorKind::from_dxil_resource_props(12), None);
         assert_eq!(DescriptorKind::from_dxil_resource_props(0x100D), None);
+    }
+
+    #[test]
+    fn inventory_derives_contract_classes_and_rejects_conflicting_raw_twins() {
+        use super::{DescriptorKind, LegacyHeapOperationInventory};
+        use victory_shader::emit::HostHeapOperation;
+
+        let operation = HostHeapOperation {
+            sampler: false,
+            nonuniform: true,
+            bounded: true,
+            props: (11, 0),
+        };
+        let inventory = LegacyHeapOperationInventory::from_signatures([super::LegacyHeapOperationSignature {
+            sampler: false,
+            nonuniform: true,
+            bounded: true,
+            props: (11, 0),
+        }]).unwrap();
+        let hints = inventory.checked_contract_hints(&[operation], &[true]).unwrap();
+        assert_eq!(hints.len(), 1);
+        assert_eq!(hints[0].kind, DescriptorKind::Srv);
+        assert!(hints[0].raw_twin);
+
+        assert!(inventory.checked_contract_hints(&[operation], &[]).is_none());
+        assert!(inventory.checked_contract_hints(&[operation], &[false, true]).is_none());
+
+        let unknown = HostHeapOperation { props: (0xFFFF, 0), ..operation };
+        let unknown_inventory = LegacyHeapOperationInventory::from_signatures([
+            super::LegacyHeapOperationSignature {
+                sampler: false,
+                nonuniform: true,
+                bounded: true,
+                props: (0xFFFF, 0),
+            }
+        ]).unwrap();
+        assert!(unknown_inventory.checked_contract_hints(&[unknown], &[false]).is_none());
+
+        let repeated = [operation, operation];
+        let repeated_inventory = LegacyHeapOperationInventory::from_signatures(
+            repeated.iter().map(|op| super::LegacyHeapOperationSignature {
+                sampler: op.sampler,
+                nonuniform: op.nonuniform,
+                bounded: op.bounded,
+                props: op.props,
+            })
+        ).unwrap();
+        assert!(repeated_inventory.checked_contract_hints(&repeated, &[false, true]).is_none());
     }
 
     #[test]
