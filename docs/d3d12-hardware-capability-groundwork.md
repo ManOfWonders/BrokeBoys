@@ -830,3 +830,13 @@ Code commits:
 - Tests authored: the cache-key regression test above. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
 - Important limitation: this makes the explicit legacy-generation factory cacheable but does not yet connect it to the ordinary pipeline worker or automatically discover descriptor-shape hints from arbitrary shader operations. Dynamic sampler support, heterogeneous descriptor inference, full title-table/raw-address migration, mesh fallback, and hardware validation remain outstanding. Legacy stays fail-closed for unsupported inputs.
 - Commits: `a31fe41`, `3a3fc6f`, `fb2b886`, `8db939e`, `40541b6`.
+
+
+### Legacy pipeline cache contract hashing hardening (2026-12-08)
+
+- `crates/victory-gpu/src/pipeline/make.rs`: replaced the legacy variant cache's ad-hoc concatenated contract hash with a versioned, length-prefixed digest. The digest now encodes the reserved register-space count and operation-hint count, in addition to the fixed register spaces, remap register/space, and every hint's sampler/nonuniform/bounded flags, descriptor class, raw-twin flag, and DXIL props.
+- This prevents ambiguous sequence boundaries from causing distinct caller-supplied binding contracts to share the same serialized hash input. The digest version tag also makes future contract-format changes explicit.
+- Added `legacy_contract_digest_length_prefixes_variable_sequences`, covering deterministic hashing and distinct sequence boundaries / operation-hint counts.
+- Tests authored: the cache-contract digest regression test. Tests executed: none. No Rust build, unit-test run, CI workflow, Windows compilation, D3D12 runtime, or GPU validation was performed.
+- Limitation: this hardens identity for the explicit legacy-variant cache only. It does not connect that cache to ordinary worker selection, infer heterogeneous descriptor shapes, migrate dynamic samplers/title tables/raw-address stride mapping, or implement mesh fallback. Legacy remains fail-closed and is not tester-ready.
+- Code commits: `d1e42fe` (digest format) and `e0dd8f9` (test signature type correction).
