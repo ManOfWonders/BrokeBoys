@@ -662,6 +662,13 @@ These are blockers, not completed work. The existing original pipeline remains u
 - Tester status: not ready. Keep `VICTORY_D3D12_PATH=legacy` fail-closed until those integration points and Windows validation are complete.
 
 
+### Runtime Legacy activation gate made explicit (2026-12-08)
+
+- `crates/victory-shader/src/emit/host.rs`: extracted the device-creation path check into `require_supported_d3d12_path`. Auto and Original continue; Legacy returns a precise unsupported error naming the missing connection between generation-specific pipelines, the runtime pipeline cache, and draw/dispatch recording.
+- Added `legacy_path_fails_closed_until_runtime_pipeline_binding_is_connected`, covering the accepted Auto/Original modes and the explicit Legacy refusal. This protects against accidentally enabling Legacy based only on adapter feature detection.
+- This is a fail-closed guard and regression test, not activation of the renderer. The pipeline factory still creates ordinary pipelines in the live path; no generation selection/binding is claimed.
+- Tests authored: `legacy_path_fails_closed_until_runtime_pipeline_binding_is_connected`. Tests executed: none. No build, CI, Windows runtime, or GPU validation was run.
+
 ### Explicit mesh-stage rejection in the legacy pipeline (2026-12-08)
 
 - `crates/victory-gpu/src/pipeline/host.rs`: added a legacy-only stage gate before second-pass translation. Any mesh stage is refused with a specific warning until the planned mesh-to-compute/vertex fallback exists.
