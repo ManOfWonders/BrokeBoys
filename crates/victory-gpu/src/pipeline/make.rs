@@ -50,7 +50,7 @@ struct LegacyJob {
     remap_register: u32,
     remap_space: u32,
     /// None while running; Some(None) on failure/stale heap; Some(Some(_)) on success.
-    result: Mutex<Option<Option<Arc<HostPipeline>>>,
+    result: Mutex<Option<Option<Arc<HostPipeline>>>>,
 }
 
 static LEGACY_JOBS: OnceLock<Mutex<HashMap<LegacyVariantKey, Arc<LegacyJob>>>> = OnceLock::new();
