@@ -39,6 +39,116 @@ struct LegacyVariantKey {
     contract: [u8; 32],
 }
 
+/// A deduplicated asynchronous build for one exact legacy heap generation.
+struct LegacyJob {
+    key: LegacyVariantKey,
+    pending: Arc<Pending>,
+    title_heap: usize,
+    raw_twins: Vec<bool>,
+    register_spaces: [u32; 3],
+    reserved_spaces: Vec<u32>,
+    remap_register: u32,
+    remap_space: u32,
+    /// None while running; Some(None) on failure/stale heap; Some(Some(_)) on success.
+    result: Mutex<Option<Option<Arc<HostPipeline>>>>,
+    done: Condvar,
+}
+
+static LEGACY_JOBS: OnceLock<Mutex<HashMap<LegacyVariantKey, Arc<LegacyJob>>>> = OnceLock::new();
+static LEGACY_QUEUE: OnceLock<(Mutex<VecDeque<Arc<LegacyJob>>>, Condvar)> = OnceLock::new();
+static LEGACY_WORKER: OnceLock<bool> = OnceLock::new();
+
+fn legacy_jobs() -> &'static Mutex<HashMap<LegacyVariantKey, Arc<LegacyJob>>> {
+    LEGACY_JOBS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn legacy_queue() -> &'static (Mutex<VecDeque<Arc<LegacyJob>>>, Condvar) {
+    LEGACY_QUEUE.get_or_init(|| (Mutex::new(VecDeque::new()), Condvar::new()))
+}
+
+/// Starts a dedicated low-priority worker for legacy variants. It does not
+/// consume ordinary-pipeline workers or their priority queues.
+fn legacy_worker() -> bool {
+    *LEGACY_WORKER.get_or_init(|| {
+        std::thread::Builder::new()
+            .name("victory-legacy-pipelines".to_owned())
+            .spawn(|| loop {
+                let (lock, available) = legacy_queue();
+                let job = {
+                    let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+                    while queue.is_empty() {
+                        queue = available.wait(queue).unwrap_or_else(|e| e.into_inner());
+                    }
+                    queue.pop_front().expect("legacy queue was checked nonempty")
+                };
+                let result = job.pending.make_legacy_generation_pipeline_for_title_heap(
+                    job.title_heap,
+                    &job.raw_twins,
+                    job.register_spaces,
+                    &job.reserved_spaces,
+                    job.remap_register,
+                    job.remap_space,
+                );
+                {
+                    let mut completed = job.result.lock().unwrap_or_else(|e| e.into_inner());
+                    *completed = Some(result.clone());
+                    job.done.notify_all();
+                }
+                if result.is_none() {
+                    let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
+                    if jobs.get(&job.key).is_some_and(|current| Arc::ptr_eq(current, &job)) {
+                        jobs.remove(&job.key);
+                    }
+                }
+            })
+            .is_ok()
+    })
+}
+
+/// The identity and completion state are shared by every draw requesting the
+/// same heap revision and binding contract. A pending or failed job is never
+/// mistaken for a ready variant.
+fn request_legacy_variant(
+    pending: &Arc<Pending>,
+    title_heap: usize,
+    raw_twins: &[bool],
+    register_spaces: [u32; 3],
+    reserved_spaces: &[u32],
+    remap_register: u32,
+    remap_space: u32,
+) -> Option<Arc<HostPipeline>> {
+    if !legacy_worker() {
+        return None;
+    }
+    let key = pending.legacy_variant_key(
+        title_heap, raw_twins, register_spaces, reserved_spaces,
+        remap_register, remap_space,
+    )?;
+    let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(job) = jobs.get(&key) {
+        let result = job.result.lock().unwrap_or_else(|e| e.into_inner());
+        return result.as_ref().and_then(Clone::clone);
+    }
+    let job = Arc::new(LegacyJob {
+        key,
+        pending: pending.clone(),
+        title_heap,
+        raw_twins: raw_twins.to_vec(),
+        register_spaces,
+        reserved_spaces: reserved_spaces.to_vec(),
+        remap_register,
+        remap_space,
+        result: Mutex::new(None),
+        done: Condvar::new(),
+    });
+    jobs.insert(key, job.clone());
+    drop(jobs);
+    let (queue, available) = legacy_queue();
+    queue.lock().unwrap_or_else(|e| e.into_inner()).push_back(job);
+    available.notify_one();
+    None
+}
+
 /// What a host pipeline is made from, and the host pipeline once made.
 pub(crate) struct Pending {
     shaders: Vec<Arc<Shader>>,
@@ -112,6 +222,44 @@ impl Pending {
             ))
             .collect();
         crate::descriptor::legacy::LegacyPipelineHeapOperations::from_stages(&stages)
+    }
+
+    /// Computes the exact cache/job identity without compiling a PSO.
+    /// Descriptor revision and every shader/root binding hint participate.
+    fn legacy_variant_key(
+        &self,
+        title_heap: usize,
+        raw_twins: &[bool],
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<LegacyVariantKey> {
+        let operations = self.legacy_operation_inventory()?;
+        if operations.operations.is_empty()
+            || operations.operations.iter().any(|operation| operation.sampler)
+            || raw_twins.len() != operations.operations.len()
+        {
+            return None;
+        }
+        let inventory = crate::descriptor::legacy::LegacyHeapOperationInventory::from_signatures(
+            operations.operations.iter().map(|operation| crate::descriptor::legacy::LegacyHeapOperationSignature {
+                sampler: operation.sampler,
+                nonuniform: operation.nonuniform,
+                bounded: operation.bounded,
+                props: operation.props,
+            }),
+        )?;
+        let hints = inventory.checked_contract_hints_from_sources(
+            &operations.operations, &operations.sources, raw_twins,
+        )?;
+        let contract = legacy_contract_digest(
+            register_spaces, reserved_spaces, remap_register, remap_space, &hints,
+        );
+        crate::descriptor::with_view_host_heap(title_heap, |heap| {
+            let (heap_id, revision) = heap.legacy_snapshot_key();
+            Some(LegacyVariantKey { heap_id, revision, contract })
+        })?
     }
 
     /// Builds a generation-specific legacy PSO from this pending pipeline and
