@@ -658,6 +658,7 @@ pub(crate) fn checked_shader_operation_sources<'a>(
         return None;
     }
     let mut seen = vec![false; operations.len()];
+    let mut access_by_operation = vec![None; operations.len()];
     let mut validated = Vec::with_capacity(sources.len());
     for source in sources {
         let index = usize::try_from(source.operation_index).ok()?;
@@ -665,6 +666,13 @@ pub(crate) fn checked_shader_operation_sources<'a>(
         if source.operation != *operation {
             return None;
         }
+        // The operation inventory deduplicates identical DXIL signatures.
+        // One remap contract cannot safely serve both image and buffer
+        // semantics, so reject conflicting use-site families for that ID.
+        if access_by_operation[index].is_some_and(|access| access != source.access) {
+            return None;
+        }
+        access_by_operation[index] = Some(source.access);
         if source
             .source
             .heap_accesses()
@@ -2075,6 +2083,7 @@ mod tests {
         let source = HostHeapOperationSource {
             operation_index: 0,
             operation,
+            access: victory_shader::emit::HeapOperationAccess::Image,
             site: (0, 0),
             source: victory_shader::resource::Source::Loaded {
                 load: (0, 0),
@@ -2134,6 +2143,15 @@ mod tests {
             ..source.clone()
         };
         assert!(checked_shader_operation_sources(&[operation], &[mismatched]).is_none());
+
+        let conflicting_access = HostHeapOperationSource {
+            access: victory_shader::emit::HeapOperationAccess::Buffer,
+            ..source.clone()
+        };
+        assert!(checked_shader_operation_sources(
+            &[operation],
+            &[source.clone(), conflicting_access],
+        ).is_none());
 
         let empty = HostHeapOperationSource {
             source: victory_shader::resource::Source::Constant(Vec::new()),
@@ -3112,6 +3130,7 @@ mod tests {
         let sources = [HostHeapOperationSource {
             operation_index: 0,
             operation: operations[0],
+            access: victory_shader::emit::HeapOperationAccess::Image,
             site: (0, 0),
             source: Source::Loaded { load: (0, 0), first: 0 },
         }];
