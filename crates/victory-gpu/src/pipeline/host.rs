@@ -1644,6 +1644,9 @@ mod tests {
                 LegacyDescriptorTable { register: 0, count: 4, space: 7 },
             ],
             operations: Vec::new(),
+            sampler_remap: None,
+            sampler_table: None,
+            sampler_operations: Vec::new(),
         };
         let allocation = LegacyRootParameterPlan::checked(0, 0).unwrap();
         let mut malformed = allocation;
@@ -1686,6 +1689,86 @@ mod tests {
         assert_eq!(ranges[0].NumDescriptors, 2);
         assert_eq!(ranges[1].NumDescriptors, 3);
         assert_eq!(ranges[2].NumDescriptors, 4);
+    }
+
+    #[test]
+    fn legacy_sampler_root_parameter_builder_appends_separate_remap_and_table() {
+        use victory_shader::emit::{
+            LegacyDescriptorTable, LegacySamplerDescriptorBinding, LegacyShaderBindings,
+        };
+        use crate::descriptor::legacy::{
+            LegacyRootParameterPlan, LegacySamplerRootParameterPlan,
+        };
+
+        let mut bindings = LegacyShaderBindings {
+            source_count: 1,
+            remap_register: 1,
+            remap_space: 9,
+            tables: [
+                LegacyDescriptorTable { register: 0, count: 2, space: 5 },
+                LegacyDescriptorTable { register: 0, count: 3, space: 6 },
+                LegacyDescriptorTable { register: 0, count: 4, space: 7 },
+            ],
+            operations: Vec::new(),
+            sampler_remap: Some((2, 10)),
+            sampler_table: Some(LegacyDescriptorTable { register: 0, count: 2, space: 11 }),
+            sampler_operations: vec![LegacySamplerDescriptorBinding {
+                operation_index: 0,
+                word_offset: 0,
+                table_register: 0,
+                table_count: 2,
+                table_space: 11,
+            }],
+        };
+        let resource_root = LegacyRootParameterPlan::checked(0, 0).unwrap();
+        let mut params = Vec::new();
+        let mut ranges = Vec::new();
+        append_legacy_root_parameters(
+            &mut params,
+            &mut ranges,
+            &bindings,
+            resource_root,
+            D3D12_SHADER_VISIBILITY_ALL,
+        ).unwrap();
+        let sampler_root = LegacySamplerRootParameterPlan::checked(
+            u32::try_from(params.len()).unwrap(),
+            root_parameter_dword_cost(&params).unwrap(),
+        ).unwrap();
+        append_legacy_sampler_root_parameters(
+            &mut params,
+            &mut ranges,
+            &bindings,
+            sampler_root,
+            D3D12_SHADER_VISIBILITY_ALL,
+        ).unwrap();
+
+        assert_eq!(params.len(), 6);
+        assert_eq!(ranges.len(), 4);
+        assert_eq!(params[4].ParameterType, D3D12_ROOT_PARAMETER_TYPE_SRV);
+        assert_eq!(params[5].ParameterType, D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE);
+        assert_eq!(ranges[3].RangeType, D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER);
+        assert_eq!(ranges[3].NumDescriptors, 2);
+
+        // The sampler table may not share a register namespace with resource tables.
+        bindings.sampler_table = Some(LegacyDescriptorTable { register: 0, count: 2, space: 6 });
+        assert!(append_legacy_sampler_root_parameters(
+            &mut params.clone(),
+            &mut ranges.clone(),
+            &bindings,
+            sampler_root,
+            D3D12_SHADER_VISIBILITY_ALL,
+        ).is_none());
+
+        // A sampler remap root SRV may not alias the resource remap root SRV.
+        bindings.sampler_table = Some(LegacyDescriptorTable { register: 0, count: 2, space: 11 });
+        bindings.sampler_remap = Some((bindings.remap_register, bindings.remap_space));
+        assert!(append_legacy_sampler_root_parameters(
+            &mut params.clone(),
+            &mut ranges.clone(),
+            &bindings,
+            sampler_root,
+            D3D12_SHADER_VISIBILITY_ALL,
+        ).is_none());
     }
 
     /// A triangle mesh shader of our own and a pixel shader for it.
