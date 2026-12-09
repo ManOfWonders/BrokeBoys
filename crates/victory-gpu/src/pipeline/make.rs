@@ -194,7 +194,7 @@ pub(crate) fn request_legacy_variant(
         }
     }
     let job = Arc::new(LegacyJob {
-        key,
+        key: key.clone(),
         pending: Mutex::new(Some(pending.clone())),
         title_heap,
         register_spaces,
