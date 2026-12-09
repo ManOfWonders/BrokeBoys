@@ -949,3 +949,11 @@ Code commits:
 - Files changed: `crates/victory-gpu/src/descriptor/legacy.rs`, `crates/victory-gpu/src/pipeline/make.rs`.
 - Tests authored: mixed buffer/image shape-family resolution. Tests executed: none; no Rust build, CI, Windows launch, runtime, or GPU validation was performed.
 - Status: this narrows one dimension of heterogeneous-shape ambiguity; exact texture dimensions/formats and multiple buffer formats/strides still need stronger per-operation metadata. Legacy remains fail-closed and is not tester-ready.
+
+
+### Reject conflicting semantics on deduplicated operation IDs (2026-12-08)
+
+- Hardened shader source-provenance validation so every use site associated with one deduplicated dynamic operation ID must agree on the image-versus-buffer access family.
+- This is required because operation remap contracts are currently keyed by the deduplicated DXIL operation signature. If identical signatures appear at both image and buffer use sites, selecting either family would misdescribe at least one use; the complete operation is therefore rejected until the lowering/remap model can split those semantics safely.
+- Added a regression test for conflicting access families and updated test fixtures for the expanded public provenance record.
+- No build or tests were executed. Legacy remains fail-closed and unsupported.
