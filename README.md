@@ -15,20 +15,6 @@
   <img src="docs/assets/brokeboys-mood.jpg" alt="BrokeBoys mascot mood" width="180" />
 </p>
 
-## Recent Developments
-
-### Dynamic sampler shader-emitter routing (2026-12-09)
-
-- Added separate sampler-remap/table binding metadata and routed dynamic sampler lowering through a dedicated checked sampler-table handle emitter. It preserves comparison-sampler properties and falls back to the sampler null descriptor for invalid indices.
-- Added tests for normal/comparison sampler handles and invalid remap/table inputs; tests are authored, not executed.
-- The GPU pipeline planner still rejects dynamic samplers and does not yet produce these bindings. Sampler root-table construction, sampler heap binding alongside the resource heap, and submission-safe retention remain incomplete. Legacy is still unsupported.
-
-
-The complete development log is maintained in the separate **[Recent Developments document](docs/d3d12-hardware-capability-groundwork.md)**. It records the project's implementation history and every new meaningful code change, feature, fix, test, documentation update, and verification status. Check it for the detailed technical record; this main README stays focused on the project, setup, launch instructions, credits, and license.
-
-**Latest Legacy-D3D12 groundwork (Dec 8):** the explicit generation path performs a second shader translation using compact typed descriptor-table lookups, and the legacy root/draw path preserves the original-slot `SLOT_STRIDES`/`VIEW_ADDRESSES` plus `SLOT_MEMORY` address-translation ABI. A dedicated low-priority worker now builds exact pipeline/heap/revision variants, validates the returned revision, and deduplicates requests; shader inventory and raw-twin discovery stay off the draw-recording thread. Raw-buffer twin requirements are derived from shader lowering provenance rather than caller guesses. The shader-side checked descriptor-table primitive accepts sampler class 3, and the sampler-generation builder now uploads a dense one-word-per-source-slot sampler remap (rather than the incompatible interleaved five-word record); sampler operation-plan wiring, the separate sampler root table, combined heap binding, and command-list retention remain unimplemented, so dynamic samplers are still rejected. Direct draws, compute dispatch, and indirect draw/dispatch now enqueue/poll the exact variant under the internal `VICTORY_D3D12_RENDERER=legacy` opt-in; the existing bind path validates generation freshness, binds the generation heap/root tables, and forces ordinary heaps to be restored before a later Original pipeline. **This is not the public Legacy renderer:** `VICTORY_D3D12_PATH=legacy` remains intentionally rejected, and device selection still requires the Original SM 6.6/direct-indexing contract. The internal override is only for development on an Original-capable device. Dynamic samplers, complete title-table migration, broader descriptor-shape coverage, mesh fallback, lower-shader-model DXIL emission and device selection, Windows builds/tests and GPU validation remain blockers.
-
-
 BrokeBoys is a work-in-progress fork of fxceless’s fork of victory + [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
 
 We are working on reducing CPU overhead, system RAM use, and video-memory use while improving rendering and keeping the game stable. The long-term goal is to make the game accessible to as many people as possible across a wider range of PC hardware.
