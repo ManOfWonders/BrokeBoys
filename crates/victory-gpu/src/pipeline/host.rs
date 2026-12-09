@@ -1325,9 +1325,8 @@ fn append_legacy_root_parameters(
     allocation: crate::descriptor::legacy::LegacyRootParameterPlan,
     visibility: D3D12_SHADER_VISIBILITY,
 ) -> Option<()> {
-    if u32::try_from(params.len()).ok()? != allocation.remap_root_srv
-        || allocation.parameter_count != crate::descriptor::legacy::LegacyRootParameterPlan::PARAMETER_COUNT
-        || allocation.dword_cost != crate::descriptor::legacy::LegacyRootParameterPlan::DWORD_COST
+    if !allocation.is_well_formed()
+        || u32::try_from(params.len()).ok()? != allocation.remap_root_srv
     {
         return None;
     }
@@ -1555,6 +1554,24 @@ mod tests {
             operations: Vec::new(),
         };
         let allocation = LegacyRootParameterPlan::checked(0, 0).unwrap();
+        let mut malformed = allocation;
+        malformed.srv_table = malformed.cbv_table;
+        assert!(append_legacy_root_parameters(
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &bindings,
+            malformed,
+            D3D12_SHADER_VISIBILITY_ALL,
+        ).is_none());
+        let mut malformed = allocation;
+        malformed.parameter_count -= 1;
+        assert!(append_legacy_root_parameters(
+            &mut Vec::new(),
+            &mut Vec::new(),
+            &bindings,
+            malformed,
+            D3D12_SHADER_VISIBILITY_ALL,
+        ).is_none());
         let mut params = Vec::new();
         let mut ranges = Vec::new();
         append_legacy_root_parameters(
