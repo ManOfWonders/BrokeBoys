@@ -599,30 +599,32 @@ impl LegacyHeapOperationInventory {
             .then_some(hints)
     }
 
-    /// Derives access-family semantics from the actual lowering provenance
-    /// rather than accepting a second, independently maintained access list.
-    /// Raw-twin policy remains an explicit caller input because it depends on
-    /// title resource-layout guarantees not encoded in the DXIL use site.
+    /// Derives access-family and raw-twin semantics from the original
+    /// shader-lowering provenance. The raw-twin bit was computed while the
+    /// translator still had the title's native resource-layout context; it
+    /// must not be reconstructed from descriptor class or guessed by callers.
+    /// Repeated uses of one deduplicated operation must agree on both values.
     pub(crate) fn checked_contract_hints_from_sources(
         &self,
         operations: &[victory_shader::emit::HostHeapOperation],
         sources: &[victory_shader::emit::HostHeapOperationSource],
-        raw_twins: &[bool],
     ) -> Option<Vec<LegacyOperationContractHint>> {
-        if raw_twins.len() != operations.len() {
-            return None;
-        }
         let validated = checked_shader_operation_sources(operations, sources)?;
         let mut accesses = vec![None; operations.len()];
+        let mut raw_twins = vec![None; operations.len()];
         for source in validated {
             let index = usize::try_from(source.operation_index).ok()?;
-            if accesses[index].is_some_and(|access| access != source.access) {
+            if accesses[index].is_some_and(|access| access != source.access)
+                || raw_twins[index].is_some_and(|raw_twin| raw_twin != source.raw_twin)
+            {
                 return None;
             }
             accesses[index] = Some(source.access);
+            raw_twins[index] = Some(source.raw_twin);
         }
         let accesses: Vec<_> = accesses.into_iter().collect::<Option<_>>()?;
-        self.checked_contract_hints(operations, raw_twins, &accesses)
+        let raw_twins: Vec<_> = raw_twins.into_iter().collect::<Option<_>>()?;
+        self.checked_contract_hints(operations, &raw_twins, &accesses)
     }
 
     /// Builds the binding plan only after validating that the shader's
@@ -1924,6 +1926,7 @@ mod tests {
             operation_index: 0,
             operation,
             access: victory_shader::emit::HeapOperationAccess::Buffer,
+            raw_twin: true,
             site: (0, 0),
             source: victory_shader::resource::Source::Loaded {
                 load: (0, 0),
@@ -1933,7 +1936,6 @@ mod tests {
         let derived = inventory.checked_contract_hints_from_sources(
             &[operation],
             &[source.clone()],
-            &[true],
         ).unwrap();
         assert_eq!(derived, hints);
         let conflicting = victory_shader::emit::HostHeapOperationSource {
@@ -2145,6 +2147,7 @@ mod tests {
             operation_index: 0,
             operation,
             access: victory_shader::emit::HeapOperationAccess::Image,
+            raw_twin: false,
             site: (0, 0),
             source: victory_shader::resource::Source::Loaded {
                 load: (0, 0),
@@ -2189,6 +2192,7 @@ mod tests {
             operation_index: 0,
             operation,
             access: victory_shader::emit::HeapOperationAccess::Image,
+            raw_twin: false,
             site: (3, 7),
             source: victory_shader::resource::Source::Loaded {
                 load: (2, 4),
@@ -2241,6 +2245,7 @@ mod tests {
             operation_index: 0,
             operation,
             access: victory_shader::emit::HeapOperationAccess::Image,
+            raw_twin: false,
             site: (1, 2),
             source: Source::Loaded { load: (3, 4), first: 0 },
         };
