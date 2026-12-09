@@ -57,6 +57,8 @@ pub(crate) struct HeapOperationSource {
     /// Stable first-use index into Lowered::heap_operations.
     pub operation_index: u32,
     pub operation: super::shader::HeapOperation,
+    /// Resource-consuming instruction family at this exact use site.
+    pub access: super::HeapOperationAccess,
     pub site: Site,
     pub source: Source,
 }
@@ -8173,9 +8175,21 @@ impl<'a> Lower<'a> {
             .position(|candidate| *candidate == operation)
             .and_then(|index| u32::try_from(index).ok())
         {
+            let access = match self.p.blocks
+                .get(site.0)
+                .and_then(|block| block.insts.get(site.1))
+                .map(Inst::name)
+            {
+                Some(name) if name.starts_with("image_") => super::HeapOperationAccess::Image,
+                Some(name) if name.starts_with("buffer_") || name.starts_with("s_buffer_") => {
+                    super::HeapOperationAccess::Buffer
+                }
+                _ => return Err("a dynamic descriptor use without a recognized image/buffer instruction"),
+            };
             let provenance = HeapOperationSource {
                 operation_index,
                 operation,
+                access,
                 site,
                 source: src.clone(),
             };
