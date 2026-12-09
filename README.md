@@ -3,9 +3,9 @@
 <p align="center">
   <a href="docs/d3d12-hardware-capability-groundwork.md"><strong>📘 RECENT DEVELOPMENTS — COMPLETE CODE & PROJECT CHANGE LOG</strong></a>
 </p>
-## My Website -- https://manofwonders.github.io/BrokeBoys-Web/ 
+<p align="center">
+  <a href="https://manofwonders.github.io/BrokeBoys-Web/"><strong>🌐 VISIT MY WEBSITE</strong></a>
 </p>
-
 
 **🧪 Tester readiness:** Read the [Tester Readiness and Field Report](docs/tester-readiness.md) before attempting a test build. Legacy D3D12 remains unavailable until implementation and validation gates pass.
 
