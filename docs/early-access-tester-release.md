@@ -19,7 +19,7 @@ Use the exact commit SHA from GitHub when reporting a result. Do not report a te
 
 BrokeBoys is a work-in-progress community fork of VIctory. The source contains experimental changes and incomplete compatibility work. Testers may encounter startup failures, crashes, device-removal errors, visual corruption, stuttering, increased memory use, or other unexpected behavior. Save work and use a system where experimental software is acceptable.
 
-- **Legacy D3D12 is not implemented as a usable renderer.** The `Legacy` option intentionally fails closed. Do not select it expecting RX 5000, RX 5700 XT, RTX 20-series, or GTX support.
+- **Legacy D3D12 is not implemented as a usable renderer.** The public `VICTORY_D3D12_PATH=legacy` option intentionally fails closed. An internal `VICTORY_D3D12_RENDERER=legacy` development switch exists for source-level bring-up on an Original-capable device only; do not set it for tester runs. Neither switch establishes RX 5000, RX 5700 XT, RTX 20-series, or GTX support.
 - **Auto and Original are not a universal compatibility guarantee.** The current renderer still requires Shader Model 6.6, directly indexed descriptor heaps, and mesh-shader features for workloads that use them.
 - **No target GPU family is certified by this preview.** An adapter's marketing name is not proof of required feature support.
 - **Performance and memory improvements are not quantified or guaranteed.** Source-level memory policies need repeatable measurements on real hardware.
