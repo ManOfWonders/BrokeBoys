@@ -544,6 +544,25 @@ pub(crate) fn ready_pending(pending: &PendingPipeline) -> Option<&host::HostPipe
     make::ready(pending)
 }
 
+/// Enqueues or polls the exact legacy variant for the bound title heap.
+/// None means pending or rejected; callers must not substitute a different
+/// generation when Legacy is the selected renderer.
+#[cfg(windows)]
+pub(crate) fn request_legacy_variant(
+    pending: &PendingPipeline,
+    title_heap: usize,
+    raw_twins: &[bool],
+    register_spaces: [u32; 3],
+    reserved_spaces: &[u32],
+    remap_register: u32,
+    remap_space: u32,
+) -> Option<Arc<host::HostPipeline>> {
+    make::request_legacy_variant(
+        pending, title_heap, raw_twins, register_spaces, reserved_spaces,
+        remap_register, remap_space,
+    )
+}
+
 /// The ordinary host pipeline of a title pipeline.
 #[cfg(windows)]
 pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
