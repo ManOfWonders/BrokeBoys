@@ -387,7 +387,7 @@ pub struct LegacyDescriptorBinding {
     pub typed_null_index: u32,
     /// Register space of the typed descriptor table.
     pub table_space: u32,
-    /// 0 = CBV, 1 = SRV, 2 = UAV.
+    /// 0 = CBV, 1 = SRV, 2 = UAV, 3 = sampler.
     pub resource_class: u8,
 }
 
