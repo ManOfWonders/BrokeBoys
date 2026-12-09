@@ -1787,6 +1787,18 @@ mod tests {
     use crate::descriptor::View;
 
     #[test]
+    fn dxil_resource_props_map_only_supported_legacy_descriptor_classes() {
+        use super::DescriptorKind;
+
+        assert_eq!(DescriptorKind::from_dxil_resource_props(13), Some(DescriptorKind::Cbv));
+        assert_eq!(DescriptorKind::from_dxil_resource_props(11), Some(DescriptorKind::Srv));
+        assert_eq!(DescriptorKind::from_dxil_resource_props(0x100B), Some(DescriptorKind::Uav));
+        assert_eq!(DescriptorKind::from_dxil_resource_props(0), None);
+        assert_eq!(DescriptorKind::from_dxil_resource_props(12), None);
+        assert_eq!(DescriptorKind::from_dxil_resource_props(0x100D), None);
+    }
+
+    #[test]
     fn uniform_contract_resolution_requires_complete_homogeneous_shapes() {
         use super::{
             DescriptorKind, LegacyDescriptorShape, LegacyHeapOperationSignature,
