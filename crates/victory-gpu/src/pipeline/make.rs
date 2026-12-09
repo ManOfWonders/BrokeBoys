@@ -89,14 +89,21 @@ fn legacy_worker() -> bool {
                         }
                         queue.pop_front().expect("legacy queue was checked nonempty")
                     };
-                    let result = job.pending.make_legacy_generation_pipeline_for_title_heap(
-                        job.title_heap,
-                        &job.raw_twins,
-                        job.register_spaces,
-                        &job.reserved_spaces,
-                        job.remap_register,
-                        job.remap_space,
-                    ).filter(|pipeline| {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        job.pending.make_legacy_generation_pipeline_for_title_heap(
+                            job.title_heap,
+                            &job.raw_twins,
+                            job.register_spaces,
+                            &job.reserved_spaces,
+                            job.remap_register,
+                            job.remap_space,
+                        )
+                    }))
+                    .unwrap_or_else(|_| {
+                        tracing::error!("legacy pipeline worker panicked while building a variant");
+                        None
+                    })
+                    .filter(|pipeline| {
                         // The title heap may have changed while this request
                         // waited in the queue. Never return a newer snapshot
                         // under the older request key.
