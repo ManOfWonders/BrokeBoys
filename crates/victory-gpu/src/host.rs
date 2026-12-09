@@ -1477,6 +1477,9 @@ pub(crate) struct HostList {
     /// Immutable legacy descriptor generations named by this list. Retained
     /// until reset, which occurs only after every submission of the list ends.
     legacy_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>>>,
+    /// Sampler generations paired with the resource generations above. Both are
+    /// released together only after this list's final submission completes.
+    legacy_sampler_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacySamplerGeneration>>>,
     /// What its indirect executions ran, for the report of a removed device.
     #[cfg(feature = "diagnostics")]
     indirects: indirects::Shared,
@@ -4421,6 +4424,7 @@ impl Host {
                 prelude,
                 pipelines,
                 legacy_generations: Mutex::default(),
+                legacy_sampler_generations: Mutex::default(),
                 #[cfg(feature = "diagnostics")]
                 indirects,
                 budget: OnceLock::new(),
@@ -6711,6 +6715,7 @@ impl HostList {
         self.twins.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.pipelines.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.legacy_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.legacy_sampler_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
         self.indirects.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
@@ -6758,6 +6763,56 @@ impl HostList {
         if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
             kept.push(generation);
         }
+    }
+
+    /// Keeps a sampler generation alive through every submission recorded
+    /// on this list. Duplicate references are stored only once.
+    #[allow(dead_code)]
+    pub(crate) fn keep_legacy_sampler_generation(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacySamplerGeneration>,
+    ) {
+        let mut kept = self.legacy_sampler_generations.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
+            kept.push(generation);
+        }
+    }
+
+    /// Binds paired resource and sampler generations for graphics work.
+    /// Both immutable generations remain alive until all list submissions end.
+    #[allow(dead_code)]
+    pub(crate) fn bind_legacy_graphics_with_sampler(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>,
+        sampler: std::sync::Arc<crate::descriptor::host::LegacySamplerGeneration>,
+        resource_root: crate::descriptor::legacy::LegacyRootParameterPlan,
+        sampler_root: crate::descriptor::legacy::LegacySamplerRootParameterPlan,
+        bindings: &victory_shader::emit::LegacyShaderBindings,
+    ) -> Option<()> {
+        crate::descriptor::host::bind_legacy_graphics_with_sampler(
+            &*self.list, &generation, &sampler, resource_root, sampler_root, bindings,
+        )?;
+        self.keep_legacy_generation(generation);
+        self.keep_legacy_sampler_generation(sampler);
+        Some(())
+    }
+
+    /// Binds paired resource and sampler generations for compute work.
+    #[allow(dead_code)]
+    pub(crate) fn bind_legacy_compute_with_sampler(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyShaderGeneration>,
+        sampler: std::sync::Arc<crate::descriptor::host::LegacySamplerGeneration>,
+        resource_root: crate::descriptor::legacy::LegacyRootParameterPlan,
+        sampler_root: crate::descriptor::legacy::LegacySamplerRootParameterPlan,
+        bindings: &victory_shader::emit::LegacyShaderBindings,
+    ) -> Option<()> {
+        crate::descriptor::host::bind_legacy_compute_with_sampler(
+            &*self.list, &generation, &sampler, resource_root, sampler_root, bindings,
+        )?;
+        self.keep_legacy_generation(generation);
+        self.keep_legacy_sampler_generation(sampler);
+        Some(())
     }
 
     /// Binds a legacy resource generation for graphics work and retains it
