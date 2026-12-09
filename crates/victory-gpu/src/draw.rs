@@ -1687,6 +1687,7 @@ impl State {
             // Binding the compact generation replaces the title's resource
             // heap. Force the ordinary heap path to restore it before a later
             // Original pipeline is recorded on this same command list.
+            self.host_heaps = [u32::MAX; 2];
             self.host_heaps_set = false;
         }
         for stage in &p.stages {
