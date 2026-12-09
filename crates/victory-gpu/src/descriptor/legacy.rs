@@ -485,7 +485,7 @@ impl LegacyDescriptorMap {
         self.slots
             .iter()
             .map(|slot| {
-                slot.filter(|address| address.kind == DescriptorKind::Sampler)
+                (*slot).filter(|address| address.kind == DescriptorKind::Sampler)
                     .map_or(0, |address| address.index)
             })
             .collect()
