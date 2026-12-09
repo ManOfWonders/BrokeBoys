@@ -1246,3 +1246,12 @@ Code commits:
 - Updated the existing resource-root test fixture to initialize the sampler fields added to `LegacyShaderBindings`, avoiding a stale struct literal after the sampler contract expansion.
 - This validates root-parameter construction in isolation only. The active Legacy pipeline factory still rejects dynamic sampler operations; sampler-generation ownership, root-plan storage in `HostPipeline`, sampler-aware second-pass translation, and draw/compute binding remain unintegrated.
 - Verification: source change committed and queued for read-back. Tests/builds, Windows CI, runtime, and GPU validation were not run.
+
+## 2026-12-09 — Conditional sampler root-signature assembly in HostPipeline
+
+- Connected the separate sampler root-parameter append helper to native host pipeline root-signature construction. When generation-specific stage bindings contain dynamic sampler operations, the builder now reserves the sampler remap root SRV and sampler descriptor table after the resource-generation parameters and includes their three-DWORD cost in the root-signature budget.
+- The pipeline builder checks that every stage which supplies sampler metadata agrees on the same pipeline-wide sampler remap register/space and sampler table layout. A disagreement fails pipeline creation rather than serializing a root signature with conflicting bindings.
+- Added HostPipeline::legacy_sampler_root to retain the checked sampler root-parameter indices alongside the existing resource root plan. The field is intentionally not consumed by draw binding yet.
+- This is a root-signature integration step, not dynamic sampler enablement. Pending still rejects sampler operations before generation construction; it does not yet capture the exact bound sampler heap, build a paired sampler generation, pass sampler-aware bindings into stage translation, or bind/retain both generations on the active draw/compute path. Dynamic samplers and the Legacy renderer remain unsupported.
+- Source read-back and commit verification only. Rust tests/builds, Windows CI, DXIL validation, runtime launch, and GPU validation were not run.
+- Code commits: c7634e7, 85f9415.
