@@ -818,3 +818,15 @@ Code commits:
 - Tests authored: none. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
 - Remaining readiness blockers include normal worker/cache generation creation, descriptor-shape inference for heterogeneous heaps, dynamic samplers, complete title-table/raw-address migration, mesh fallback, and hardware validation. Legacy remains fail-closed unless a valid generation is explicitly supplied.
 - Commit: `13dfcc8`.
+
+
+### Descriptor-revision-keyed legacy PSO variant cache (2026-12-08)
+
+- Added `HostHeap::legacy_snapshot_key`, which captures exact host-heap identity and descriptor revision under the same Made/sidecar barriers used by generation construction.
+- `Pending` now owns a separate legacy-variant cache keyed by heap identity, descriptor revision, and a digest of register-space allocation plus semantic operation hints. The explicit `make_legacy_generation_pipeline` entry point returns shared `Arc<HostPipeline>` variants and reuses a cache hit only after revalidating the generation against the live heap snapshot.
+- A descriptor write changes the revision and therefore selects a different variant. A generation that becomes stale during construction is not inserted. Cache ownership is bounded to eight entries; clearing cache ownership does not invalidate variants retained elsewhere by command-list/submission ownership.
+- Added a unit test for key separation across heap identities, descriptor revisions, and binding-contract digests: `legacy_variant_keys_separate_heap_revisions_and_contracts`.
+- Files changed: `crates/victory-gpu/src/descriptor/host.rs`, `crates/victory-gpu/src/pipeline/make.rs`.
+- Tests authored: the cache-key regression test above. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
+- Important limitation: this makes the explicit legacy-generation factory cacheable but does not yet connect it to the ordinary pipeline worker or automatically discover descriptor-shape hints from arbitrary shader operations. Dynamic sampler support, heterogeneous descriptor inference, full title-table/raw-address migration, mesh fallback, and hardware validation remain outstanding. Legacy stays fail-closed for unsupported inputs.
+- Commits: `a31fe41`, `3a3fc6f`, `fb2b886`, `8db939e`, `40541b6`.
