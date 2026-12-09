@@ -1274,3 +1274,11 @@ Code commits:
 - An absent sampler heap is represented explicitly as the zero identity; a nonzero but unregistered, aliased, or wrong-class sampler handle is rejected.
 - This is request deduplication and identity groundwork only. The worker still builds resource-only generations, sampler operations are still rejected by the active factory, and no sampler-aware PSO translation or draw/compute binding is enabled.
 - No Rust build, tests, Windows CI, runtime launch, or GPU validation was performed.
+
+
+## 2026-12-09 — Make the Pending variant cache sampler-aware
+
+- Extended the immutable legacy PSO cache key with sampler heap identity and revision, matching the enqueue-time job key. Resource-only construction uses an explicit zero sampler identity.
+- The exact-title-heap worker now carries the sampler handle into generation preparation and publication. When a sampler heap is bound, both exact heaps are resolved together for cache lookup/preparation and again after PSO compilation; publication is rejected if either snapshot changed.
+- This closes a cache-aliasing gap before dynamic sampler generation is enabled. The operation inventory still rejects sampler operations, and the worker still builds a resource-only shader generation. No runtime sampler binding is enabled by this change.
+- No Rust build, tests, Windows CI, runtime launch, or GPU validation was performed.
