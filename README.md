@@ -19,7 +19,7 @@
 
 The complete development log is maintained in the separate **[Recent Developments document](docs/d3d12-hardware-capability-groundwork.md)**. It records the project's implementation history and every new meaningful code change, feature, fix, test, documentation update, and verification status. Check it for the detailed technical record; this main README stays focused on the project, setup, launch instructions, credits, and license.
 
-**Latest Legacy-D3D12 groundwork (Dec 8):** shader provenance now narrows image-versus-buffer descriptor candidates, and ambiguous same-family image formats are rejected rather than guessed. The legacy root-signature and draw paths already preserve and bind the original-slot `SLOT_STRIDES`/`VIEW_ADDRESSES` metadata and the `SLOT_MEMORY` title-to-host address directory. The remaining raw-buffer work is to make legacy shader remapping preserve source-slot identity while selecting compact descriptor/raw-twin lanes and using that existing address ABI correctly. Legacy is still unsupported.
+**Latest Legacy-D3D12 groundwork (Dec 8):** the explicit generation path now performs a second shader translation using compact typed descriptor-table lookups, and the legacy root/draw path preserves the original-slot `SLOT_STRIDES`/`VIEW_ADDRESSES` plus `SLOT_MEMORY` address-translation ABI. This path is not yet connected to normal pipeline-worker scheduling; dynamic samplers, title tables, ambiguous descriptor shapes, mesh fallback and hardware validation remain blockers. Legacy is still unsupported.
 
 
 BrokeBoys is a work-in-progress fork of fxceless’s fork of victory + [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
@@ -67,7 +67,7 @@ must be rejected rather than approximated.
 
 - Added a CPU-side compact typed-range planner in `crates/victory-gpu/src/descriptor/legacy.rs`. It assigns separate CBV/SRV/UAV/sampler indices, reserves index zero as each range's typed null, and resolves missing or mismatched classes to null. The host mirror records each title slot's logical class and whether its raw-buffer twin was actually made. The planner now emits a five-dword-per-slot remap layout (CBV, ordinary SRV, UAV, sampler, raw-twin SRV), with raw twins receiving distinct SRV indices rather than aliasing the title's original view.
 
-- Connected classification and raw-twin tracking to `HostHeap::mirror` and `HostHeap::legacy_map()`. This remains an immutable CPU snapshot only: compact shader-visible D3D12 heaps, GPU mapping-buffer allocation/upload, shader-side remapping and submission-retained GPU generations are not implemented yet.
+- Connected classification and raw-twin tracking to `HostHeap::mirror` and `HostHeap::legacy_map()`. This was the initial CPU-side stage; later work added compact shader-visible D3D12 resource generations, GPU remap uploads, an explicit second-pass shader translation, generation-specific PSOs, and command-list retention. Those pieces are available only through the explicit legacy-generation construction path, not yet through normal pipeline-worker scheduling and selection.
 
 See [the legacy D3D12 compatibility plan and tester matrix](docs/legacy-d3d12-compatibility.md)
 for the source audit, automated-check plan, target GPU generations and a copyable tester
@@ -79,7 +79,7 @@ Operation-remap planning now validates that every packed operation slice fits th
 
 The typed descriptor-table planner can also reserve register spaces already used by user data, root descriptors, or static samplers, rejecting conflicts before root-signature construction. Native root-signature serialization and actual table binding are still outstanding.
 
-The shader translation boundary now carries each lowered dynamic descriptor-heap operation into `HostShader` as `HostHeapOperation`, preserving sampler/resource class, non-uniform and bounded-index flags, and the original two DXIL resource-property words. This closes the metadata hand-off gap without guessing a native descriptor format from incomplete DXIL properties. It is metadata transport only: the emitted DXIL still uses the original SM 6.6 heap operations, and no legacy remap lookup or descriptor-table rewrite is active yet.
+The shader translation boundary carries each lowered dynamic descriptor-heap operation into `HostShader` as `HostHeapOperation`, preserving sampler/resource class, non-uniform and bounded-index flags, and the original two DXIL resource-property words. The explicit legacy-generation path consumes this inventory in a second translation pass: dynamic resource handles are rewritten to checked compact typed descriptor-table lookups, with invalid source slots and out-of-range mappings selecting a shape-compatible typed null. This is not yet the normal pipeline-worker path; dynamic sampler remapping/binding, title descriptor-table migration, heterogeneous shape resolution, and broader shader coverage remain incomplete.
 
 ## Current status
 
