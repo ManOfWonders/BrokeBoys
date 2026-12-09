@@ -101,10 +101,11 @@ impl Pending {
     }
 
     /// Builds a generation-specific legacy PSO from this pending pipeline and
-    /// one live title descriptor heap. The caller supplies descriptor-shape
-    /// contracts only after resolving them from shader semantics; this method
-    /// deliberately does not guess a kind, view shape, or raw-twin requirement
-    /// from DXIL props. The HostHeap builder captures descriptors, resource
+    /// one live title descriptor heap. The caller supplies only semantic
+    /// descriptor-class/raw-twin hints; exact shapes are resolved inside the
+    /// coherent heap snapshot and require complete, homogeneous metadata.
+    /// The method never guesses a view shape from DXIL props. The HostHeap
+    /// builder captures descriptors, resource
     /// holds, and remap words under one write barrier. The returned pipeline
     /// owns the immutable generation through its existing submission lifetime.
     ///
