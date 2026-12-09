@@ -4,6 +4,15 @@ This is the project's central development log. It records the technical history 
 
 **Status note:** the Legacy renderer remains unfinished and unsupported unless a later entry explicitly records a verified change. Source-level groundwork is not proof of Windows build or hardware compatibility.
 
+### Dense sampler remap upload groundwork (2026-12-09)
+
+- Added `LegacyDescriptorMap::sampler_operation_words`, which emits one class-local sampler descriptor index per original title source slot. Missing or non-sampler slots resolve to initialized sampler index zero.
+- Updated `HostHeap::build_legacy_sampler_generation` to upload this dense sampler-only remap beside the separate shader-visible sampler heap. This fixes a layout mismatch in the earlier scaffold: the five-dword interleaved resource-slot map cannot be read with the shader emitter's contiguous `word_offset + source_slot` addressing.
+- Added a unit test proving the dense sampler words remain correctly aligned to source slots while the five-dword resource map retains its independent layout.
+- This still does **not** connect sampler operation IDs to the remap buffer, add sampler fields/root tables to `LegacyShaderBindings`, combine view and sampler heap snapshots, bind both heaps/root tables on command lists, or retain sampler generations through submission retirement. Runtime dynamic sampler operations remain rejected.
+- Tests authored but not executed. No Rust build, Windows CI, DXIL validation, runtime launch, or GPU test was performed.
+- Code commits: `8b1e88d`, `e89b265`.
+
 ### Sampler descriptor-handle primitive groundwork (2026-12-08)
 
 - Extended the checked second-pass shader legacy descriptor-table-handle primitive to accept descriptor class 3 (sampler), matching DXIL's sampler class used by createHandleFromBinding. Resource classes 0–2 retain their existing CBV/SRV/UAV behavior.
