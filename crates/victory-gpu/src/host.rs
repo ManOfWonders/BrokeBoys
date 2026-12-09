@@ -61,6 +61,18 @@ impl D3D12Capabilities {
     }
 }
 
+/// Explicit opt-in for the incomplete legacy descriptor-table renderer.
+/// Automatic selection remains on the original path until the legacy path
+/// has passed real Windows/GPU validation. Set VICTORY_D3D12_RENDERER=legacy
+/// to exercise it; every unsupported contract still fails closed.
+pub(crate) fn legacy_renderer_requested() -> bool {
+    static REQUESTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *REQUESTED.get_or_init(|| {
+        std::env::var("VICTORY_D3D12_RENDERER")
+            .is_ok_and(|value| value.eq_ignore_ascii_case("legacy"))
+    })
+}
+
 pub(crate) struct Host {
     pub(crate) device: ID3D12Device,
     pub(crate) capabilities: D3D12Capabilities,
