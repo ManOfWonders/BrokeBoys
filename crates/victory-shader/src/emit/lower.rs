@@ -8137,32 +8137,58 @@ impl<'a> Lower<'a> {
             props,
         };
         let handle = if let Some(bindings) = self.legacy_bindings {
-            if sampler {
-                return Err("a dynamic sampler in the legacy resource-table path");
-            }
             self.s.record_heap_operation(operation);
             let operation_index = self.s.heap_operations.iter()
                 .position(|candidate| *candidate == operation)
                 .and_then(|n| u32::try_from(n).ok())
                 .ok_or("a legacy descriptor operation index")?;
-            let binding = bindings.operations.iter()
-                .find(|binding| binding.operation_index == operation_index)
-                .ok_or("a legacy descriptor operation without a generation binding")?;
-            self.s.legacy_descriptor_table_handle(
-                self.cur,
-                index,
-                bindings.source_count,
-                binding.word_offset,
-                bindings.remap_register,
-                bindings.remap_space,
-                binding.table_register,
-                binding.table_count,
-                binding.typed_null_index,
-                binding.table_space,
-                binding.resource_class,
-                nonuniform,
-                props,
-            ).ok_or("a legacy descriptor-table handle that failed validation")?
+            if sampler {
+                let binding = bindings.sampler_operations.iter()
+                    .find(|binding| binding.operation_index == operation_index)
+                    .ok_or("a legacy sampler operation without a generation binding")?;
+                let (remap_register, remap_space) = bindings.sampler_remap
+                    .ok_or("a legacy sampler operation without a remap SRV")?;
+                let table = bindings.sampler_table
+                    .ok_or("a legacy sampler operation without a sampler table")?;
+                if binding.table_register != table.register
+                    || binding.table_count != table.count
+                    || binding.table_space != table.space
+                {
+                    return Err("an inconsistent legacy sampler table binding");
+                }
+                self.s.legacy_sampler_table_handle(
+                    self.cur,
+                    index,
+                    bindings.source_count,
+                    binding.word_offset,
+                    remap_register,
+                    remap_space,
+                    binding.table_register,
+                    binding.table_count,
+                    binding.table_space,
+                    nonuniform,
+                    props,
+                ).ok_or("a legacy sampler-table handle that failed validation")?
+            } else {
+                let binding = bindings.operations.iter()
+                    .find(|binding| binding.operation_index == operation_index)
+                    .ok_or("a legacy descriptor operation without a generation binding")?;
+                self.s.legacy_descriptor_table_handle(
+                    self.cur,
+                    index,
+                    bindings.source_count,
+                    binding.word_offset,
+                    bindings.remap_register,
+                    bindings.remap_space,
+                    binding.table_register,
+                    binding.table_count,
+                    binding.typed_null_index,
+                    binding.table_space,
+                    binding.resource_class,
+                    nonuniform,
+                    props,
+                ).ok_or("a legacy descriptor-table handle that failed validation")?
+            }
         } else {
             self.s.heap_handle_at(
                 self.cur, index, sampler, nonuniform, props, bounded,
