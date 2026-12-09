@@ -957,3 +957,12 @@ Code commits:
 - This is required because operation remap contracts are currently keyed by the deduplicated DXIL operation signature. If identical signatures appear at both image and buffer use sites, selecting either family would misdescribe at least one use; the complete operation is therefore rejected until the lowering/remap model can split those semantics safely.
 - Added a regression test for conflicting access families and updated test fixtures for the expanded public provenance record.
 - No build or tests were executed. Legacy remains fail-closed and unsupported.
+
+
+### Derive pipeline access contracts from lowering provenance (2026-12-08)
+
+- Added `LegacyHeapOperationInventory::checked_contract_hints_from_sources`. It validates the complete operation/source bridge, derives image-versus-buffer semantics from each `HostHeapOperationSource`, and refuses missing or contradictory per-operation provenance.
+- Wired the explicit legacy pipeline-generation entry point to use those derived hints. It no longer accepts an independently supplied access-family list, eliminating a mismatch opportunity between shader lowering metadata and caller-provided contract hints.
+- The caller still supplies one raw-twin policy flag per operation. That policy depends on title resource-layout guarantees and cannot safely be inferred from the instruction family alone.
+- Added a focused regression test for successful derivation and rejection of contradictory source metadata.
+- This remains an explicit construction path, not normal pipeline-worker/renderer selection. No build or tests were executed; Legacy remains unsupported.
