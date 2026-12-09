@@ -1,5 +1,14 @@
 # Recent Developments
 
+### Combined resource/sampler command-list binding groundwork (2026-12-09)
+
+- Added graphics and compute binding helpers that issue one `SetDescriptorHeaps` call with both the compact CBV/SRV/UAV heap and the separate sampler heap, then set both remap root SRVs and all descriptor tables. This avoids the D3D12 pitfall where a second heap-bind call replaces the first heap instead of adding to it.
+- `LegacySamplerGeneration` now records its exact descriptor count; the paired binder rejects a sampler table whose declared range does not exactly match that heap's descriptor count, as well as mismatched source counts and invalid root-parameter plans.
+- These are low-level bind helpers only. They are not wired into `HostList` submission retention or the live pipeline/root-signature builder; the generation builder still rejects dynamic samplers, and the paired source snapshot is not yet consumed to construct one combined pipeline generation. Do not enable dynamic samplers or advertise Legacy renderer support.
+- No tests, build, Windows CI, DXIL validation, runtime launch, or GPU validation were performed.
+- Code commits: `9b156e4`, `a908265`.
+
+
 ### Coordinated resource/sampler source snapshots (2026-12-09)
 
 - Added `HostHeap::with_legacy_resource_sampler_sources`, which requires distinct resource and sampler heaps and holds both title-slot write barriers for the entire generation-building callback. The lock order is fixed by role (resource heap, then sampler heap); each heap's class, shape, raw-shape, resource-hold, and revision metadata is captured while both barriers remain held.
