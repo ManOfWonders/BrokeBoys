@@ -1513,7 +1513,7 @@ impl State {
                 return false;
             }
             let Some(variant) = crate::pipeline::request_legacy_variant_for_title_heap(
-                &pending, self.heaps[0],
+                &pending, self.heaps[0], self.heaps[1],
             ) else {
                 return false;
             };
@@ -2960,7 +2960,7 @@ impl State {
                 once!("legacy compute dispatch requested without a bound title view heap");
                 None
             } else {
-                crate::pipeline::request_legacy_variant_for_title_heap(&pending, self.heaps[0])
+                crate::pipeline::request_legacy_variant_for_title_heap(&pending, self.heaps[0], self.heaps[1])
             }
         } else {
             None
