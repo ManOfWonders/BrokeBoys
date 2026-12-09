@@ -239,6 +239,20 @@ fn selected_d3d12_path(value: Option<&str>) -> Result<D3D12Path, String> {
     }
 }
 
+/// Rejects Legacy until the runtime pipeline cache and draw/dispatch
+/// recorder select and bind generation-specific pipelines end to end. This
+/// is deliberately separate from capability detection: adapter features do
+/// not make an incomplete renderer safe to activate.
+fn require_supported_d3d12_path(path: D3D12Path) -> Result<(), String> {
+    match path {
+        D3D12Path::Auto | D3D12Path::Original => Ok(()),
+        D3D12Path::Legacy => Err(
+            "VICTORY_D3D12_PATH=legacy was requested, but generation-specific pipelines are not connected to the runtime pipeline cache and draw/dispatch recorder. Legacy remains unsupported; use auto or original."
+n                .to_owned(),
+        ),
+    }
+}
+
 /// Create the device used by the runtime and offline pipeline checks.
 /// An explicit DXGI index or name in `VICTORY_D3D12_ADAPTER` takes priority.
 /// Otherwise prefer a high-performance SM 6.6 adapter, then try DXGI's
@@ -246,12 +260,8 @@ fn selected_d3d12_path(value: Option<&str>) -> Result<D3D12Path, String> {
 pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
     let path = selected_d3d12_path(std::env::var("VICTORY_D3D12_PATH").ok().as_deref())
         .map_err(|message| windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, message))?;
-    if path == D3D12Path::Legacy {
-        return Err(windows::core::Error::new(
-            DXGI_ERROR_UNSUPPORTED,
-            "VICTORY_D3D12_PATH=legacy was requested, but the legacy shader, descriptor-table, and mesh fallback path is not implemented yet. Use auto or original; legacy support will be enabled only after its pipelines exist.",
-        ));
-    }
+    require_supported_d3d12_path(path)
+        .map_err(|message| windows::core::Error::new(DXGI_ERROR_UNSUPPORTED, message))?;
     let requested = std::env::var("VICTORY_D3D12_ADAPTER").unwrap_or_default();
     let requested = requested.trim();
     // SAFETY: plain adapter queries and device creation.
@@ -310,6 +320,17 @@ pub fn create_preferred_device() -> windows::core::Result<ID3D12Device> {
         require_original_shader_model(&device)?;
         Ok(device)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_path_fails_closed_until_runtime_pipeline_binding_is_connected() {
+    assert!(require_supported_d3d12_path(D3D12Path::Auto).is_ok());
+    assert!(require_supported_d3d12_path(D3D12Path::Original).is_ok());
+    let error = require_supported_d3d12_path(D3D12Path::Legacy).unwrap_err();
+    assert!(error.contains("pipeline cache"));
+    assert!(error.contains("draw/dispatch recorder"));
+    assert!(error.contains("unsupported"));
 }
 
 #[cfg(test)]
