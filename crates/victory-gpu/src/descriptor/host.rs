@@ -214,6 +214,8 @@ impl LegacyOperationRemapBuffer {
 pub(crate) struct LegacySamplerGeneration {
     pub(crate) heap: ID3D12DescriptorHeap,
     pub(crate) gpu: D3D12_GPU_DESCRIPTOR_HANDLE,
+    /// Exact descriptor count in the shader-visible sampler heap.
+    pub(crate) count: u32,
     /// Immutable dense one-dword-per-source-slot sampler remap for this snapshot.
     /// The word at source slot N is a class-local sampler-heap index; zero is
     /// the initialized null sampler. This is intentionally not the interleaved
@@ -327,15 +329,12 @@ pub(crate) fn bind_legacy_graphics_with_sampler(
     if table.count == 0 || table.count > 2048 || table.register.checked_add(table.count - 1).is_none() {
         return None;
     }
-    let host = host()?;
-    let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
-    if step == 0 { return None; }
-    let sampler_table_gpu = D3D12_GPU_DESCRIPTOR_HANDLE {
-        ptr: sampler.gpu.ptr.checked_add(u64::from(0u32).checked_mul(u64::from(step))?)?,
-    };
-    if generation.remap.source_count != sampler_bindings.source_count {
+    if table.count != sampler.count
+        || generation.remap.source_count != sampler_bindings.source_count
+    {
         return None;
     }
+    let sampler_table_gpu = sampler.gpu;
     let resource_tables = legacy_table_handles(generation)?;
     unsafe {
         // D3D12 requires all shader-visible heaps used by a command list to be
@@ -377,13 +376,12 @@ pub(crate) fn bind_legacy_compute_with_sampler(
     if table.count == 0 || table.count > 2048 || table.register.checked_add(table.count - 1).is_none() {
         return None;
     }
-    let host = host()?;
-    let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
-    if step == 0 { return None; }
-    let sampler_table_gpu = D3D12_GPU_DESCRIPTOR_HANDLE { ptr: sampler.gpu.ptr };
-    if generation.remap.source_count != sampler_bindings.source_count {
+    if table.count != sampler.count
+        || generation.remap.source_count != sampler_bindings.source_count
+    {
         return None;
     }
+    let sampler_table_gpu = sampler.gpu;
     let resource_tables = legacy_table_handles(generation)?;
     unsafe {
         list.SetDescriptorHeaps(&[
@@ -397,7 +395,6 @@ pub(crate) fn bind_legacy_compute_with_sampler(
         list.SetComputeRootShaderResourceView(sampler_root.remap_root_srv, sampler.remap_gpu);
         list.SetComputeRootDescriptorTable(sampler_root.sampler_table, sampler_table_gpu);
     }
-    let _ = step;
     Some(())
 }
 
@@ -4167,6 +4164,7 @@ impl HostHeap {
             Some(LegacySamplerGeneration {
                 heap,
                 gpu: destination_gpu,
+                count,
                 remap,
                 remap_gpu,
                 _resources: resources,
