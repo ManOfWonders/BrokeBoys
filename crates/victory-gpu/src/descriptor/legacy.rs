@@ -1561,6 +1561,19 @@ pub(crate) struct LegacyPipelineHeapOperations {
     pub(crate) stage_ranges: Vec<std::ops::Range<u32>>,
 }
 
+/// Stable partition of one pipeline-wide operation inventory. The vectors
+/// contain original pipeline-global operation IDs, grouped by shader stage;
+/// they deliberately do not renumber operations. A generation builder can
+/// use these IDs to join independently planned resource and sampler remaps
+/// back to the original stage-local operation contract.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyPipelineHeapOperationPartition {
+    pub(crate) resource_ids: Vec<u32>,
+    pub(crate) sampler_ids: Vec<u32>,
+    pub(crate) resource_ids_by_stage: Vec<Vec<u32>>,
+    pub(crate) sampler_ids_by_stage: Vec<Vec<u32>>,
+}
+
 impl LegacyPipelineHeapOperations {
     /// Merges per-stage metadata in pipeline order and validates complete
     /// provenance before any descriptor snapshot or DXIL emission is attempted.
@@ -1601,6 +1614,59 @@ impl LegacyPipelineHeapOperations {
             return None;
         }
         Some(Self { operations, sources, stage_ranges })
+    }
+
+    /// Splits operation IDs by descriptor namespace while preserving each
+    /// operation's original pipeline-global ID and stage membership. This
+    /// is intentionally metadata-only: it does not build either heap or
+    /// authorize a mixed generation until both snapshots are coordinated.
+    pub(crate) fn partition_namespaces(
+        &self,
+    ) -> Option<LegacyPipelineHeapOperationPartition> {
+        if self.operations.is_empty() || self.stage_ranges.is_empty() {
+            return None;
+        }
+        let mut resource_ids = Vec::new();
+        let mut sampler_ids = Vec::new();
+        let mut resource_ids_by_stage = Vec::with_capacity(self.stage_ranges.len());
+        let mut sampler_ids_by_stage = Vec::with_capacity(self.stage_ranges.len());
+        let mut expected_start = 0u32;
+        for range in &self.stage_ranges {
+            if range.start != expected_start || range.end < range.start {
+                return None;
+            }
+            let start = usize::try_from(range.start).ok()?;
+            let end = usize::try_from(range.end).ok()?;
+            if end > self.operations.len() {
+                return None;
+            }
+            let mut stage_resources = Vec::new();
+            let mut stage_samplers = Vec::new();
+            for (local, operation) in self.operations[start..end].iter().enumerate() {
+                let global = range.start.checked_add(u32::try_from(local).ok()?)?;
+                if operation.sampler {
+                    sampler_ids.push(global);
+                    stage_samplers.push(global);
+                } else {
+                    resource_ids.push(global);
+                    stage_resources.push(global);
+                }
+            }
+            resource_ids_by_stage.push(stage_resources);
+            sampler_ids_by_stage.push(stage_samplers);
+            expected_start = range.end;
+        }
+        if usize::try_from(expected_start).ok()? != self.operations.len()
+            || (resource_ids.is_empty() && sampler_ids.is_empty())
+        {
+            return None;
+        }
+        Some(LegacyPipelineHeapOperationPartition {
+            resource_ids,
+            sampler_ids,
+            resource_ids_by_stage,
+            sampler_ids_by_stage,
+        })
     }
 
     /// Builds the immutable shader binding contract for one stage from
@@ -3283,6 +3349,49 @@ mod tests {
         assert_eq!(map.mapping_word_index(3, K::Sampler, true), Some(19));
         assert_eq!(map.mapping_word_index(4, K::Srv, false), None);
         assert_eq!(LegacySlotRemap::word_index(u32::MAX, K::Srv, false), None);
+    }
+
+    #[test]
+    fn pipeline_operation_partition_preserves_global_ids_and_stage_membership() {
+        use super::LegacyPipelineHeapOperations;
+
+        let operations = vec![
+            victory_shader::emit::HostHeapOperation { sampler: false, nonuniform: false, bounded: true, props: (11, 0) },
+            victory_shader::emit::HostHeapOperation { sampler: true, nonuniform: true, bounded: true, props: (0, 0) },
+            victory_shader::emit::HostHeapOperation { sampler: true, nonuniform: false, bounded: true, props: (0, 0) },
+            victory_shader::emit::HostHeapOperation { sampler: false, nonuniform: true, bounded: true, props: (0x100B, 0) },
+        ];
+        let inventory = LegacyPipelineHeapOperations {
+            operations,
+            sources: Vec::new(),
+            stage_ranges: vec![0..2, 2..4],
+        };
+        let partition = inventory.partition_namespaces().unwrap();
+        assert_eq!(partition.resource_ids, vec![0, 3]);
+        assert_eq!(partition.sampler_ids, vec![1, 2]);
+        assert_eq!(partition.resource_ids_by_stage, vec![vec![0], vec![3]]);
+        assert_eq!(partition.sampler_ids_by_stage, vec![vec![1], vec![2]]);
+    }
+
+    #[test]
+    fn pipeline_operation_partition_rejects_gaps_and_truncated_stage_ranges() {
+        use super::LegacyPipelineHeapOperations;
+
+        let operation = victory_shader::emit::HostHeapOperation {
+            sampler: false, nonuniform: false, bounded: true, props: (11, 0),
+        };
+        let gapped = LegacyPipelineHeapOperations {
+            operations: vec![operation],
+            sources: Vec::new(),
+            stage_ranges: vec![0..0, 1..1],
+        };
+        assert!(gapped.partition_namespaces().is_none());
+        let truncated = LegacyPipelineHeapOperations {
+            operations: vec![operation],
+            sources: Vec::new(),
+            stage_ranges: vec![0..0],
+        };
+        assert!(truncated.partition_namespaces().is_none());
     }
 
     #[test]
