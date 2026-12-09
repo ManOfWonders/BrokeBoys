@@ -86,6 +86,16 @@ This is **not yet normal pipeline-worker queue integration**: the queue still sc
 - Scope limitation: this is a checked semantic-contract construction primitive, not yet connected to `Pending`'s ordinary worker or the live lowering-to-host pipeline. Full format/dimension inference from resource-consuming IR operations, heterogeneous heap support, sampler binding, title-table migration, raw address/stride remapping, and mesh fallback remain open. Legacy remains fail-closed and is not tester-ready.
 - Code commit: `cd69fbc2624524073e31b37195bf9853bb422f0f`.
 
+
+### Experimental early-access source preview published (2026-12-08)
+
+- Added [Early-Access Tester Preview](early-access-tester-release.md), a public-facing release note for the current `a-publier` source snapshot. It includes an explicit experimental/not-certified disclaimer, a categorized summary of implemented source changes, current build/launch guidance, supported-vs-unsupported path distinctions, known issues, tester report requirements, privacy guidance, and project links.
+- Added a prominent early-access preview link near the top of the root `README.md` and clarified `docs/tester-readiness.md`: the source preview is published, but it is not a validated runtime release and does not include a certified prebuilt binary.
+- Release scope is deliberately honest: `Auto` and `Original` are the only intended current paths, subject to the existing SM 6.6/direct-indexing/mesh requirements. `Legacy` remains fail-closed and is not a usable tester feature. No RX 5000/RX 5700 XT, RTX 20-series, or GTX support is claimed.
+- No binary/installer artifact was created or uploaded. The documented PowerShell build and launch commands are instructions, not evidence that this branch head has built or run successfully. Windows CI and physical GPU validation must be checked against the exact commit before runtime testing.
+- Tests: documentation-only updates; no Rust tests, Windows build, CI run, game launch, or GPU test was executed as part of publishing these notes.
+- Files: `docs/early-access-tester-release.md`, `README.md`, and `docs/tester-readiness.md`.
+
 ## Additional implementation checkpoints
 
 ### Automatic adapter selection validation (2026-12-04)
