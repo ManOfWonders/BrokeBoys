@@ -522,7 +522,7 @@ impl LegacyShaderBindings {
             let Some((_, remap_space)) = self.sampler_remap else { return false };
             let Some(table) = self.sampler_table else { return false };
             if !operation.sampler
-                || operation.props.0 != 14
+                || operation.props.0 & 0x7fff != 14
                 || binding.table_register != table.register
                 || binding.table_count != table.count
                 || binding.table_space != table.space
