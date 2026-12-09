@@ -107,8 +107,8 @@ fn legacy_worker() -> bool {
                     // not pin its shader/state cache after compilation.
                     let pending = job.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
                     let result = pending.as_ref().and_then(|pending| {
-                        let raw_twins = pending.legacy_raw_twins()?;
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            let raw_twins = pending.legacy_raw_twins()?;
                             pending.make_legacy_generation_pipeline_for_title_heap(
                                 job.title_heap,
                                 &raw_twins,
@@ -119,7 +119,7 @@ fn legacy_worker() -> bool {
                             )
                         }))
                         .unwrap_or_else(|_| {
-                            tracing::error!("legacy pipeline worker panicked while building a variant");
+                            tracing::error!("legacy pipeline worker panicked while discovering or building a variant");
                             None
                         })
                     })
