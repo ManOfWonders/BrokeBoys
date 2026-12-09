@@ -1395,6 +1395,30 @@ mod heap_operation_tests {
     }
 
     #[test]
+    fn legacy_sampler_table_handle_uses_a_separate_checked_remap() {
+        let mut shader = Shader::new(false);
+        let block = shader.entry;
+        let slot = shader.m.i32(3);
+
+        assert!(shader.legacy_sampler_table_handle(
+            block, slot, 8, 0, 241, 10, 0, 32, 11, true, (14, 0),
+        ).is_some());
+        // Comparison samplers preserve their comparison bit.
+        assert!(shader.legacy_sampler_table_handle(
+            block, slot, 8, 0, 241, 10, 0, 32, 11, true, (14 | 0x8000, 0),
+        ).is_some());
+        assert!(shader.legacy_sampler_table_handle(
+            block, slot, 8, u32::MAX, 241, 10, 0, 32, 11, true, (14, 0),
+        ).is_none());
+        assert!(shader.legacy_sampler_table_handle(
+            block, slot, 8, 0, 241, 10, u32::MAX, 2, 11, true, (14, 0),
+        ).is_none());
+        assert!(shader.legacy_sampler_table_handle(
+            block, slot, 8, 0, 241, 10, 0, 32, 11, true, (11, 0),
+        ).is_none());
+    }
+
+    #[test]
     fn legacy_remap_word_requires_a_nonempty_bounded_snapshot() {
         let mut shader = Shader::new(false);
         let block = shader.entry;
