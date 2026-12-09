@@ -701,3 +701,14 @@ These are blockers, not completed work. The existing original pipeline remains u
 - Added `legacy_stage_inventory_requires_exact_signatures_and_provenance`, covering a valid rebased stage and mismatched operation/source records.
 - Tests authored: exact stage-provenance regression test. Tests executed: none. No Rust build, Windows root-signature/PSO creation, runtime launch, or GPU validation was run.
 - Limitation: this validates a generation supplied to the generation-specific constructor; the normal `Pending` factory still does not construct/cache generations from live descriptor heaps. Descriptor-shape contracts, generation-keyed caching, dynamic samplers, title-table migration, raw view-address/stride remapping, and mesh fallback remain outstanding. Legacy remains disabled and not tester-ready.
+
+### Pipeline-stage shader operation inventory extraction (2026-12-08)
+
+- `crates/victory-gpu/src/pipeline/make.rs`: added `Pending::legacy_operation_inventory`. It obtains each shader's existing translated host metadata, extracts dynamic heap-operation signatures and their source-provenance records, and merges them into the pipeline-wide inventory consumed by the descriptor-generation planner.
+- Added one canonical stage-order validator matching the generation-specific PSO constructor: compute-only, or vertex followed by optional pixel. Duplicate, unknown, mixed compute/graphics, and mesh stages are rejected. This prevents the source-operation ranges from being associated with a different stage order during second-pass translation.
+- The method is metadata groundwork only. It does not yet resolve operation view shapes, create a descriptor generation, populate a generation-keyed PSO cache, or activate Legacy in the runtime pipeline factory.
+- Tests authored: `legacy_stage_order_matches_the_pipeline_stage_contract`, including reversed input order, optional pixel stage, duplicate stages, unknown stages, mesh, and mixed compute/graphics.
+- Tests executed: none. No Rust build, Windows translation, CI workflow, PSO creation, runtime launch, or GPU validation was run.
+- Safety limitation: descriptor shape contracts remain explicit. The implementation does not infer a texture/buffer dimension or raw-twin requirement from DXIL props alone; ambiguous or unsupported contracts must continue to fail closed. Legacy remains disabled and not tester-ready.
+
+Code commit: `13d811a66b3b8613ca32c9672f0f48e610acc77c`.
