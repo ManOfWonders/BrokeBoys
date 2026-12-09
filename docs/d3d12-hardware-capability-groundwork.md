@@ -684,3 +684,12 @@ These are blockers, not completed work. The existing original pipeline remains u
 - Files changed: `crates/victory-gpu/src/pipeline/host.rs` and this log.
 - Tests authored: root-parameter collision regression test. Tests executed: none. No Windows build, root-signature serialization, CI, runtime, or GPU validation was performed.
 - Limitation: this hardens the legacy PSO constructor's layout checks; the runtime pipeline cache/draw path still does not select and submit these generation-specific PSOs. Dynamic sampler support and full GPU validation remain outstanding. Legacy remains disabled for tester use.
+
+### Guarded legacy generation binding in draw/dispatch recording (2026-12-08)
+
+- `crates/victory-gpu/src/draw.rs`: connected a `HostPipeline` that already owns a `LegacyShaderGeneration` to the existing graphics/compute `HostList` generation-binding helpers. The command recorder now binds the generation's typed resource heap, remap root SRV, and CBV/SRV/UAV tables after setting the matching pipeline root signature.
+- Added a strict preflight: this first integration refuses a legacy draw if any stage still needs title-mirrored descriptor tables, if the generation contains dynamic sampler operations, or if the pipeline has no legacy root-parameter plan. Those cases still need additional heap migration and are not safe to bind alongside the compact resource heap.
+- The list retains the exact generation through submission completion using the existing reset-after-retirement lifetime. After binding the compact heap, the recorder invalidates its cached title-heap state so a later Original pipeline restores the ordinary resource/sampler heaps before use.
+- Added `legacy_binding_requires_root_plan_and_excludes_unmigrated_heaps` for the binding gate.
+- Tests authored: the legacy draw-binding precondition regression test. Tests executed: none. No Rust build, Windows command-list validation, runtime launch, or GPU test was run.
+- Limitation: the normal `Pending` pipeline factory still creates only Original pipelines and does not yet build or cache a generation from live heap-operation shape contracts. This change wires the command-list half for a correctly constructed generation; it does not activate `VICTORY_D3D12_PATH=legacy`. Dynamic samplers, title-table migration, raw view-address/stride remapping, generation-keyed pipeline caching, and mesh fallback remain outstanding. Legacy is not tester-ready.
