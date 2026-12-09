@@ -4030,7 +4030,7 @@ impl HostHeap {
             return None;
         }
         self.with_legacy_source(
-            |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources| {
+            |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources, _source_heap_id, _source_revision| {
                 let plan = map.checked_complete_resource_generation_plan(
                     shapes, raw_shapes, raw_base, source_count, required_nulls,
                 )?;
