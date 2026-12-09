@@ -275,6 +275,39 @@ impl LegacyShaderGeneration {
             remap_space,
         )
     }
+
+    /// Produces a stage-local binding contract for a generation whose
+    /// resource operation plan also contains sampler operations. The caller
+    /// must provide the sampler remap SRV register/space and sampler table
+    /// register/space selected by the paired root-signature plan. This method
+    /// only describes bindings; it does not make independently captured
+    /// resource and sampler generations safe to pair.
+    #[allow(dead_code)]
+    pub(crate) fn stage_bindings_with_sampler(
+        &self,
+        stage_index: usize,
+        remap_register: u32,
+        remap_space: u32,
+        sampler_remap_register: u32,
+        sampler_remap_space: u32,
+        sampler_table: victory_shader::emit::LegacyDescriptorTable,
+    ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        if remap_register != self.shader_bindings.remap_register
+            || remap_space != self.shader_bindings.remap_space
+            || sampler_table.count == 0
+            || sampler_table.register.checked_add(sampler_table.count - 1).is_none()
+        {
+            return None;
+        }
+        self.pipeline_operations.shader_bindings_for_stage_with_sampler(
+            stage_index,
+            &self.plan,
+            remap_register,
+            remap_space,
+            Some((sampler_remap_register, sampler_remap_space)),
+            Some(sampler_table),
+        )
+    }
 }
 
 /// Records the bindings for a resource-only legacy shader generation.
