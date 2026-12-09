@@ -599,6 +599,32 @@ impl LegacyHeapOperationInventory {
             .then_some(hints)
     }
 
+    /// Derives access-family semantics from the actual lowering provenance
+    /// rather than accepting a second, independently maintained access list.
+    /// Raw-twin policy remains an explicit caller input because it depends on
+    /// title resource-layout guarantees not encoded in the DXIL use site.
+    pub(crate) fn checked_contract_hints_from_sources(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        sources: &[victory_shader::emit::HostHeapOperationSource],
+        raw_twins: &[bool],
+    ) -> Option<Vec<LegacyOperationContractHint>> {
+        if raw_twins.len() != operations.len() {
+            return None;
+        }
+        let validated = checked_shader_operation_sources(operations, sources)?;
+        let mut accesses = vec![None; operations.len()];
+        for source in validated {
+            let index = usize::try_from(source.operation_index).ok()?;
+            if accesses[index].is_some_and(|access| access != source.access) {
+                return None;
+            }
+            accesses[index] = Some(source.access);
+        }
+        let accesses: Vec<_> = accesses.into_iter().collect::<Option<_>>()?;
+        self.checked_contract_hints(operations, raw_twins, &accesses)
+    }
+
     /// Builds the binding plan only after validating that the shader's
     /// operation IDs still have complete source provenance. Keeping the
     /// records beside the remap IDs prevents later stages from silently
