@@ -1949,6 +1949,43 @@ impl LegacyRootParameterPlan {
     }
 }
 
+/// Root-parameter indices for the separate dynamic-sampler namespace.
+/// The sampler remap root SRV costs two DWORDs and its descriptor table costs
+/// one. These parameters are appended after the resource-generation params.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacySamplerRootParameterPlan {
+    pub(crate) remap_root_srv: u32,
+    pub(crate) sampler_table: u32,
+    pub(crate) parameter_count: u32,
+    pub(crate) dword_cost: u32,
+}
+
+impl LegacySamplerRootParameterPlan {
+    pub(crate) const DWORD_COST: u32 = 3;
+    pub(crate) const PARAMETER_COUNT: u32 = 2;
+    pub(crate) const MAX_ROOT_DWORDS: u32 = 64;
+
+    pub(crate) fn checked(first_parameter: u32, existing_dword_cost: u32) -> Option<Self> {
+        if existing_dword_cost.checked_add(Self::DWORD_COST)? > Self::MAX_ROOT_DWORDS {
+            return None;
+        }
+        let plan = Self {
+            remap_root_srv: first_parameter,
+            sampler_table: first_parameter.checked_add(1)?,
+            parameter_count: Self::PARAMETER_COUNT,
+            dword_cost: Self::DWORD_COST,
+        };
+        plan.is_well_formed().then_some(plan)
+    }
+
+    pub(crate) fn is_well_formed(self) -> bool {
+        self.parameter_count == Self::PARAMETER_COUNT
+            && self.dword_cost == Self::DWORD_COST
+            && self.remap_root_srv.checked_add(1) == Some(self.sampler_table)
+            && self.sampler_table.checked_add(1).is_some()
+    }
+}
+
 /// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
 /// descriptor-table root signature. D3D12 binds only one resource heap at a
 /// time, so the three typed ranges occupy disjoint regions in that heap.
