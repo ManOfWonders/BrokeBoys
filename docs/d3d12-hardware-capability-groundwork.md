@@ -1,5 +1,15 @@
 # Recent Developments
 
+### Separate sampler root-parameter reservation (2026-12-09)
+
+- Added a dedicated `LegacySamplerRootParameterPlan` for the sampler remap root SRV and sampler descriptor table. It validates unique contiguous parameter indices, overflow, and the D3D12 64-DWORD root-signature budget (three additional DWORDs).
+- Added a fail-closed root-signature append helper for the sampler namespace. It validates sampler operation presence, remap/table metadata, register-space separation from resource tables, existing-root collisions, and the sampler descriptor-range bounds before adding the SRV and sampler table.
+- Added a unit test for sampler root-parameter index integrity and DWORD-budget boundaries. The test is authored but has not been run.
+- **Snapshot integration remains blocked:** resource and sampler descriptors are owned by separate `HostHeap` instances, each with its own write stripes, source mirror, and revision. Building them independently and pairing the results would not prove a coherent cross-heap snapshot. The next integration step must coordinate both heaps' write barriers in a fixed lock order and capture their revisions together before a combined generation can be published.
+- No build, test, Windows CI, DXIL validation, runtime launch, or GPU validation was performed.
+- Code commits: `a382717`, `baf1879`, `1545eba`.
+
+
 ### Stage-local sampler binding-plan bridge (2026-12-09)
 
 - Added `LegacyPipelineHeapOperations::shader_bindings_for_stage_with_sampler` to construct stage-local resource and sampler operation records from the same pipeline-wide checked plan. Sampler operation IDs are rebased to stage-local indices while their dense remap offsets remain tied to the pipeline-wide sampler map; resource operations retain their existing typed-table mapping.
