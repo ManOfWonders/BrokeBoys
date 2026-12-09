@@ -861,3 +861,13 @@ Code commits:
 - The builder now revalidates the descriptor generation before insertion, then performs a second cache lookup under the mutex. If another worker already published a still-current variant for the same exact heap ID, revision, and contract digest, the duplicate builder returns that existing variant. Stale entries are removed; cache bounds and submission-held `Arc` lifetimes remain unchanged.
 - This removes one avoidable serialization point when multiple worker requests converge on the same pending pipeline. It does not itself add legacy work items to the ordinary queue, schedule generation construction, or select variants from draw recording; those remain open integration work.
 - Tests authored: none. Tests executed: none. No Windows build, CI run, runtime launch, or GPU validation was performed.
+
+### Windows validation gate confirmed (2026-12-08)
+
+- Verified that `.github/workflows/ci.yml` already runs on pushes to `a-publier` using `windows-latest` and the pinned Rust toolchain.
+- The workflow covers workspace Clippy with default and all features, default and diagnostics workspace tests, a locked release workspace build, and the diagnostics launcher build. Its final gate fails unless all four validation jobs pass.
+- No duplicate workflow was added. The next validation step is to use the existing push-triggered workflow on this branch and inspect its actual run result; the presence of a workflow is not evidence that the current branch passes it.
+- This CI cannot prove adapter compatibility, runtime descriptor correctness, mesh fallback behavior, or performance on RX 5700 XT / RTX 20-series / GTX hardware. Those remain separate runtime validation requirements.
+- Files inspected: `.github/workflows/ci.yml`, `crates/victory-gpu/src/pipeline/make.rs`, `crates/victory-gpu/src/draw.rs`, `crates/victory-gpu/src/descriptor/host.rs`, `crates/victory-gpu/src/descriptor/legacy.rs`, and `crates/victory-shader/src/emit/lower.rs`.
+- Tests authored: none in this audit. Tests executed: none locally. A branch push will trigger the repository's existing Windows CI; results must be checked before claiming a pass.
+- Status: this confirms the automated validation gate, not completion of legacy worker scheduling, heterogeneous descriptor inference, dynamic sampler binding, title-table/raw-address migration, or mesh fallback. Legacy remains unsupported and not tester-ready.
