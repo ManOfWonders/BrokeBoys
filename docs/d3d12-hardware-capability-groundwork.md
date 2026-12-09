@@ -712,3 +712,14 @@ These are blockers, not completed work. The existing original pipeline remains u
 - Safety limitation: descriptor shape contracts remain explicit. The implementation does not infer a texture/buffer dimension or raw-twin requirement from DXIL props alone; ambiguous or unsupported contracts must continue to fail closed. Legacy remains disabled and not tester-ready.
 
 Code commit: `13d811a66b3b8613ca32c9672f0f48e610acc77c`.
+
+
+### Explicit Pending-to-generation legacy PSO construction bridge (2026-12-08)
+
+- `crates/victory-gpu/src/pipeline/make.rs`: added `Pending::make_legacy_generation_pipeline`. It now joins the pending pipeline's canonical stage-ordered operation/provenance inventory to `HostHeap::build_legacy_shader_generation`, then passes the immutable generation to `HostPipeline::new_legacy_generation`.
+- The generation builder still captures descriptor copies, resource holds, and operation-remap words from one coherent `HostHeap` snapshot. The resulting `HostPipeline` owns the generation, preserving the existing list/submission lifetime mechanism.
+- The API requires explicit per-operation descriptor-shape contracts and root-register-space reservations. It refuses empty inventories and dynamic sampler operations. It intentionally does not infer descriptor class, texture/buffer shape, or raw-twin requirements from DXIL props.
+- Tests authored: none in this change; existing inventory, shape-contract, and stage-provenance tests remain the relevant regression coverage. Tests executed: none. No Rust build, Windows compilation, D3D12 PSO creation, runtime launch, CI workflow, or GPU validation was run.
+- Limitation: this is an explicit construction bridge, not yet the normal worker-factory path. Adapter/path selection, sound automatic contract discovery, generation-keyed cache/invalidation, sampler migration, title-table migration, raw view-address/stride remapping, and mesh fallback remain incomplete. Legacy remains disabled and is not tester-ready.
+
+Code commit: `8cfffb6b1014fc65657e3140019264a2f43c5cbe`.
