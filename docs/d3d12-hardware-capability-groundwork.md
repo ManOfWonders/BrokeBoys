@@ -1,5 +1,14 @@
 # Recent Developments
 
+### Coordinated resource/sampler source snapshots (2026-12-09)
+
+- Added `HostHeap::with_legacy_resource_sampler_sources`, which requires distinct resource and sampler heaps and holds both title-slot write barriers for the entire generation-building callback. The lock order is fixed by role (resource heap, then sampler heap); each heap's class, shape, raw-shape, resource-hold, and revision metadata is captured while both barriers remain held.
+- Added `legacy_resource_sampler_revisions_current` to revalidate both heap identities and revisions together under the same two-heap barrier order before a paired generation can be accepted or published.
+- This closes the previously identified race where resource and sampler generations could be copied from different moments. It is a snapshot primitive only: no paired `LegacyShaderGeneration` currently owns both native generations, the pipeline builder does not yet call this helper, and sampler root binding/dual-heap binding/submission retention are not integrated.
+- No tests, build, Windows CI, DXIL validation, runtime launch, or GPU validation were performed.
+- Code commits: `b2b096f`, `a0d0c31`.
+
+
 ### Separate sampler root-parameter reservation (2026-12-09)
 
 - Added a dedicated `LegacySamplerRootParameterPlan` for the sampler remap root SRV and sampler descriptor table. It validates unique contiguous parameter indices, overflow, and the D3D12 64-DWORD root-signature budget (three additional DWORDs).
