@@ -34,6 +34,9 @@ use super::host::{GraphicsState, HostPipeline};
 /// root-register allocation and semantic operation hints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct LegacyVariantKey {
+    /// Pipeline shader/state identity; two different Pending pipelines must
+    /// never share a PSO merely because their heap contracts happen to match.
+    pipeline: [u8; 32],
     heap_id: usize,
     revision: u64,
     contract: [u8; 32],
@@ -323,7 +326,12 @@ impl Pending {
         );
         crate::descriptor::with_view_host_heap(title_heap, |heap| {
             let (heap_id, revision) = heap.legacy_snapshot_key();
-            Some(LegacyVariantKey { heap_id, revision, contract })
+            Some(LegacyVariantKey {
+                pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
+                heap_id,
+                revision,
+                contract,
+            })
         })?
     }
 
