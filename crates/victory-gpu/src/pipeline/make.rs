@@ -39,6 +39,8 @@ struct LegacyVariantKey {
     pipeline: [u8; 32],
     heap_id: usize,
     revision: u64,
+    sampler_heap_id: usize,
+    sampler_revision: u64,
     contract: [u8; 32],
 }
 
@@ -114,6 +116,7 @@ fn legacy_worker() -> bool {
                             let raw_twins = pending.legacy_raw_twins()?;
                             pending.make_legacy_generation_pipeline_for_title_heap(
                                 job.title_heap,
+                                job.sampler_heap,
                                 &raw_twins,
                                 job.register_spaces,
                                 &job.reserved_spaces,
@@ -473,6 +476,8 @@ impl Pending {
             pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
             heap_id,
             revision,
+            sampler_heap_id: 0,
+            sampler_revision: 0,
             contract,
         };
 
@@ -544,6 +549,7 @@ impl Pending {
     pub(crate) fn make_legacy_generation_pipeline_for_title_heap(
         &self,
         title_heap: usize,
+        sampler_heap: usize,
         raw_twins: &[bool],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
@@ -587,12 +593,14 @@ impl Pending {
 
         // Phase one: capture descriptors/resources into an independently owned
         // immutable generation while the exact title heap is registry-protected.
-        let prepared = crate::descriptor::with_view_host_heap(title_heap, |heap| {
+        let prepare = |heap: &crate::descriptor::host::HostHeap, sampler_key: (usize, u64)| {
             let (heap_id, revision) = heap.legacy_snapshot_key();
             let key = LegacyVariantKey {
                 pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
                 heap_id,
                 revision,
+                sampler_heap_id: sampler_key.0,
+                sampler_revision: sampler_key.1,
                 contract,
             };
             {
@@ -618,7 +626,14 @@ impl Pending {
                 return None;
             }
             Some(Prepared::Build(key, generation))
-        })??;
+        };
+        let prepared = if sampler_heap == 0 {
+            crate::descriptor::with_view_host_heap(title_heap, |heap| prepare(heap, (0, 0)))?
+        } else {
+            crate::descriptor::with_view_sampler_host_heaps(title_heap, sampler_heap, |heap, sampler| {
+                prepare(heap, sampler.legacy_snapshot_key())
+            })?
+        }?;
 
         let (key, generation) = match prepared {
             Prepared::Ready(pipeline) => return Some(pipeline),
@@ -637,8 +652,10 @@ impl Pending {
 
         // Phase three: briefly resolve the same title heap and reject the PSO
         // if descriptor writes or heap destruction/replacement raced compilation.
-        crate::descriptor::with_view_host_heap(title_heap, |heap| {
-            if !heap.legacy_generation_is_current(&generation) {
+        let publish = |heap: &crate::descriptor::host::HostHeap, sampler_key: (usize, u64)| {
+            if !heap.legacy_generation_is_current(&generation)
+                || sampler_key != (key.sampler_heap_id, key.sampler_revision)
+            {
                 return None;
             }
             let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
@@ -656,7 +673,14 @@ impl Pending {
             cache.retain(|old, _| old.heap_id != key.heap_id || old.revision == key.revision);
             cache.insert(key, pipeline.clone());
             Some(pipeline)
-        })?
+        };
+        if sampler_heap == 0 {
+            crate::descriptor::with_view_host_heap(title_heap, |heap| publish(heap, (0, 0)))?
+        } else {
+            crate::descriptor::with_view_sampler_host_heaps(title_heap, sampler_heap, |heap, sampler| {
+                publish(heap, sampler.legacy_snapshot_key())
+            })?
+        }?
     }
 
     fn make(&self) {
