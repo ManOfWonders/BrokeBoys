@@ -232,12 +232,13 @@ impl Pending {
         Some(pipeline)
     }
 
-    /// Resolves the exact title view heap by its registered handle before
-    /// constructing a legacy variant. The descriptor registry read guard keeps
-    /// the title heap and its HostHeap alive for the complete snapshot/build;
-    /// callers must pass the handle captured from the command-list state, never
-    /// a guessed or merely largest heap. This is a safe worker entry point, but
-    /// does not itself enqueue work or make Legacy selectable.
+    /// Resolves the exact title view heap and captures its immutable descriptor
+    /// generation while the registry protects the title heap. Native shader
+    /// translation and PSO compilation happen only after that registry guard is
+    /// released. Before publishing the result, the exact heap and revision are
+    /// checked again under the registry guard. A changed/destroyed heap discards
+    /// the completed PSO. Callers must pass the handle captured from command-list
+    /// state, never a guessed or merely largest heap.
     #[cfg(windows)]
     pub(crate) fn make_legacy_generation_pipeline_for_title_heap(
         &self,
@@ -248,15 +249,105 @@ impl Pending {
         remap_register: u32,
         remap_space: u32,
     ) -> Option<Arc<HostPipeline>> {
-        crate::descriptor::with_view_host_heap(title_heap, |heap| {
-            self.make_legacy_generation_pipeline(
-                heap,
-                raw_twins,
+        enum Prepared {
+            Ready(Arc<HostPipeline>),
+            Build(LegacyVariantKey, Arc<crate::descriptor::host::LegacyShaderGeneration>),
+        }
+
+        let operations = self.legacy_operation_inventory()?;
+        if operations.operations.is_empty()
+            || operations.operations.iter().any(|operation| operation.sampler)
+            || raw_twins.len() != operations.operations.len()
+        {
+            return None;
+        }
+        let inventory = crate::descriptor::legacy::LegacyHeapOperationInventory::from_signatures(
+            operations.operations.iter().map(|operation| crate::descriptor::legacy::LegacyHeapOperationSignature {
+                sampler: operation.sampler,
+                nonuniform: operation.nonuniform,
+                bounded: operation.bounded,
+                props: operation.props,
+            }),
+        )?;
+        let contract_hints = inventory.checked_contract_hints_from_sources(
+            &operations.operations,
+            &operations.sources,
+            raw_twins,
+        )?;
+        let contract = legacy_contract_digest(
+            register_spaces,
+            reserved_spaces,
+            remap_register,
+            remap_space,
+            &contract_hints,
+        );
+
+        // Phase one: capture descriptors/resources into an independently owned
+        // immutable generation while the exact title heap is registry-protected.
+        let prepared = crate::descriptor::with_view_host_heap(title_heap, |heap| {
+            let (heap_id, revision) = heap.legacy_snapshot_key();
+            let key = LegacyVariantKey { heap_id, revision, contract };
+            {
+                let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(pipeline) = cache.get(&key) {
+                    let current = pipeline.legacy_generation.as_ref()
+                        .is_some_and(|generation| heap.legacy_generation_is_current(generation));
+                    if current {
+                        return Some(Prepared::Ready(pipeline.clone()));
+                    }
+                    cache.remove(&key);
+                }
+            }
+            let generation = Arc::new(heap.build_legacy_shader_generation(
+                &operations,
+                &contract_hints,
                 register_spaces,
                 reserved_spaces,
                 remap_register,
                 remap_space,
-            )
+            )?);
+            if generation.source_heap_id != heap_id || generation.source_revision != revision {
+                return None;
+            }
+            Some(Prepared::Build(key, generation))
+        })??;
+
+        let (key, generation) = match prepared {
+            Prepared::Ready(pipeline) => return Some(pipeline),
+            Prepared::Build(key, generation) => (key, generation),
+        };
+
+        // Phase two: no descriptor-registry lock is held while shader
+        // translation and native driver PSO compilation run.
+        let pipeline = Arc::new(HostPipeline::new_legacy_generation(
+            &self.shaders,
+            self.graphics.as_deref(),
+            generation.clone(),
+            remap_register,
+            remap_space,
+        )?);
+
+        // Phase three: briefly resolve the same title heap and reject the PSO
+        // if descriptor writes or heap destruction/replacement raced compilation.
+        crate::descriptor::with_view_host_heap(title_heap, |heap| {
+            if !heap.legacy_generation_is_current(&generation) {
+                return None;
+            }
+            let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = cache.get(&key) {
+                let current = existing.legacy_generation.as_ref()
+                    .is_some_and(|generation| heap.legacy_generation_is_current(generation));
+                if current {
+                    return Some(existing.clone());
+                }
+                cache.remove(&key);
+            }
+            if cache.len() >= 8 {
+                cache.clear();
+            }
+            cache.retain(|old, _| old.heap_id != key.heap_id || old.revision == key.revision);
+            cache.insert(key, pipeline.clone());
+            Some(pipeline)
         })?
     }
 
