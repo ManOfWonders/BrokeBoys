@@ -3766,6 +3766,20 @@ impl HostHeap {
         self.legacy_revision.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
 
+    /// Captures the exact host-heap identity and logical descriptor revision
+    /// under the same barriers used to build a generation. This is suitable
+    /// for an immutable pipeline-variant cache key.
+    pub(crate) fn legacy_snapshot_key(&self) -> (usize, u64) {
+        let _slots = self.made.lock_all();
+        let _kinds = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let _shapes = self.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let _raw_shapes = self.legacy_raw_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            std::ptr::from_ref(self) as usize,
+            self.legacy_revision.load(std::sync::atomic::Ordering::Acquire),
+        )
+    }
+
     /// Whether an immutable shader generation still represents this exact
     /// host heap's current logical descriptor snapshot. The same lock order
     /// as snapshot creation is used so a sidecar writer cannot be halfway
