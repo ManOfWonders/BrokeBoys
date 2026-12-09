@@ -391,6 +391,21 @@ pub struct LegacyDescriptorBinding {
     pub resource_class: u8,
 }
 
+/// One dynamic sampler operation's immutable legacy sampler-table binding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LegacySamplerDescriptorBinding {
+    /// Stable first-use index in HostShader::heap_operations.
+    pub operation_index: u32,
+    /// Word offset in the dense one-dword-per-source-slot sampler remap.
+    pub word_offset: u32,
+    /// First shader register in the sampler descriptor table.
+    pub table_register: u32,
+    /// Number of descriptors in the sampler table, including the null entry.
+    pub table_count: u32,
+    /// Register space of the sampler descriptor table.
+    pub table_space: u32,
+}
+
 /// One typed descriptor table in the legacy root signature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LegacyDescriptorTable {
@@ -414,9 +429,15 @@ pub struct LegacyShaderBindings {
     /// so the host can build one stable root signature.
     pub tables: [LegacyDescriptorTable; 3],
     /// Exactly one entry is required for every dynamic resource operation.
-    /// Dynamic sampler operations are rejected until their separate legacy
-    /// sampler-table path is implemented.
     pub operations: Vec<LegacyDescriptorBinding>,
+    /// Separate sampler remap root SRV. Present only when this stage has
+    /// dynamic sampler operations; it must not alias the resource remap SRV.
+    pub sampler_remap: Option<(u32, u32)>,
+    /// Separate sampler descriptor table. D3D12 sampler heaps are not part of
+    /// the CBV/SRV/UAV heap and require their own root descriptor table.
+    pub sampler_table: Option<LegacyDescriptorTable>,
+    /// Exactly one entry is required for every dynamic sampler operation.
+    pub sampler_operations: Vec<LegacySamplerDescriptorBinding>,
 }
 
 impl LegacyShaderBindings {
@@ -424,10 +445,26 @@ impl LegacyShaderBindings {
     /// emission. This prevents stale plans, missing operations, sampler
     /// operations accidentally using the resource heap, and address overflow.
     pub fn is_well_formed(&self, operations: &[HostHeapOperation]) -> bool {
-        if self.source_count == 0
-            || operations.len() != self.operations.len()
-        {
+        if self.source_count == 0 {
             return false;
+        }
+        let resource_count = operations.iter().filter(|operation| !operation.sampler).count();
+        let sampler_count = operations.iter().filter(|operation| operation.sampler).count();
+        if resource_count != self.operations.len() || sampler_count != self.sampler_operations.len() {
+            return false;
+        }
+        match (sampler_count, self.sampler_remap, self.sampler_table) {
+            (0, None, None) if self.sampler_operations.is_empty() => {}
+            (n, Some((register, space)), Some(table))
+                if n > 0
+                    && register.checked_add(0).is_some()
+                    && space != self.remap_space
+                    && table.count > 0
+                    && table.register.checked_add(table.count - 1).is_some()
+                    && table.space != space
+                    && table.space != self.remap_space
+                    && self.tables.iter().all(|resource| resource.space != table.space) => {}
+            _ => return false,
         }
         let Some(last_source_word) = self.source_count.checked_sub(1) else {
             return false;
@@ -474,7 +511,30 @@ impl LegacyShaderBindings {
         let mut seen = vec![false; operations.len()];
         for binding in &self.operations {
             let index = binding.operation_index as usize;
-            if seen[index] {
+            if index >= seen.len() || seen[index] {
+                return false;
+            }
+            seen[index] = true;
+        }
+        for binding in &self.sampler_operations {
+            let Ok(index) = usize::try_from(binding.operation_index) else { return false };
+            let Some(operation) = operations.get(index) else { return false };
+            let Some((_, remap_space)) = self.sampler_remap else { return false };
+            let Some(table) = self.sampler_table else { return false };
+            if !operation.sampler
+                || operation.props.0 != 14
+                || binding.table_register != table.register
+                || binding.table_count != table.count
+                || binding.table_space != table.space
+                || binding.table_count == 0
+                || binding.table_register.checked_add(binding.table_count - 1).is_none()
+                || binding.word_offset.checked_add(last_source_word)
+                    .and_then(|word| word.checked_mul(4)).is_none()
+                || remap_space == table.space
+            {
+                return false;
+            }
+            if index >= seen.len() || seen[index] {
                 return false;
             }
             seen[index] = true;
