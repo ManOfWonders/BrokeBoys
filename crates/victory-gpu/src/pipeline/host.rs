@@ -390,6 +390,7 @@ pub(crate) struct HostPipeline {
     /// Root parameters used by the generation-specific legacy descriptor binding.
     pub(crate) legacy_root: Option<crate::descriptor::legacy::LegacyRootParameterPlan>,
     /// Separate sampler remap/table root parameters, when this variant uses dynamic samplers.
+    #[allow(dead_code)] // consumed by the paired-generation draw binder once pipeline ownership is integrated
     pub(crate) legacy_sampler_root: Option<crate::descriptor::legacy::LegacySamplerRootParameterPlan>,
     /// The immutable descriptor/remap generation paired with this PSO variant.
     pub(crate) legacy_generation: Option<Arc<crate::descriptor::host::LegacyShaderGeneration>>,
@@ -1460,7 +1461,6 @@ fn append_legacy_root_parameters(
 /// Appends the separate sampler remap root SRV and sampler descriptor
 /// table. The caller must reserve these after the resource root parameters and
 /// include their DWORD cost in the final root-signature budget.
-#[allow(dead_code)]
 fn append_legacy_sampler_root_parameters(
     params: &mut Vec<D3D12_ROOT_PARAMETER1>,
     ranges: &mut Vec<Box<D3D12_DESCRIPTOR_RANGE1>>,
