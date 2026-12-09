@@ -1264,3 +1264,12 @@ Code commits:
 - This is the registry/lifetime half of paired worker integration only. The callback must still use the coordinated two-heap source snapshot helper, and the pipeline worker, cache key, translation, root binding, and command-list binding still do not consume a paired sampler generation. Dynamic sampler operations remain rejected.
 - No build, tests, Windows CI, DXIL validation, runtime launch, or GPU validation was performed.
 - Code commit: `b8b8ba4`.
+
+
+## 2026-12-09 — Include the exact sampler heap in legacy job identity
+
+- Threaded the sampler heap handle captured by command-list state through the legacy request API and worker job record.
+- The enqueue-time key now snapshots both the exact resource heap and, when one is bound, the exact sampler heap identity/revision using the paired registry resolver. A sampler-heap change can no longer share an in-flight job key with a request made against a different sampler heap.
+- An absent sampler heap is represented explicitly as the zero identity; a nonzero but unregistered, aliased, or wrong-class sampler handle is rejected.
+- This is request deduplication and identity groundwork only. The worker still builds resource-only generations, sampler operations are still rejected by the active factory, and no sampler-aware PSO translation or draw/compute binding is enabled.
+- No Rust build, tests, Windows CI, runtime launch, or GPU validation was performed.
