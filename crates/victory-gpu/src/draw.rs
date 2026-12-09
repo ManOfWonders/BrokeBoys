@@ -1493,15 +1493,34 @@ impl State {
         if crate::pipeline::is_skipped(self.pipeline as This) {
             return false;
         }
-        // Keep the owned pending identity through preparation. The exact
-        // descriptor heap is available on this State, so this is the point
-        // where a future legacy request can be keyed correctly; until that
-        // queue/selector exists, use only the ordinary ready pipeline.
+        // Keep the owned pending identity through preparation. Legacy is
+        // explicitly opt-in until its full title-table/sampler coverage and
+        // hardware validation are complete. An opted-in request never falls
+        // back to the original PSO while its exact variant is pending/rejected.
         let Some(pending) = self.pending.clone() else {
             return false;
         };
-        let Some(p) = crate::pipeline::ready_pending(&pending) else {
-            return false;
+        let legacy_pipeline = if crate::host::legacy_renderer_requested() {
+            if self.heaps[0] == 0 {
+                once!("legacy renderer requested without a bound title view heap");
+                return false;
+            }
+            let Some(variant) = crate::pipeline::request_legacy_variant_for_title_heap(
+                &pending, self.heaps[0],
+            ) else {
+                return false;
+            };
+            Some(variant)
+        } else {
+            None
+        };
+        let p = if let Some(variant) = legacy_pipeline.as_ref() {
+            variant.as_ref()
+        } else {
+            let Some(ordinary) = crate::pipeline::ready_pending(&pending) else {
+                return false;
+            };
+            ordinary
         };
         if p.compute || p.mesh != mesh {
             once!(mesh, "a draw or mesh dispatch with another kind of pipeline");
