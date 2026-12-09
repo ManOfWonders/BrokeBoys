@@ -17,10 +17,11 @@
 
 ## Recent Developments
 
-### Dynamic sampler shader-binding contract (2026-12-09)
+### Dynamic sampler shader-emitter routing (2026-12-09)
 
-- Added a distinct shader-side contract for sampler remap SRVs, sampler descriptor tables, and per-operation sampler bindings. It validates sampler operations independently from CBV/SRV/UAV operations.
-- This is contract groundwork only. The GPU generation builder still rejects dynamic samplers; sampler handle emission, root-table creation, simultaneous heap binding, and submission-safe retention remain incomplete. The unit test is authored but has not been run.
+- Added separate sampler-remap/table binding metadata and routed dynamic sampler lowering through a dedicated checked sampler-table handle emitter. It preserves comparison-sampler properties and falls back to the sampler null descriptor for invalid indices.
+- Added tests for normal/comparison sampler handles and invalid remap/table inputs; tests are authored, not executed.
+- The GPU pipeline planner still rejects dynamic samplers and does not yet produce these bindings. Sampler root-table construction, sampler heap binding alongside the resource heap, and submission-safe retention remain incomplete. Legacy is still unsupported.
 
 
 The complete development log is maintained in the separate **[Recent Developments document](docs/d3d12-hardware-capability-groundwork.md)**. It records the project's implementation history and every new meaningful code change, feature, fix, test, documentation update, and verification status. Check it for the detailed technical record; this main README stays focused on the project, setup, launch instructions, credits, and license.
