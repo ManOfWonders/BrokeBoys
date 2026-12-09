@@ -50,6 +50,8 @@ struct LegacyJobKey {
     pipeline: [u8; 32],
     heap_id: usize,
     revision: u64,
+    sampler_heap_id: usize,
+    sampler_revision: u64,
     register_spaces: [u32; 3],
     reserved_spaces: Vec<u32>,
     remap_register: u32,
@@ -61,6 +63,7 @@ struct LegacyJob {
     key: LegacyJobKey,
     pending: Mutex<Option<Arc<Pending>>>,
     title_heap: usize,
+    sampler_heap: usize,
     register_spaces: [u32; 3],
     reserved_spaces: Vec<u32>,
     remap_register: u32,
@@ -151,6 +154,7 @@ fn legacy_worker() -> bool {
 pub(crate) fn request_legacy_variant(
     pending: &Arc<Pending>,
     title_heap: usize,
+    sampler_heap: usize,
     register_spaces: [u32; 3],
     reserved_spaces: &[u32],
     remap_register: u32,
@@ -160,7 +164,7 @@ pub(crate) fn request_legacy_variant(
         return None;
     }
     let key = pending.legacy_job_key(
-        title_heap, register_spaces, reserved_spaces, remap_register, remap_space,
+        title_heap, sampler_heap, register_spaces, reserved_spaces, remap_register, remap_space,
     )?;
     let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(job) = jobs.get(&key).cloned() {
@@ -197,6 +201,7 @@ pub(crate) fn request_legacy_variant(
         key: key.clone(),
         pending: Mutex::new(Some(pending.clone())),
         title_heap,
+        sampler_heap,
         register_spaces,
         reserved_spaces: reserved_spaces.to_vec(),
         remap_register,
@@ -318,23 +323,35 @@ impl Pending {
     fn legacy_job_key(
         &self,
         title_heap: usize,
+        sampler_heap: usize,
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
         remap_register: u32,
         remap_space: u32,
     ) -> Option<LegacyJobKey> {
-        crate::descriptor::with_view_host_heap(title_heap, |heap| {
-            let (heap_id, revision) = heap.legacy_snapshot_key();
-            Some(LegacyJobKey {
-                pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
-                heap_id,
-                revision,
-                register_spaces,
-                reserved_spaces: reserved_spaces.to_vec(),
-                remap_register,
-                remap_space,
-            })
-        })?
+        let (heap_id, revision) =
+            crate::descriptor::with_view_host_heap(title_heap, |heap| heap.legacy_snapshot_key())?;
+        // A bound sampler heap is part of the in-flight request identity even
+        // while sampler migration remains fail-closed. This prevents a request
+        // recorded with one sampler heap from deduplicating against another.
+        let (sampler_heap_id, sampler_revision) = if sampler_heap == 0 {
+            (0, 0)
+        } else {
+            crate::descriptor::with_view_sampler_host_heaps(title_heap, sampler_heap, |_, heap| {
+                heap.legacy_snapshot_key()
+            })?
+        };
+        Some(LegacyJobKey {
+            pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
+            heap_id,
+            revision,
+            sampler_heap_id,
+            sampler_revision,
+            register_spaces,
+            reserved_spaces: reserved_spaces.to_vec(),
+            remap_register,
+            remap_space,
+        })
     }
 
     /// Computes the exact cache/job identity without compiling a PSO.
@@ -1382,11 +1399,15 @@ mod tests {
             pipeline: [2; 32],
             heap_id: 7,
             revision: 11,
+            sampler_heap_id: 9,
+            sampler_revision: 13,
             contract: [3; 32],
         };
         assert_eq!(base, super::LegacyVariantKey { ..base });
         assert_ne!(base, super::LegacyVariantKey { revision: 12, ..base });
         assert_ne!(base, super::LegacyVariantKey { heap_id: 8, ..base });
+        assert_ne!(base, super::LegacyVariantKey { sampler_heap_id: 10, ..base });
+        assert_ne!(base, super::LegacyVariantKey { sampler_revision: 14, ..base });
         assert_ne!(base, super::LegacyVariantKey { contract: [4; 32], ..base });
         assert_ne!(base, super::LegacyVariantKey { pipeline: [5; 32], ..base });
     }
