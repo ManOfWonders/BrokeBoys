@@ -65,6 +65,17 @@ This is **not yet normal pipeline-worker queue integration**: the queue still sc
 - Scope: this removes duplicated class-decoding logic and provides a safe primitive for future shader-semantic contract discovery. It does **not** infer descriptor shape/format/dimension, connect legacy work to the normal pipeline worker, migrate samplers/title tables, or complete raw address/stride remapping. Legacy remains fail-closed and not tester-ready.
 - Code commits: `0cad04b`, `0a09716`, `9f42e1d`.
 
+
+### Legacy semantic-hint class consistency (2026-12-08)
+
+- Extended the shared `DescriptorKind::from_dxil_resource_props` decoder to the heap-shape contract resolver and the generation-wide shader-binding builder. All three legacy contract/binding paths now use one checked resource-class mapping rather than maintaining separate numeric matches.
+- `checked_uniform_operation_contracts` now verifies that each caller-provided semantic hint's descriptor class agrees with the class encoded in its shader operation properties. Hints can choose a candidate shape/raw-twin contract, but cannot relabel an SRV operation as a CBV or UAV. Contradictory metadata fails before descriptor snapshot planning.
+- Added a regression assertion that an SRV operation paired with a UAV hint is rejected. Existing class-decoder coverage still verifies supported and unknown encodings.
+- Files changed: `crates/victory-gpu/src/descriptor/legacy.rs`.
+- Tests authored: contradictory semantic-hint rejection and shared class-decoding cases. Tests executed: none; no Rust build or test run. No Windows build, CI result, title launch, or GPU validation was performed.
+- Limitation: this validates the descriptor *class* but does not infer heterogeneous view format/dimension from resource-consuming shader semantics. It does not add worker queue scheduling, dynamic sampler binding, title-table migration, raw address/stride remapping, or mesh fallback. Legacy remains fail-closed and not tester-ready.
+- Code commits: `00dcced` and `9c9a088`.
+
 ## Additional implementation checkpoints
 
 ### Automatic adapter selection validation (2026-12-04)
