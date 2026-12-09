@@ -1578,6 +1578,86 @@ pub(crate) struct LegacyPipelineHeapOperationPartition {
     pub(crate) sampler_local_by_pipeline_id: Vec<Option<u32>>,
 }
 
+impl LegacyPipelineHeapOperationPartition {
+    /// Revalidates the bidirectional global/local ID bridge against the source
+    /// operation list and stage ranges before a generation planner consumes it.
+    pub(crate) fn is_well_formed(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+        stage_ranges: &[std::ops::Range<u32>],
+    ) -> bool {
+        if operations.is_empty()
+            || stage_ranges.is_empty()
+            || self.resource_local_by_pipeline_id.len() != operations.len()
+            || self.sampler_local_by_pipeline_id.len() != operations.len()
+            || self.resource_ids_by_stage.len() != stage_ranges.len()
+            || self.sampler_ids_by_stage.len() != stage_ranges.len()
+        {
+            return false;
+        }
+        let mut seen = vec![false; operations.len()];
+        let mut expected_resource_local = 0u32;
+        let mut expected_sampler_local = 0u32;
+        let mut expected_start = 0u32;
+        for (stage_index, range) in stage_ranges.iter().enumerate() {
+            if range.start != expected_start || range.end < range.start {
+                return false;
+            }
+            let (Ok(start), Ok(end)) = (usize::try_from(range.start), usize::try_from(range.end)) else {
+                return false;
+            };
+            let Some(stage_operations) = operations.get(start..end) else { return false };
+            let mut resource_cursor = 0usize;
+            let mut sampler_cursor = 0usize;
+            for (offset, operation) in stage_operations.iter().enumerate() {
+                let global = start + offset;
+                if seen[global] {
+                    return false;
+                }
+                seen[global] = true;
+                if operation.sampler {
+                    if self.resource_local_by_pipeline_id[global].is_some()
+                        || self.sampler_local_by_pipeline_id[global] != Some(expected_sampler_local)
+                        || self.sampler_ids.get(expected_sampler_local as usize) != Some(&(global as u32))
+                        || self.sampler_ids_by_stage[stage_index].get(sampler_cursor) != Some(&(global as u32))
+                    {
+                        return false;
+                    }
+                    expected_sampler_local = match expected_sampler_local.checked_add(1) {
+                        Some(value) => value,
+                        None => return false,
+                    };
+                    sampler_cursor += 1;
+                } else {
+                    if self.sampler_local_by_pipeline_id[global].is_some()
+                        || self.resource_local_by_pipeline_id[global] != Some(expected_resource_local)
+                        || self.resource_ids.get(expected_resource_local as usize) != Some(&(global as u32))
+                        || self.resource_ids_by_stage[stage_index].get(resource_cursor) != Some(&(global as u32))
+                    {
+                        return false;
+                    }
+                    expected_resource_local = match expected_resource_local.checked_add(1) {
+                        Some(value) => value,
+                        None => return false,
+                    };
+                    resource_cursor += 1;
+                }
+            }
+            if resource_cursor != self.resource_ids_by_stage[stage_index].len()
+                || sampler_cursor != self.sampler_ids_by_stage[stage_index].len()
+            {
+                return false;
+            }
+            expected_start = range.end;
+        }
+        usize::try_from(expected_start).ok() == Some(operations.len())
+            && seen.iter().all(|present| *present)
+            && usize::try_from(expected_resource_local).ok() == Some(self.resource_ids.len())
+            && usize::try_from(expected_sampler_local).ok() == Some(self.sampler_ids.len())
+            && (expected_resource_local != 0 || expected_sampler_local != 0)
+    }
+}
+
 impl LegacyPipelineHeapOperations {
     /// Merges per-stage metadata in pipeline order and validates complete
     /// provenance before any descriptor snapshot or DXIL emission is attempted.
@@ -1671,14 +1751,15 @@ impl LegacyPipelineHeapOperations {
         {
             return None;
         }
-        Some(LegacyPipelineHeapOperationPartition {
+        let partition = LegacyPipelineHeapOperationPartition {
             resource_ids,
             sampler_ids,
             resource_ids_by_stage,
             sampler_ids_by_stage,
             resource_local_by_pipeline_id,
             sampler_local_by_pipeline_id,
-        })
+        };
+        partition.is_well_formed(&self.operations, &self.stage_ranges).then_some(partition)
     }
 
     /// Builds the immutable shader binding contract for one stage from
@@ -3385,6 +3466,19 @@ mod tests {
         assert_eq!(partition.sampler_ids_by_stage, vec![vec![1], vec![2]]);
         assert_eq!(partition.resource_local_by_pipeline_id, vec![Some(0), None, None, Some(1)]);
         assert_eq!(partition.sampler_local_by_pipeline_id, vec![None, Some(0), Some(1), None]);
+        assert!(partition.is_well_formed(&inventory.operations, &inventory.stage_ranges));
+
+        let mut wrong_namespace = partition.clone();
+        wrong_namespace.sampler_local_by_pipeline_id[1] = Some(1);
+        assert!(!wrong_namespace.is_well_formed(&inventory.operations, &inventory.stage_ranges));
+
+        let mut wrong_stage = partition.clone();
+        wrong_stage.resource_ids_by_stage[0].clear();
+        assert!(!wrong_stage.is_well_formed(&inventory.operations, &inventory.stage_ranges));
+
+        let mut wrong_reverse_map = partition.clone();
+        wrong_reverse_map.resource_ids.swap(0, 1);
+        assert!(!wrong_reverse_map.is_well_formed(&inventory.operations, &inventory.stage_ranges));
     }
 
     #[test]
