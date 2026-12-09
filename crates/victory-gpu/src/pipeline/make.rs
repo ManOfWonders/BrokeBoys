@@ -50,8 +50,7 @@ struct LegacyJob {
     remap_register: u32,
     remap_space: u32,
     /// None while running; Some(None) on failure/stale heap; Some(Some(_)) on success.
-    result: Mutex<Option<Option<Arc<HostPipeline>>>>,
-    done: Condvar,
+    result: Mutex<Option<Option<Arc<HostPipeline>>>,
 }
 
 static LEGACY_JOBS: OnceLock<Mutex<HashMap<LegacyVariantKey, Arc<LegacyJob>>>> = OnceLock::new();
@@ -72,36 +71,38 @@ fn legacy_worker() -> bool {
     *LEGACY_WORKER.get_or_init(|| {
         std::thread::Builder::new()
             .name("victory-legacy-pipelines".to_owned())
-            .spawn(|| loop {
-                let (lock, available) = legacy_queue();
-                let job = {
-                    let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    while queue.is_empty() {
-                        queue = available.wait(queue).unwrap_or_else(|e| e.into_inner());
-                    }
-                    queue.pop_front().expect("legacy queue was checked nonempty")
-                };
-                let result = job.pending.make_legacy_generation_pipeline_for_title_heap(
-                    job.title_heap,
-                    &job.raw_twins,
-                    job.register_spaces,
-                    &job.reserved_spaces,
-                    job.remap_register,
-                    job.remap_space,
-                );
-                {
-                    let mut completed = job.result.lock().unwrap_or_else(|e| e.into_inner());
-                    *completed = Some(result.clone());
-                    job.done.notify_all();
+            .spawn(|| {
+                // Keep generation work below title recording/streaming work.
+                unsafe {
+                    use windows::Win32::System::Threading::*;
+                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
                 }
-                if result.is_none() {
-                    let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
-                    if jobs.get(&job.key).is_some_and(|current| Arc::ptr_eq(current, &job)) {
-                        jobs.remove(&job.key);
+                loop {
+                    let (lock, available) = legacy_queue();
+                    let job = {
+                        let mut queue = lock.lock().unwrap_or_else(|e| e.into_inner());
+                        while queue.is_empty() {
+                            queue = available.wait(queue).unwrap_or_else(|e| e.into_inner());
+                        }
+                        queue.pop_front().expect("legacy queue was checked nonempty")
+                    };
+                    let result = job.pending.make_legacy_generation_pipeline_for_title_heap(
+                        job.title_heap,
+                        &job.raw_twins,
+                        job.register_spaces,
+                        &job.reserved_spaces,
+                        job.remap_register,
+                        job.remap_space,
+                    );
+                    *job.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(result.clone());
+                    if result.is_none() {
+                        let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
+                        if jobs.get(&job.key).is_some_and(|current| Arc::ptr_eq(current, &job)) {
+                            jobs.remove(&job.key);
+                        }
                     }
                 }
-                    }
-                })
+            })
             .is_ok()
     })
 }
@@ -153,7 +154,6 @@ pub(crate) fn request_legacy_variant(
         remap_register,
         remap_space,
         result: Mutex::new(None),
-        done: Condvar::new(),
     });
     jobs.insert(key, job.clone());
     drop(jobs);
