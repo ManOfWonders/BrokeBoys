@@ -1960,6 +1960,31 @@ pub(crate) struct LegacySamplerRootParameterPlan {
     pub(crate) dword_cost: u32,
 }
 
+/// Pure validation shared by the sampler-stage bridge and command-list binders.
+/// A sampler heap is usable only when it was captured against the exact resource
+/// heap generation and its remap/table metadata describes the same descriptor count.
+pub(crate) fn legacy_sampler_pair_is_well_formed(
+    resource_heap_id: usize,
+    resource_revision: u64,
+    sampler_heap_id: usize,
+    sampler_revision: u64,
+    paired_resource_source: Option<(usize, u64)>,
+    remap_gpu: u64,
+    sampler_count: u32,
+    table_count: u32,
+) -> bool {
+    resource_heap_id != 0
+        && resource_revision != 0
+        && sampler_heap_id != 0
+        && sampler_revision != 0
+        && resource_heap_id != sampler_heap_id
+        && paired_resource_source == Some((resource_heap_id, resource_revision))
+        && remap_gpu != 0
+        && sampler_count != 0
+        && sampler_count <= 2048
+        && table_count == sampler_count
+}
+
 impl LegacySamplerRootParameterPlan {
     pub(crate) const DWORD_COST: u32 = 3;
     pub(crate) const PARAMETER_COUNT: u32 = 2;
@@ -2055,6 +2080,23 @@ impl LegacyResourceHeapLayout {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn paired_sampler_generation_requires_exact_resource_identity_and_matching_table() {
+        use super::legacy_sampler_pair_is_well_formed as valid;
+        let good = (7usize, 11u64, 9usize, 13u64, Some((7usize, 11u64)), 0x1000u64, 64u32, 64u32);
+        assert!(valid(good.0, good.1, good.2, good.3, good.4, good.5, good.6, good.7));
+        assert!(!valid(0, good.1, good.2, good.3, good.4, good.5, good.6, good.7));
+        assert!(!valid(good.0, 0, good.2, good.3, good.4, good.5, good.6, good.7));
+        assert!(!valid(good.0, good.1, good.2, 0, good.4, good.5, good.6, good.7));
+        assert!(!valid(good.0, good.1, good.2, good.3, Some((7, 10)), good.5, good.6, good.7));
+        assert!(!valid(good.0, good.1, good.2, good.3, None, good.5, good.6, good.7));
+        assert!(!valid(good.0, good.1, good.2, good.3, good.4, 0, good.6, good.7));
+        assert!(!valid(good.0, good.1, good.2, good.3, good.4, good.5, 0, 0));
+        assert!(!valid(good.0, good.1, good.2, good.3, good.4, good.5, 2049, 2049));
+        assert!(!valid(good.0, good.1, good.2, good.3, good.4, good.5, 64, 63));
+        assert!(!valid(good.0, good.1, good.0, good.3, good.4, good.5, good.6, good.7));
+    }
+
     use super::{DescriptorKind as K, LegacyDescriptorMap};
     use crate::descriptor::View;
 
