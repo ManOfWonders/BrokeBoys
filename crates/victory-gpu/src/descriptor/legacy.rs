@@ -2034,6 +2034,15 @@ mod tests {
             buffer: false,
             descriptor_words: Some([10, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
         };
+
+        // The access family is not enough to choose between two texture
+        // formats, even when both are image views with the same dimension.
+        // Until the consuming shader operation supplies a stronger contract,
+        // do not pick whichever descriptor happens to appear first.
+        let mixed_image_shapes = vec![Some(shape), Some(other)];
+        assert!(mixed_map.checked_uniform_operation_contracts(
+            &mixed_image_shapes, &[None, None], &[operation], &hints,
+        ).is_none());
         // A buffer and an image can share the same SRV class. The recorded
         // consuming instruction narrows the candidate family, but dimensions
         // and formats must still be homogeneous within that family.
