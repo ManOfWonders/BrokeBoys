@@ -3148,6 +3148,47 @@ mod tests {
     }
 
     #[test]
+    fn sampler_operation_plan_keeps_sampler_ids_out_of_resource_remaps() {
+        let map = LegacyDescriptorMap::new(&[
+            Some(K::Sampler),
+            Some(K::Srv),
+            None,
+            Some(K::Sampler),
+        ]);
+        let operations = [
+            victory_shader::emit::HostHeapOperation {
+                sampler: false,
+                nonuniform: false,
+                bounded: true,
+                props: (11, 0),
+            },
+            victory_shader::emit::HostHeapOperation {
+                sampler: true,
+                nonuniform: true,
+                bounded: true,
+                props: (0, 0),
+            },
+            victory_shader::emit::HostHeapOperation {
+                sampler: true,
+                nonuniform: false,
+                bounded: false,
+                props: (0, 0),
+            },
+        ];
+        let plan = LegacySamplerOperationPlan::build(&map, &operations).unwrap();
+        assert_eq!(plan.words, vec![1, 0, 0, 2]);
+        assert_eq!(plan.operation_word_offsets, vec![None, Some(0), Some(0)]);
+        assert!(plan.is_well_formed(&operations));
+
+        let mut malformed = plan.clone();
+        malformed.operation_word_offsets[0] = Some(0);
+        assert!(!malformed.is_well_formed(&operations));
+        let mut truncated = plan;
+        truncated.words.pop();
+        assert!(!truncated.is_well_formed(&operations));
+    }
+
+    #[test]
     fn sampler_operation_words_are_dense_source_slot_remaps() {
         let map = LegacyDescriptorMap::new(&[
             Some(K::Sampler),
