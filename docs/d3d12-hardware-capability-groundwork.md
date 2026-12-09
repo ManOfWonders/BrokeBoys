@@ -1302,3 +1302,11 @@ Code commits:
 - This is the bookkeeping foundation for building two descriptor namespaces without accidentally renumbering operations that shader lowering still identifies by their original stage-local IDs. It does not yet build a mixed generation, enable sampler operations, or change the active fail-closed factory.
 - Verification: GitHub source read-back only. No Rust tests/builds, Windows CI, DXIL validation, runtime launch, or GPU validation were performed.
 - Code commit: `caf1324`.
+
+
+## 2026-12-09 — Explicit compact namespace index maps
+
+- Commit: `cafd64a40b7ca0e474b14707d527694634b9dae5` — added `resource_local_by_pipeline_id` and `sampler_local_by_pipeline_id` to `LegacyPipelineHeapOperationPartition`.
+- Each pipeline-global operation ID now has an explicit optional index into its compact resource-only or sampler-only namespace. The maps are generated in pipeline order and are checked by the partition unit test against a mixed two-stage inventory.
+- This removes a future integration ambiguity: stage membership and global IDs remain stable, while generation builders can address compact namespace-local operation arrays without guessing or re-deriving offsets.
+- Scope remains planning metadata only. It does not capture either descriptor heap, create a coordinated mixed generation, enable dynamic samplers, alter renderer selection, or establish runtime readiness. No build, test suite, Windows CI, DXIL translation, or GPU validation was run for this commit.
