@@ -4139,7 +4139,22 @@ impl State {
             crate::pipeline::note_drop(self.pipeline as This);
             return false;
         };
-        let Some(p) = crate::pipeline::ready_pending(&pending) else {
+        let legacy_pipeline = if crate::host::legacy_renderer_requested() {
+            if self.heaps[0] == 0 {
+                once!("legacy indirect command requested without a bound title view heap");
+                None
+            } else {
+                crate::pipeline::request_legacy_variant_for_title_heap(&pending, self.heaps[0])
+            }
+        } else {
+            None
+        };
+        let p = if crate::host::legacy_renderer_requested() {
+            legacy_pipeline.as_deref()
+        } else {
+            crate::pipeline::ready_pending(&pending)
+        };
+        let Some(p) = p else {
             #[cfg(feature = "diagnostics")]
             crate::pipeline::note_drop(self.pipeline as This);
             return false;
