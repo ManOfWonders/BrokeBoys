@@ -330,6 +330,16 @@ fn parse_loop_limit(value: Option<&str>) -> u32 {
     }
 }
 
+/// Resource-consuming instruction family retained for one descriptor use.
+/// This is a semantic constraint, not a complete native view shape: the
+/// source descriptor's live metadata is still required for exact dimension,
+/// format, stride, and array/mip information.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HeapOperationAccess {
+    Image,
+    Buffer,
+}
+
 /// One dynamic descriptor-heap operation retained from DXIL lowering.
 /// The raw DXIL resource-properties pair is preserved verbatim; it is not
 /// sufficient on its own to infer a complete native D3D12 view shape.
@@ -353,6 +363,8 @@ pub struct HostHeapOperationSource {
     pub operation_index: u32,
     /// Exact dynamic heap-operation contract paired with this source tree.
     pub operation: HostHeapOperation,
+    /// Image or buffer instruction family that consumes this descriptor.
+    pub access: HeapOperationAccess,
     pub site: crate::resource::Site,
     pub source: crate::resource::Source,
 }
@@ -1063,6 +1075,7 @@ fn emit_program(
                     bounded: source.operation.bounded,
                     props: source.operation.props,
                 },
+                access: source.access,
                 site: source.site,
                 source: source.source,
             }
