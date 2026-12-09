@@ -373,7 +373,11 @@ impl LegacyDescriptorMap {
                 return None;
             }
             let shape = if hint.raw_twin {
-                if hint.kind != DescriptorKind::Srv { return None; }
+                if hint.kind != DescriptorKind::Srv
+                    || hint.access != victory_shader::emit::HeapOperationAccess::Buffer
+                {
+                    return None;
+                }
                 let mut found = None;
                 for (slot, destination) in self.raw_twins.iter().enumerate() {
                     if destination.is_some() {
@@ -387,7 +391,16 @@ impl LegacyDescriptorMap {
                 let mut found = None;
                 for (slot, address) in self.slots.iter().enumerate() {
                     if address.is_some_and(|address| address.kind == hint.kind) {
+                        // Unknown shape metadata cannot safely be excluded from
+                        // either family. Once known, the consuming instruction
+                        // narrows buffers versus image resources; exact shape
+                        // homogeneity is still required within that family.
                         let shape = shapes.get(slot).copied().flatten()?;
+                        let family_matches = match hint.access {
+                            victory_shader::emit::HeapOperationAccess::Buffer => shape.buffer,
+                            victory_shader::emit::HeapOperationAccess::Image => !shape.buffer,
+                        };
+                        if !family_matches { continue; }
                         if !shape.is_valid_for(hint.kind) { return None; }
                         if found.is_some_and(|prior| prior != shape) { return None; }
                         found = Some(shape);
@@ -734,6 +747,7 @@ pub(crate) struct LegacyOperationRemapRequest {
 pub(crate) struct LegacyOperationContractHint {
     pub(crate) signature: LegacyHeapOperationSignature,
     pub(crate) kind: DescriptorKind,
+    pub(crate) access: victory_shader::emit::HeapOperationAccess,
     pub(crate) raw_twin: bool,
 }
 
@@ -1929,6 +1943,7 @@ mod tests {
         let hints = [LegacyOperationContractHint {
             signature,
             kind: DescriptorKind::Srv,
+            access: victory_shader::emit::HeapOperationAccess::Image,
             raw_twin: false,
         }];
         let contracts = map.checked_uniform_operation_contracts(
@@ -1941,6 +1956,7 @@ mod tests {
         let mismatched_class = [LegacyOperationContractHint {
             signature,
             kind: DescriptorKind::Uav,
+            access: victory_shader::emit::HeapOperationAccess::Image,
             raw_twin: false,
         }];
         assert!(map.checked_uniform_operation_contracts(
@@ -1953,10 +1969,34 @@ mod tests {
             buffer: false,
             descriptor_words: Some([10, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
         };
-        let mixed = vec![Some(shape), Some(other), None];
-        assert!(map.checked_uniform_operation_contracts(
-            &mixed, &raw_shapes, &[operation], &hints,
-        ).is_none());
+        // A buffer and an image can share the same SRV class. The recorded
+        // consuming instruction narrows the candidate family, but dimensions
+        // and formats must still be homogeneous within that family.
+        let buffer = LegacyDescriptorShape {
+            format: Some(39),
+            dimension: Some(1),
+            buffer: true,
+            descriptor_words: Some([39, 1, 5768, 0, 0, 1, 0, 1, 0, 0]),
+        };
+        let mixed_map = LegacyDescriptorMap::new(&[
+            Some(DescriptorKind::Srv),
+            Some(DescriptorKind::Srv),
+        ]);
+        let mixed = vec![Some(buffer), Some(shape)];
+        let image_contract = mixed_map.checked_uniform_operation_contracts(
+            &mixed, &[None, None], &[operation], &hints,
+        ).unwrap();
+        assert_eq!(image_contract[0].1.shape, shape);
+        let buffer_hints = [LegacyOperationContractHint {
+            signature,
+            kind: DescriptorKind::Srv,
+            access: victory_shader::emit::HeapOperationAccess::Buffer,
+            raw_twin: false,
+        }];
+        let buffer_contract = mixed_map.checked_uniform_operation_contracts(
+            &mixed, &[None, None], &[operation], &buffer_hints,
+        ).unwrap();
+        assert_eq!(buffer_contract[0].1.shape, buffer);
 
         let incomplete = vec![Some(shape), None, None];
         assert!(map.checked_uniform_operation_contracts(
@@ -1993,6 +2033,7 @@ mod tests {
         let hints = [LegacyOperationContractHint {
             signature,
             kind: DescriptorKind::Srv,
+            access: victory_shader::emit::HeapOperationAccess::Buffer,
             raw_twin: true,
         }];
         let contracts = map.checked_uniform_operation_contracts(
