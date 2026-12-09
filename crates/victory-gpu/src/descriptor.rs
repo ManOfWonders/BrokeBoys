@@ -15,7 +15,7 @@ pub(crate) mod host;
 
 // CPU-only planning for the not-yet-enabled legacy descriptor-table path.
 #[allow(dead_code)]
-mod legacy;
+pub(crate) mod legacy;
 
 const HEAP_IIDS: [Iid; 4] = [
     guid(
