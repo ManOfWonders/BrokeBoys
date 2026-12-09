@@ -1579,6 +1579,27 @@ pub(crate) struct LegacyPipelineHeapOperationPartition {
 }
 
 impl LegacyPipelineHeapOperationPartition {
+    /// Returns compact resource/sampler plan indices for one stage while
+    /// preserving that stage's original operation order in each namespace.
+    pub(crate) fn stage_local_namespace_ids(
+        &self,
+        stage_index: usize,
+    ) -> Option<(Vec<u32>, Vec<u32>)> {
+        let resource_globals = self.resource_ids_by_stage.get(stage_index)?;
+        let sampler_globals = self.sampler_ids_by_stage.get(stage_index)?;
+        let mut resources = Vec::with_capacity(resource_globals.len());
+        let mut samplers = Vec::with_capacity(sampler_globals.len());
+        for global in resource_globals {
+            let index = usize::try_from(*global).ok()?;
+            resources.push(self.resource_local_by_pipeline_id.get(index).copied().flatten()?);
+        }
+        for global in sampler_globals {
+            let index = usize::try_from(*global).ok()?;
+            samplers.push(self.sampler_local_by_pipeline_id.get(index).copied().flatten()?);
+        }
+        Some((resources, samplers))
+    }
+
     /// Revalidates the bidirectional global/local ID bridge against the source
     /// operation list and stage ranges before a generation planner consumes it.
     pub(crate) fn is_well_formed(
@@ -3467,6 +3488,9 @@ mod tests {
         assert_eq!(partition.resource_local_by_pipeline_id, vec![Some(0), None, None, Some(1)]);
         assert_eq!(partition.sampler_local_by_pipeline_id, vec![None, Some(0), Some(1), None]);
         assert!(partition.is_well_formed(&inventory.operations, &inventory.stage_ranges));
+        assert_eq!(partition.stage_local_namespace_ids(0), Some((vec![0], vec![0])));
+        assert_eq!(partition.stage_local_namespace_ids(1), Some((vec![1], vec![1])));
+        assert_eq!(partition.stage_local_namespace_ids(2), None);
 
         let mut wrong_namespace = partition.clone();
         wrong_namespace.sampler_local_by_pipeline_id[1] = Some(1);
