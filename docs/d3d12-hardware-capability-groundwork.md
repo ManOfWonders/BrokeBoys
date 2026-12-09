@@ -768,3 +768,14 @@ Code commits:
 - Tests authored: malformed allocation rejection in `legacy_root_parameter_builder_appends_remap_srv_and_three_typed_tables`. Tests executed: none; no Rust build/test environment was run. No CI, Windows build, title launch, or GPU validation was performed.
 - This hardening does not make the legacy path available through the normal `Pending` worker/cache. The generation-specific constructor still requires caller-supplied semantic descriptor contracts and a live `HostHeap`; dynamic samplers and mesh-stage fallback remain unsupported, and the automatic adapter path still fails closed for Legacy.
 - Commit: [`1e4c6e6`](https://github.com/ManOfWonders/BrokeBoys/commit/1e4c6e68d4865383335c6d346019653338385e15).
+
+
+### Legacy source-heap snapshot identity and revision tags (2026-12-08)
+
+- Added a per-host-view-heap identity and monotonic logical-descriptor revision to the coherent legacy snapshot callback. The snapshot callback captures both while the existing all-slot write barrier is held, alongside the typed descriptor map, shapes, raw-twin metadata, and retained resource references.
+- `LegacyShaderGeneration` now carries the exact source heap identity and captured revision. This supplies the essential identity component for a future generation-aware pipeline cache and prevents callers from treating generations built from different title heaps as interchangeable.
+- The revision advances whenever the legacy descriptor sidecar is updated, including typed-null transitions and raw-twin contract changes. The ordinary resource-only generation builder accepts but intentionally ignores the additional snapshot key.
+- Files changed: `crates/victory-gpu/src/descriptor/host.rs`.
+- Tests authored: none in this change; existing descriptor planner and snapshot validation tests remain the relevant coverage. Tests executed: none. No Rust build, CI, Windows launch, or GPU validation was performed.
+- Limitations: this adds cache-key provenance, not the cache itself. The normal `Pending` worker still does not select the exact heap for each draw, generation invalidation/rebuild is not wired, heterogeneous shape inference and dynamic samplers remain unsupported, and Legacy remains fail-closed. Heap identity/revision tags must not be interpreted as proof that a legacy pipeline is tester-ready.
+- Commits: code `7e30da9` and callback compatibility fix `42faa15`.
