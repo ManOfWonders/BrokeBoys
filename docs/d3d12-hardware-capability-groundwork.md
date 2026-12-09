@@ -927,3 +927,13 @@ Code commits:
 - Files inspected: `.github/workflows/ci.yml`, `crates/victory-gpu/src/pipeline/make.rs`, `crates/victory-gpu/src/draw.rs`, `crates/victory-gpu/src/descriptor/host.rs`, `crates/victory-gpu/src/descriptor/legacy.rs`, and `crates/victory-shader/src/emit/lower.rs`.
 - Tests authored: none in this audit. Tests executed: none locally. A branch push will trigger the repository's existing Windows CI; results must be checked before claiming a pass.
 - Status: this confirms the automated validation gate, not completion of legacy worker scheduling, heterogeneous descriptor inference, dynamic sampler binding, title-table/raw-address migration, or mesh fallback. Legacy remains unsupported and not tester-ready.
+
+
+### Preserve descriptor-consuming instruction semantics (2026-12-08)
+
+- Extended shader-lowering provenance for each dynamic descriptor use with the consuming instruction family: image versus buffer.
+- The classification is taken from the actual instruction at the recorded IR site. Uses that do not resolve to a recognized image/buffer instruction are rejected rather than assigned a guessed family.
+- Carried this field into the host-facing shader metadata without changing the existing DXIL operation signature or deduplicated operation IDs.
+- This is an intermediate semantic constraint, not full heterogeneous-shape support: image/buffer family does not determine texture dimension, array/mip layout, format, or structured/raw stride. The host must still resolve those from the exact live descriptor snapshot and reject any operation whose candidate set is ambiguous or incompatible.
+- Tests authored: none. Tests executed: none. No local build, Windows CI, runtime launch, or GPU validation was performed.
+- Status: semantic provenance groundwork committed; Legacy remains fail-closed and is not tester-ready.
