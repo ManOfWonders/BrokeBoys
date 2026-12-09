@@ -693,3 +693,11 @@ These are blockers, not completed work. The existing original pipeline remains u
 - Added `legacy_binding_requires_root_plan_and_excludes_unmigrated_heaps` for the binding gate.
 - Tests authored: the legacy draw-binding precondition regression test. Tests executed: none. No Rust build, Windows command-list validation, runtime launch, or GPU test was run.
 - Limitation: the normal `Pending` pipeline factory still creates only Original pipelines and does not yet build or cache a generation from live heap-operation shape contracts. This change wires the command-list half for a correctly constructed generation; it does not activate `VICTORY_D3D12_PATH=legacy`. Dynamic samplers, title-table migration, raw view-address/stride remapping, generation-keyed pipeline caching, and mesh fallback remain outstanding. Legacy is not tester-ready.
+
+### Exact shader-provenance validation for legacy pipeline generations (2026-12-08)
+
+- `crates/victory-gpu/src/pipeline/host.rs`: before a generation-specific PSO is created, each stage's second-pass translation is now compared against the exact pipeline-wide operation signatures and source trees captured by that generation. The check restores stage-local operation indices from the pipeline's rebased ranges and compares the complete source records, not just operation counts.
+- This rejects a stale or mismatched generation even when its stage count and operation signatures happen to look compatible. The PSO can no longer silently pair remap words with a different shader's descriptor-source provenance.
+- Added `legacy_stage_inventory_requires_exact_signatures_and_provenance`, covering a valid rebased stage and mismatched operation/source records.
+- Tests authored: exact stage-provenance regression test. Tests executed: none. No Rust build, Windows root-signature/PSO creation, runtime launch, or GPU validation was run.
+- Limitation: this validates a generation supplied to the generation-specific constructor; the normal `Pending` factory still does not construct/cache generations from live descriptor heaps. Descriptor-shape contracts, generation-keyed caching, dynamic samplers, title-table migration, raw view-address/stride remapping, and mesh fallback remain outstanding. Legacy remains disabled and not tester-ready.
