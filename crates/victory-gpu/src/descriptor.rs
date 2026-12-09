@@ -887,6 +887,25 @@ pub(crate) fn with_view_host_heap<T>(heap: usize, f: impl FnOnce(&host::HostHeap
     Some(f(title_heap.host()?))
 }
 
+/// Resolves the exact registered title sampler heap and runs `f` with its
+/// host mirror. The registry read lock keeps the title heap alive throughout
+/// the callback; this never substitutes another sampler heap by size.
+#[cfg(windows)]
+pub(crate) fn with_sampler_host_heap<T>(
+    heap: usize,
+    f: impl FnOnce(&host::HostHeap) -> T,
+) -> Option<T> {
+    let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+    let (_, _, at) = heaps.iter().find(|&&(_, _, registered)| registered == heap)?;
+    // SAFETY: the registry read lock prevents Heap::drop from unregistering
+    // or freeing this title heap until the callback returns.
+    let title_heap = unsafe { &*(*at as *const Heap) };
+    if !title_heap.samplers() {
+        return None;
+    }
+    Some(f(title_heap.host()?))
+}
+
 /// Runs `f` with the host heap of the title's largest view heap, if there is
 /// one (nothing is waited for).
 #[cfg(windows)]
