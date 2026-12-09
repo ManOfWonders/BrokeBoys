@@ -3860,6 +3860,94 @@ impl HostHeap {
         ))
     }
 
+    /// Runs a callback with a coherent pair of resource and sampler
+    /// descriptor snapshots. Both title-slot write barriers remain held for
+    /// the entire callback, and the lock order is always resource heap then
+    /// sampler heap, followed by each heap's sidecars in the same order used
+    /// by `with_legacy_source`. The heaps must be distinct and have the
+    /// expected descriptor classes. Descriptor copies and resource holds for
+    /// both generations must be completed before the callback returns.
+    #[allow(dead_code)]
+    pub(crate) fn with_legacy_resource_sampler_sources<R>(
+        resource_heap: &Self,
+        sampler_heap: &Self,
+        build: impl FnOnce(
+            &ID3D12DescriptorHeap, D3D12_CPU_DESCRIPTOR_HANDLE, u32, Option<u32>,
+            &super::legacy::LegacyDescriptorMap,
+            &[Option<super::legacy::LegacyDescriptorShape>],
+            &[Option<super::legacy::LegacyDescriptorShape>],
+            Vec<ID3D12Resource>, usize, u64,
+            &ID3D12DescriptorHeap, D3D12_CPU_DESCRIPTOR_HANDLE, u32, Option<u32>,
+            &super::legacy::LegacyDescriptorMap,
+            &[Option<super::legacy::LegacyDescriptorShape>],
+            &[Option<super::legacy::LegacyDescriptorShape>],
+            Vec<ID3D12Resource>, usize, u64,
+        ) -> R,
+    ) -> Option<R> {
+        if std::ptr::eq(resource_heap, sampler_heap)
+            || resource_heap.sampler
+            || !sampler_heap.sampler
+        {
+            return None;
+        }
+
+        // Fixed semantic lock order: resource heap first, sampler heap second.
+        // No writer acquires locks from both heaps, so this excludes updates
+        // to either source while avoiding cross-heap lock-order inversions.
+        let _resource_slots = resource_heap.made.lock_all();
+        let _sampler_slots = sampler_heap.made.lock_all();
+
+        let resource_source = resource_heap.legacy_source.as_ref()?;
+        let resource_cpu = resource_heap.legacy_source_cpu?;
+        let sampler_source = sampler_heap.legacy_source.as_ref()?;
+        let sampler_cpu = sampler_heap.legacy_source_cpu?;
+
+        let resource_kinds = resource_heap.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let resource_twins: Vec<bool> = resource_heap.twins.iter().take(resource_heap.count as usize)
+            .map(|made| made.load(std::sync::atomic::Ordering::Acquire)).collect();
+        let resource_map = super::legacy::LegacyDescriptorMap::new_with_raw_twins(&resource_kinds, &resource_twins);
+        let resource_shapes = resource_heap.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let resource_raw_shapes = resource_heap.legacy_raw_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let resource_holds = resource_heap.kept.iter().take(resource_heap.count as usize)
+            .filter_map(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).clone()).collect();
+        let resource_id = std::ptr::from_ref(resource_heap) as usize;
+        let resource_revision = resource_heap.legacy_revision.load(std::sync::atomic::Ordering::Acquire);
+
+        let sampler_kinds = sampler_heap.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let sampler_twins: Vec<bool> = sampler_heap.twins.iter().take(sampler_heap.count as usize)
+            .map(|made| made.load(std::sync::atomic::Ordering::Acquire)).collect();
+        let sampler_map = super::legacy::LegacyDescriptorMap::new_with_raw_twins(&sampler_kinds, &sampler_twins);
+        let sampler_shapes = sampler_heap.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let sampler_raw_shapes = sampler_heap.legacy_raw_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let sampler_holds = sampler_heap.kept.iter().take(sampler_heap.count as usize)
+            .filter_map(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).clone()).collect();
+        let sampler_id = std::ptr::from_ref(sampler_heap) as usize;
+        let sampler_revision = sampler_heap.legacy_revision.load(std::sync::atomic::Ordering::Acquire);
+
+        Some(build(
+            resource_source,
+            D3D12_CPU_DESCRIPTOR_HANDLE { ptr: resource_cpu },
+            resource_heap.legacy_source_count,
+            (resource_heap.raw != 0).then_some(resource_heap.raw),
+            &resource_map,
+            &resource_shapes,
+            &resource_raw_shapes,
+            resource_holds,
+            resource_id,
+            resource_revision,
+            sampler_source,
+            D3D12_CPU_DESCRIPTOR_HANDLE { ptr: sampler_cpu },
+            sampler_heap.legacy_source_count,
+            (sampler_heap.raw != 0).then_some(sampler_heap.raw),
+            &sampler_map,
+            &sampler_shapes,
+            &sampler_raw_shapes,
+            sampler_holds,
+            sampler_id,
+            sampler_revision,
+        ))
+    }
+
     /// Builds the first real shader-visible legacy heap generation: the
     /// sampler heap. The source mirror and all title-slot write stripes remain
     /// locked until every descriptor has been copied and resource holds cloned.
