@@ -3860,6 +3860,37 @@ impl HostHeap {
         ))
     }
 
+    /// Revalidates both source heap identities and revisions together
+    /// before a paired generation is published or accepted from cache.
+    #[allow(dead_code)]
+    pub(crate) fn legacy_resource_sampler_revisions_current(
+        resource_heap: &Self,
+        sampler_heap: &Self,
+        resource_heap_id: usize,
+        resource_revision: u64,
+        sampler_heap_id: usize,
+        sampler_revision: u64,
+    ) -> bool {
+        if std::ptr::eq(resource_heap, sampler_heap)
+            || resource_heap.sampler
+            || !sampler_heap.sampler
+        {
+            return false;
+        }
+        let _resource_slots = resource_heap.made.lock_all();
+        let _sampler_slots = sampler_heap.made.lock_all();
+        let _resource_kinds = resource_heap.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let _resource_shapes = resource_heap.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let _resource_raw_shapes = resource_heap.legacy_raw_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let _sampler_kinds = sampler_heap.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let _sampler_shapes = sampler_heap.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let _sampler_raw_shapes = sampler_heap.legacy_raw_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        std::ptr::from_ref(resource_heap) as usize == resource_heap_id
+            && std::ptr::from_ref(sampler_heap) as usize == sampler_heap_id
+            && resource_heap.legacy_revision.load(std::sync::atomic::Ordering::Acquire) == resource_revision
+            && sampler_heap.legacy_revision.load(std::sync::atomic::Ordering::Acquire) == sampler_revision
+    }
+
     /// Runs a callback with a coherent pair of resource and sampler
     /// descriptor snapshots. Both title-slot write barriers remain held for
     /// the entire callback, and the lock order is always resource heap then
