@@ -7,6 +7,8 @@
   <a href="https://manofwonders.github.io/BrokeBoys-Web/"><strong>🌐 VISIT MY WEBSITE</strong></a>
 </p>
 
+**🚧 EARLY-ACCESS TESTER PREVIEW:** [Release notes, changes, setup instructions, disclaimers, and tester reporting guide](docs/early-access-tester-release.md). This is a source preview, not a certified binary release; Legacy D3D12 is unfinished and unsupported.
+
 **🧪 Tester readiness:** Read the [Tester Readiness and Field Report](docs/tester-readiness.md) before attempting a test build. Legacy D3D12 remains unavailable until implementation and validation gates pass.
 
 <p align="center">
