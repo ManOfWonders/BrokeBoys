@@ -47,6 +47,14 @@ Added a Windows-only `Pending::make_legacy_generation_pipeline_for_title_heap` e
 
 This is **not yet normal pipeline-worker queue integration**: the queue still schedules ordinary `Pending` builds, and no caller currently enqueues this legacy-specific work item. Semantic contract discovery, dynamic sampler migration, title descriptor-table migration, raw address/stride remapping, path selection, and submission-safe binding remain blockers. No tests or Windows build were run for this change.
 
+
+### README website header link (2026-12-08)
+
+- Replaced the plain-text website heading and stray closing paragraph in the root `README.md` with a centered, clickable bold link to https://manofwonders.github.io/BrokeBoys-Web/.
+- The existing centered Recent Developments link and project image remain unchanged.
+- Tests: documentation-only change; no build or test run required. The README markup was verified by re-fetching the committed file.
+- Commit: `79df68e64a2139fa5ba706ebc0e2eee33a558e43`.
+
 ## Additional implementation checkpoints
 
 ### Automatic adapter selection validation (2026-12-04)
