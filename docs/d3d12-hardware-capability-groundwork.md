@@ -1212,3 +1212,12 @@ Code commits:
 - The helper also rejects missing sampler source identity/revision, an aliased source heap, a missing sampler remap GPU address, and a sampler table count that differs from the sampler heap's actual descriptor count.
 - This closes a caller-side validation gap between the previously added stage binding bridge and the low-level paired command-list binders. It does **not** build the two heaps from one snapshot or wire the path into active pipeline creation; those remain the next integration tasks.
 - Dynamic sampler operations remain disabled in the active renderer. No Rust build, tests, Windows runtime, or GPU validation was performed.
+
+
+## 2026-12-09 — Sampler generation tied to the resource snapshot
+
+- Added `HostHeap::build_legacy_sampler_generation_for_resource`. It uses the paired resource/sampler snapshot helper and refuses to build unless the already-created resource shader generation still matches the resource heap identity and revision captured under both heaps' write barriers.
+- The sampler descriptor copies, dense sampler remap upload, and resource holds are completed while both source heaps remain write-locked. The resulting sampler generation records `paired_resource_source` from that exact snapshot, allowing the pair-validated stage-binding helper and command-list binders to accept it.
+- This is a guarded two-step construction: the resource generation must be built first, and if its source heap changes before the paired sampler snapshot, sampler construction rejects. The resource heap is not recopied here; matching identity plus unchanged revision proves it still represents the captured resource snapshot.
+- The older standalone sampler builder remains unpaired and is rejected by paired binders. Dynamic samplers are still not enabled in the active pipeline path; root-signature and pipeline construction integration remain outstanding.
+- Verification was source read-back only. No Rust build, tests, Windows runtime, or GPU validation was performed.
