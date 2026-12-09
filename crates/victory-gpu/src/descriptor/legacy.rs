@@ -27,6 +27,19 @@ impl DescriptorKind {
             Self::Sampler => 3,
         }
     }
+
+    /// Maps the resource-class encoding retained from DXIL createHandle props
+    /// to the corresponding title descriptor class. This deliberately maps
+    /// only the three encodings already supported by the legacy root-table
+    /// emitter; unknown encodings (including sampler operations) fail closed.
+    pub(crate) const fn from_dxil_resource_props(props: u32) -> Option<Self> {
+        match props {
+            13 => Some(Self::Cbv),
+            11 => Some(Self::Srv),
+            0x100B => Some(Self::Uav),
+            _ => None,
+        }
+    }
 }
 
 /// Classifies the title's logical view record for a typed legacy range.
