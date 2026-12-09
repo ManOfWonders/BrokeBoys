@@ -759,3 +759,12 @@ Code commits:
 - Tests authored: root-plan structural validation cases. Tests executed: none; no Rust build or test run was available in this session. No Windows build, runtime launch, or GPU validation was performed.
 - This is a defensive binding-contract fix only. It does not connect the legacy generation to the normal pipeline worker/cache or command recorder, add dynamic sampler translation, solve heterogeneous descriptor-shape inference, or enable the Legacy path. Legacy remains unsupported and not tester-ready.
 - Commits: [`4f03836`](https://github.com/ManOfWonders/BrokeBoys/commit/4f038369f48262424fa8f9b56068114652a5a1f1), [`619db40`](https://github.com/ManOfWonders/BrokeBoys/commit/619db404a5145ca03d069561ef669cc41b301489).
+
+### Root-signature allocation preflight hardening (2026-12-08)
+
+- The native legacy root-signature builder now calls the shared `LegacyRootParameterPlan::is_well_formed()` validator before appending any root parameters. This closes a gap where the descriptor bind helpers rejected malformed plans but the root-signature construction helper only compared the declared count and DWORD cost.
+- Added regression coverage proving the builder rejects aliased table indices and a truncated parameter count before mutating the root-parameter/range vectors.
+- Files changed: `crates/victory-gpu/src/pipeline/host.rs`.
+- Tests authored: malformed allocation rejection in `legacy_root_parameter_builder_appends_remap_srv_and_three_typed_tables`. Tests executed: none; no Rust build/test environment was run. No CI, Windows build, title launch, or GPU validation was performed.
+- This hardening does not make the legacy path available through the normal `Pending` worker/cache. The generation-specific constructor still requires caller-supplied semantic descriptor contracts and a live `HostHeap`; dynamic samplers and mesh-stage fallback remain unsupported, and the automatic adapter path still fails closed for Legacy.
+- Commit: [`1e4c6e6`](https://github.com/ManOfWonders/BrokeBoys/commit/1e4c6e68d4865383335c6d346019653338385e15).
