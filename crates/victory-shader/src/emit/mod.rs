@@ -457,8 +457,8 @@ impl LegacyShaderBindings {
             (0, None, None) if self.sampler_operations.is_empty() => {}
             (n, Some((register, space)), Some(table))
                 if n > 0
-                    && register.checked_add(0).is_some()
                     && space != self.remap_space
+                    && self.tables.iter().all(|resource| resource.space != space)
                     && table.count > 0
                     && table.register.checked_add(table.count - 1).is_some()
                     && table.space != space
@@ -1305,6 +1305,63 @@ mod tests {
     use super::bitcode::Attr;
     use super::lower::LOOP_LIMIT;
     use super::parse_loop_limit;
+
+    #[test]
+    fn legacy_shader_bindings_validate_resource_and_sampler_heaps_separately() {
+        use super::{
+            HostHeapOperation, LegacyDescriptorBinding, LegacyDescriptorTable,
+            LegacySamplerDescriptorBinding, LegacyShaderBindings,
+        };
+        let operations = [
+            HostHeapOperation {
+                sampler: false, nonuniform: true, bounded: false, props: (11, 0),
+            },
+            HostHeapOperation {
+                sampler: true, nonuniform: true, bounded: false, props: (14, 0),
+            },
+        ];
+        let bindings = LegacyShaderBindings {
+            source_count: 4,
+            remap_register: 0,
+            remap_space: 5,
+            tables: [
+                LegacyDescriptorTable { register: 0, count: 4, space: 2 },
+                LegacyDescriptorTable { register: 0, count: 4, space: 3 },
+                LegacyDescriptorTable { register: 0, count: 4, space: 4 },
+            ],
+            operations: vec![LegacyDescriptorBinding {
+                operation_index: 0,
+                word_offset: 0,
+                table_register: 0,
+                table_count: 4,
+                typed_null_index: 0,
+                table_space: 3,
+                resource_class: 1,
+            }],
+            sampler_remap: Some((1, 6)),
+            sampler_table: Some(LegacyDescriptorTable { register: 0, count: 8, space: 7 }),
+            sampler_operations: vec![LegacySamplerDescriptorBinding {
+                operation_index: 1,
+                word_offset: 0,
+                table_register: 0,
+                table_count: 8,
+                table_space: 7,
+            }],
+        };
+        assert!(bindings.is_well_formed(&operations));
+
+        let mut wrong_space = bindings.clone();
+        wrong_space.sampler_remap = Some((1, 3));
+        assert!(!wrong_space.is_well_formed(&operations));
+
+        let mut wrong_operation = bindings.clone();
+        wrong_operation.sampler_operations[0].operation_index = 0;
+        assert!(!wrong_operation.is_well_formed(&operations));
+
+        let mut out_of_bounds = bindings;
+        out_of_bounds.sampler_operations[0].word_offset = u32::MAX;
+        assert!(!out_of_bounds.is_well_formed(&operations));
+    }
 
     /// The LLVM text `dxc -dumpbin` prints for a DXIL container, when dxc
     /// is installed.
