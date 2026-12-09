@@ -1318,3 +1318,11 @@ Code commits:
 - The validator checks that every pipeline-global operation appears exactly once, resource and sampler local indices are mutually exclusive and sequential, reverse ID lists agree with those indices, and per-stage lists match the original stage ranges.
 - Added negative unit-test cases for a corrupted sampler local index, altered stage membership, and a reordered reverse map. These tests are authored but have not been executed in this environment.
 - This is still a checked metadata bridge, not mixed descriptor-generation integration. Dynamic sampler operations remain unsupported by the active Legacy pipeline path; no build, test suite, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-09 — Stage-local compact namespace projection
+
+- Commit: `98951c3f15e1629046d6c304727487d692b978d5` — added `LegacyPipelineHeapOperationPartition::stage_local_namespace_ids`.
+- The helper projects one stage's pipeline-global resource and sampler operation IDs through the validated forward maps and returns compact namespace-local indices in the original per-namespace stage order. It returns `None` for an invalid stage or an unmapped operation.
+- Extended the partition unit test to assert the compact resource/sampler indices for both stages and reject an out-of-range stage index.
+- This gives generation-planning consumers a direct stage-local bridge without renumbering the shader's original stage-local operation sequence. It does not yet construct or bind a mixed generation. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
