@@ -1,5 +1,14 @@
 # Recent Developments
 
+### Stage-local sampler binding-plan bridge (2026-12-09)
+
+- Added `LegacyPipelineHeapOperations::shader_bindings_for_stage_with_sampler` to construct stage-local resource and sampler operation records from the same pipeline-wide checked plan. Sampler operation IDs are rebased to stage-local indices while their dense remap offsets remain tied to the pipeline-wide sampler map; resource operations retain their existing typed-table mapping.
+- The sampler remap root-SRV and sampler table are explicit inputs. A stage containing sampler operations cannot produce a valid binding contract unless both are supplied, and the final shader binding contract still performs its complete operation-coverage and register-space checks.
+- The existing resource-only method remains fail-closed by forwarding no sampler metadata. This is a planning bridge only: no current generation owns a sampler heap/remap alongside the resource generation, the pipeline builder still rejects dynamic samplers, and root-signature creation, dual-heap command binding, and submission-safe sampler retention remain incomplete.
+- No tests or builds were run. No Windows CI, DXIL validation, runtime launch, or GPU validation was performed.
+- Code commit: `ce3bc64`.
+
+
 This is the project's central development log. It records the technical history and, going forward, every meaningful code change, implementation added, test authored or run, documentation change, and verification result. Entries distinguish source-level work from builds, tests, and real-hardware validation; an implementation is never described as complete merely because its scaffolding exists. The main README provides the project overview, a prominent link to this log, getting-started and launch information, credits, and license.
 
 **Status note:** the Legacy renderer remains unfinished and unsupported unless a later entry explicitly records a verified change. Source-level groundwork is not proof of Windows build or hardware compatibility.
