@@ -723,3 +723,10 @@ Code commit: `13d811a66b3b8613ca32c9672f0f48e610acc77c`.
 - Limitation: this is an explicit construction bridge, not yet the normal worker-factory path. Adapter/path selection, sound automatic contract discovery, generation-keyed cache/invalidation, sampler migration, title-table migration, raw view-address/stride remapping, and mesh fallback remain incomplete. Legacy remains disabled and is not tester-ready.
 
 Code commit: `8cfffb6b1014fc65657e3140019264a2f43c5cbe`.
+
+
+### Legacy planning module visibility for pipeline integration (2026-12-08)
+
+- `crates/victory-gpu/src/descriptor.rs`: changed the legacy planning module to crate visibility so the pipeline factory can name its operation-signature and remap-contract types. This is required for the new Pending-to-generation bridge and the existing cross-module inventory integration.
+- Tests authored: none. Tests executed: none. No Rust build was available in this work session, so compile validation of the visibility correction and bridge remains outstanding.
+- Code commit: `708aee014504e351c33940f2ff06bf63571a7694`.
