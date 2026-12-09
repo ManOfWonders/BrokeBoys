@@ -216,6 +216,10 @@ pub(crate) struct LegacySamplerGeneration {
     pub(crate) source_heap_id: usize,
     /// Revision of the title sampler heap captured under its write barrier.
     pub(crate) source_revision: u64,
+    /// Resource heap identity/revision captured in the same paired snapshot.
+    /// None means this sampler generation was built independently and must
+    /// never be combined with a resource generation by the paired binder.
+    pub(crate) paired_resource_source: Option<(usize, u64)>,
     pub(crate) heap: ID3D12DescriptorHeap,
     pub(crate) gpu: D3D12_GPU_DESCRIPTOR_HANDLE,
     /// Exact descriptor count in the shader-visible sampler heap.
@@ -373,6 +377,7 @@ pub(crate) fn bind_legacy_graphics_with_sampler(
         || sampler.source_heap_id == 0
         || sampler.source_revision == 0
         || sampler.source_heap_id == generation.source_heap_id
+        || sampler.paired_resource_source != Some((generation.source_heap_id, generation.source_revision))
     {
         return None;
     }
@@ -425,6 +430,7 @@ pub(crate) fn bind_legacy_compute_with_sampler(
         || sampler.source_heap_id == 0
         || sampler.source_revision == 0
         || sampler.source_heap_id == generation.source_heap_id
+        || sampler.paired_resource_source != Some((generation.source_heap_id, generation.source_revision))
     {
         return None;
     }
@@ -4211,6 +4217,7 @@ impl HostHeap {
             Some(LegacySamplerGeneration {
                 source_heap_id,
                 source_revision,
+                paired_resource_source: None,
                 heap,
                 gpu: destination_gpu,
                 count,
