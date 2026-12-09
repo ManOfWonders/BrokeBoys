@@ -2914,7 +2914,20 @@ impl State {
             }
             return;
         }
-        let Some(p) = self.host_pipeline() else {
+        let Some(pending) = self.pending.clone() else {
+            once!(
+                pipeline = format_args!("{:#x}", self.pipeline),
+                "a dispatch without a host pipeline dropped"
+            );
+            DROPPED.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            {
+                crate::pipeline::note_drop(self.pipeline as This);
+                self.list_dropped_roots([x, y, z]);
+            }
+            return;
+        };
+        let Some(p) = crate::pipeline::ready_pending(&pending) else {
             once!(
                 pipeline = format_args!("{:#x}", self.pipeline),
                 "a dispatch without a host pipeline dropped"
