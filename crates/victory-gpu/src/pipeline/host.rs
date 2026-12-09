@@ -1412,6 +1412,98 @@ fn append_legacy_root_parameters(
     Some(())
 }
 
+/// Appends the separate sampler remap root SRV and sampler descriptor
+/// table. The caller must reserve these after the resource root parameters and
+/// include their DWORD cost in the final root-signature budget.
+#[allow(dead_code)]
+fn append_legacy_sampler_root_parameters(
+    params: &mut Vec<D3D12_ROOT_PARAMETER1>,
+    ranges: &mut Vec<Box<D3D12_DESCRIPTOR_RANGE1>>,
+    bindings: &victory_shader::emit::LegacyShaderBindings,
+    allocation: crate::descriptor::legacy::LegacySamplerRootParameterPlan,
+    visibility: D3D12_SHADER_VISIBILITY,
+) -> Option<()> {
+    let (register, space) = bindings.sampler_remap?;
+    let table = bindings.sampler_table?;
+    if bindings.sampler_operations.is_empty()
+        || !allocation.is_well_formed()
+        || u32::try_from(params.len()).ok()? != allocation.remap_root_srv
+        || table.count == 0
+        || table.register.checked_add(table.count - 1).is_none()
+        || space == bindings.remap_space
+        || bindings.tables.iter().any(|resource| resource.space == space || resource.space == table.space)
+        || table.space == bindings.remap_space
+    {
+        return None;
+    }
+    // A sampler root SRV and sampler range must not alias existing params or
+    // the already-appended resource remap/table namespace.
+    if params.iter().any(|parameter| {
+        (parameter.ParameterType == D3D12_ROOT_PARAMETER_TYPE_SRV
+            && unsafe {
+                parameter.Anonymous.Descriptor.ShaderRegister == register
+                    && parameter.Anonymous.Descriptor.RegisterSpace == space
+            })
+            || legacy_range_overlaps_root_parameter(
+                &D3D12_DESCRIPTOR_RANGE1 {
+                    RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,
+                    NumDescriptors: table.count,
+                    BaseShaderRegister: table.register,
+                    RegisterSpace: table.space,
+                    ..Default::default()
+                },
+                parameter,
+            )
+    }) {
+        return None;
+    }
+    let sampler_range = D3D12_DESCRIPTOR_RANGE1 {
+        RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,
+        NumDescriptors: table.count,
+        BaseShaderRegister: table.register,
+        RegisterSpace: table.space,
+        ..Default::default()
+    };
+    if params.iter().any(|parameter| legacy_range_overlaps_root_parameter(&sampler_range, parameter)) {
+        return None;
+    }
+    params.push(D3D12_ROOT_PARAMETER1 {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                ShaderRegister: register,
+                RegisterSpace: space,
+                Flags: D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE,
+            },
+        },
+        ShaderVisibility: visibility,
+    });
+    if u32::try_from(params.len()).ok()? != allocation.sampler_table {
+        return None;
+    }
+    ranges.push(Box::new(D3D12_DESCRIPTOR_RANGE1 {
+        RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER,
+        NumDescriptors: table.count,
+        BaseShaderRegister: table.register,
+        RegisterSpace: table.space,
+        Flags: D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE
+            | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE,
+        OffsetInDescriptorsFromTableStart: 0,
+    }));
+    let range: *const D3D12_DESCRIPTOR_RANGE1 = &**ranges.last()?;
+    params.push(D3D12_ROOT_PARAMETER1 {
+        ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+        Anonymous: D3D12_ROOT_PARAMETER1_0 {
+            DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE1 {
+                NumDescriptorRanges: 1,
+                pDescriptorRanges: range,
+            },
+        },
+        ShaderVisibility: visibility,
+    });
+    Some(())
+}
+
 /// Computes the D3D12 root-signature DWORD cost for the parameters
 /// already emitted by the original pipeline builder.
 fn root_parameter_dword_cost(params: &[D3D12_ROOT_PARAMETER1]) -> Option<u32> {
