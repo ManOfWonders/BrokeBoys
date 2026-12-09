@@ -9,7 +9,7 @@ This guide is the field-test contract for the first controlled BrokeBoys test bu
 - Source-level descriptor planning, source provenance, cache preservation, root-signature validation, and memory-residency changes are in progress.
 - The current original SM 6.6 renderer remains the only intended runtime path.
 - `-D3D12Path Auto` or `-D3D12Path Original` may be used only with a build that has passed the Windows CI and build gates below.
-- `-D3D12Path Legacy` is **not implemented**. It must remain disabled and is not a tester option.
+- `-D3D12Path Legacy` is **not implemented as a supported renderer**. It must remain disabled and is not a tester option. The internal `VICTORY_D3D12_RENDERER=legacy` switch only exercises experimental draw-time variant construction on a device that already passes the Original SM 6.6 gate; it is not an older-GPU test path.
 - A passing CI build is not proof of in-game compatibility. Hardware testing is still required.
 
 ## 2. Release gates before inviting external testers
