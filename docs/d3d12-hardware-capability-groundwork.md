@@ -779,3 +779,12 @@ Code commits:
 - Tests authored: none in this change; existing descriptor planner and snapshot validation tests remain the relevant coverage. Tests executed: none. No Rust build, CI, Windows launch, or GPU validation was performed.
 - Limitations: this adds cache-key provenance, not the cache itself. The normal `Pending` worker still does not select the exact heap for each draw, generation invalidation/rebuild is not wired, heterogeneous shape inference and dynamic samplers remain unsupported, and Legacy remains fail-closed. Heap identity/revision tags must not be interpreted as proof that a legacy pipeline is tester-ready.
 - Commits: code `7e30da9` and callback compatibility fix `42faa15`.
+
+
+### Snapshot revision lock-order correction (2026-12-08)
+
+- Tightened the snapshot revision protocol: all three legacy metadata sidecars are now held together until after the revision counter advances. Snapshot creation acquires those same sidecar locks in the same order before reading the revision. This covers metadata updates that do not pass through a Made stripe and prevents a revision value from being observed separately from the sidecar update it represents.
+- File changed: `crates/victory-gpu/src/descriptor/host.rs`.
+- Tests authored: none. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
+- This is a consistency correction to the snapshot provenance work, not the missing worker/cache integration. Legacy remains fail-closed.
+- Commit: `7c51390`.
