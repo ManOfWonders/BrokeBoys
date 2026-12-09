@@ -328,13 +328,16 @@ impl LegacyShaderGeneration {
         sampler_remap_space: u32,
         sampler_table: victory_shader::emit::LegacyDescriptorTable,
     ) -> Option<victory_shader::emit::LegacyShaderBindings> {
-        if sampler.source_heap_id == 0
-            || sampler.source_revision == 0
-            || sampler.source_heap_id == self.source_heap_id
-            || sampler.paired_resource_source != Some((self.source_heap_id, self.source_revision))
-            || sampler.remap_gpu == 0
-            || sampler_table.count != sampler.count
-        {
+        if !super::legacy::legacy_sampler_pair_is_well_formed(
+            self.source_heap_id,
+            self.source_revision,
+            sampler.source_heap_id,
+            sampler.source_revision,
+            sampler.paired_resource_source,
+            sampler.remap_gpu,
+            sampler.count,
+            sampler_table.count,
+        ) {
             return None;
         }
         self.stage_bindings_with_sampler(
@@ -404,14 +407,16 @@ pub(crate) fn bind_legacy_graphics_with_sampler(
     if table.count == 0 || table.count > 2048 || table.register.checked_add(table.count - 1).is_none() {
         return None;
     }
-    if table.count != sampler.count
-        || generation.remap.source_count != sampler_bindings.source_count
-        // Keep source identity available for the future unified snapshot
-        // validator; independently captured heaps are not yet proven paired.
-        || sampler.source_heap_id == 0
-        || sampler.source_revision == 0
-        || sampler.source_heap_id == generation.source_heap_id
-        || sampler.paired_resource_source != Some((generation.source_heap_id, generation.source_revision))
+    if !super::legacy::legacy_sampler_pair_is_well_formed(
+        generation.source_heap_id,
+        generation.source_revision,
+        sampler.source_heap_id,
+        sampler.source_revision,
+        sampler.paired_resource_source,
+        sampler.remap_gpu,
+        sampler.count,
+        table.count,
+    ) || generation.remap.source_count != sampler_bindings.source_count
     {
         return None;
     }
@@ -457,14 +462,16 @@ pub(crate) fn bind_legacy_compute_with_sampler(
     if table.count == 0 || table.count > 2048 || table.register.checked_add(table.count - 1).is_none() {
         return None;
     }
-    if table.count != sampler.count
-        || generation.remap.source_count != sampler_bindings.source_count
-        // Keep source identity available for the future unified snapshot
-        // validator; independently captured heaps are not yet proven paired.
-        || sampler.source_heap_id == 0
-        || sampler.source_revision == 0
-        || sampler.source_heap_id == generation.source_heap_id
-        || sampler.paired_resource_source != Some((generation.source_heap_id, generation.source_revision))
+    if !super::legacy::legacy_sampler_pair_is_well_formed(
+        generation.source_heap_id,
+        generation.source_revision,
+        sampler.source_heap_id,
+        sampler.source_revision,
+        sampler.paired_resource_source,
+        sampler.remap_gpu,
+        sampler.count,
+        table.count,
+    ) || generation.remap.source_count != sampler_bindings.source_count
     {
         return None;
     }
