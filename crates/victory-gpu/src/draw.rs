@@ -1497,10 +1497,10 @@ impl State {
         // descriptor heap is available on this State, so this is the point
         // where a future legacy request can be keyed correctly; until that
         // queue/selector exists, use only the ordinary ready pipeline.
-        let Some(pending) = self.pending.as_ref() else {
+        let Some(pending) = self.pending.clone() else {
             return false;
         };
-        let Some(p) = crate::pipeline::ready_pending(pending) else {
+        let Some(p) = crate::pipeline::ready_pending(&pending) else {
             return false;
         };
         if p.compute || p.mesh != mesh {
@@ -3382,7 +3382,8 @@ impl State {
                     }
                     // SAFETY: an open list with everything set.
                     unsafe { l6.DispatchMesh(x.min(65_535), 1, 1) };
-                    self.drew(list, self.host_pipeline());
+                    let pending = self.pending.clone();
+                    self.drew(list, pending.as_ref().and_then(crate::pipeline::ready_pending));
                     self.mesh_scissor(list, false);
                     DRAWN.fetch_add(1, Ordering::Relaxed);
                     true
@@ -3867,7 +3868,8 @@ impl State {
                 list.list
                     .DrawInstanced(count, instances, from, first_instance)
             };
-            self.drew(list, self.host_pipeline());
+            let pending = self.pending.clone();
+                    self.drew(list, pending.as_ref().and_then(crate::pipeline::ready_pending));
             DRAWN.fetch_add(1, Ordering::Relaxed);
         }
         if !ran {
@@ -3972,7 +3974,8 @@ impl State {
                 list.list
                     .DrawIndexedInstanced(indices, instances, first, base, first_instance)
             };
-            self.drew(list, self.host_pipeline());
+            let pending = self.pending.clone();
+                    self.drew(list, pending.as_ref().and_then(crate::pipeline::ready_pending));
             DRAWN.fetch_add(1, Ordering::Relaxed);
         }
         if !ran {
@@ -4084,7 +4087,12 @@ impl State {
         let why = |what: &str| crate::pipeline::note_why(format!("indirect kind {kind}: {what}"));
         #[cfg(not(feature = "diagnostics"))]
         let why = |_: &str| {};
-        let Some(p) = self.host_pipeline() else {
+        let Some(pending) = self.pending.clone() else {
+            #[cfg(feature = "diagnostics")]
+            crate::pipeline::note_drop(self.pipeline as This);
+            return false;
+        };
+        let Some(p) = crate::pipeline::ready_pending(&pending) else {
             #[cfg(feature = "diagnostics")]
             crate::pipeline::note_drop(self.pipeline as This);
             return false;
