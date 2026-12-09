@@ -248,7 +248,7 @@ fn require_supported_d3d12_path(path: D3D12Path) -> Result<(), String> {
         D3D12Path::Auto | D3D12Path::Original => Ok(()),
         D3D12Path::Legacy => Err(
             "VICTORY_D3D12_PATH=legacy was requested, but generation-specific pipelines are not connected to the runtime pipeline cache and draw/dispatch recorder. Legacy remains unsupported; use auto or original."
-n                .to_owned(),
+                .to_owned(),
         ),
     }
 }
