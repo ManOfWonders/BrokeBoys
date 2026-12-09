@@ -4,6 +4,14 @@ This is the project's central development log. It records the technical history 
 
 **Status note:** the Legacy renderer remains unfinished and unsupported unless a later entry explicitly records a verified change. Source-level groundwork is not proof of Windows build or hardware compatibility.
 
+### Separate sampler-operation planning groundwork (2026-12-09)
+
+- Added `LegacySamplerOperationPlan` in `crates/victory-gpu/src/descriptor/legacy.rs`. It carries the dense sampler-only source-slot words and a pipeline-operation-indexed offset vector; sampler operations point at the sampler map while resource operations are explicitly `None`.
+- Added structural validation and a unit test covering mixed resource/sampler operation inventories, shared sampler-map offsets, accidental resource-to-sampler association, and truncated source-slot maps.
+- This deliberately remains a CPU-side planning primitive. It is not wired into `LegacyShaderBindings`, DXIL sampler-handle rewriting, a sampler root descriptor table, simultaneous resource+sampler heap binding, or submission-retained sampler generations. Runtime dynamic sampler operations remain rejected.
+- Tests authored but not executed. No Rust build, Windows CI, DXIL validation, runtime launch, or GPU test was performed.
+- Code commits: `fb5e749`, `cf7a572`.
+
 ### Dense sampler remap upload groundwork (2026-12-09)
 
 - Added `LegacyDescriptorMap::sampler_operation_words`, which emits one class-local sampler descriptor index per original title source slot. Missing or non-sampler slots resolve to initialized sampler index zero.
