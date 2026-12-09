@@ -1195,3 +1195,11 @@ Code commits:
 - The bridge requires the resource remap register/space to match the generation's immutable shader contract and validates the supplied sampler table range before producing bindings.
 - This is a binding-contract bridge only. It does not create a unified resource/sampler snapshot, prove two separately built generations are paired, install the sampler root signature, or enable dynamic samplers in the active renderer. Dynamic sampler handling remains fail-closed.
 - Verification: source edit committed to `a-publier`; no Rust build, tests, Windows runtime, or GPU validation was run.
+
+
+## 2026-12-09 — Reject independently captured sampler heaps
+
+- Tightened both graphics and compute paired binders: a sampler generation must now carry the resource heap identity and revision from the exact same paired snapshot as the resource generation.
+- The existing standalone sampler-generation builder marks its result as unpaired. Such a generation is retained as a useful construction primitive, but the paired binders now reject it rather than accepting an unrelated sampler heap merely because its source heap ID differs.
+- This deliberately closes an unsafe acceptance gap; it does not yet add the paired generation builder. Dynamic sampler support remains disabled until that builder, root-signature integration, and active pipeline wiring are complete.
+- Verification: source and documentation commits were pushed; no Rust build, tests, Windows runtime, or GPU validation was run.
