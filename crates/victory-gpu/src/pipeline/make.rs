@@ -282,7 +282,7 @@ fn legacy_contract_digest(
     hints: &[crate::descriptor::legacy::LegacyOperationContractHint],
 ) -> [u8; 32] {
     let mut hash = blake3::Hasher::new();
-    hash.update(b"victory-legacy-pipeline-contract-v2");
+    hash.update(b"victory-legacy-pipeline-contract-v3");
     for space in register_spaces {
         hash.update(&space.to_le_bytes());
     }
@@ -300,6 +300,7 @@ fn legacy_contract_digest(
             hint.signature.bounded as u8,
             hint.raw_twin as u8,
             hint.kind as u8,
+            hint.access as u8,
         ]);
         hash.update(&hint.signature.props.0.to_le_bytes());
         hash.update(&hint.signature.props.1.to_le_bytes());
@@ -1015,6 +1016,7 @@ mod tests {
                 props: (11, 0),
             },
             kind: DescriptorKind::Srv,
+            access: victory_shader::emit::HeapOperationAccess::Image,
             raw_twin: false,
         };
         let base = super::legacy_contract_digest([1, 2, 3], &[4, 5], 6, 7, &[hint]);
