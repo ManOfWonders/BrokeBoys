@@ -788,3 +788,13 @@ Code commits:
 - Tests authored: none. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
 - This is a consistency correction to the snapshot provenance work, not the missing worker/cache integration. Legacy remains fail-closed.
 - Commit: `7c51390`.
+
+
+### Exact title view-heap lookup for legacy generation construction (2026-12-08)
+
+- Added `descriptor::with_view_host_heap`, which resolves the exact shader-visible title view-heap handle supplied by command-list state to its own lazily-created host mirror. The registry read lock keeps the title heap alive for the callback, and sampler heaps are rejected.
+- This avoids the unsafe behavior of selecting `with_view_heap`'s largest already-created view heap when the draw actually uses another heap. It is the correct lookup primitive for a future draw-time generation builder.
+- File changed: `crates/victory-gpu/src/descriptor.rs`.
+- Tests authored: none. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
+- Limitations: this adds exact lookup but does not yet invoke the legacy pipeline constructor from draw/dispatch. Pipeline variant caching, descriptor revision invalidation, heterogeneous descriptor inference, dynamic samplers, and raw-address remapping remain outstanding. Legacy stays fail-closed.
+- Commit: `80177bb`.
