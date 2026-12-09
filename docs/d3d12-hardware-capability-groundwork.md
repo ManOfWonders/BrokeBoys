@@ -1230,3 +1230,11 @@ Code commits:
 - Added focused unit coverage for missing identities/revisions, stale resource revisions, absent pairing, zero remap addresses, zero/oversized counts, aliased heaps, and table-count mismatches. Tests are authored but have not been run.
 - This is validation consolidation only. Dynamic samplers remain rejected by the active pipeline factory; sampler-heap discovery, generation ownership in the pipeline object, root-signature construction, and active stage binding are still not integrated. No legacy or older-GPU support claim is made.
 - No Rust build, tests, Windows CI, runtime launch, or GPU validation was performed.
+
+
+## 2026-12-09 — Exact sampler-heap registry resolution
+
+- Added Windows-only `descriptor::with_sampler_host_heap`, the sampler-class counterpart to the existing exact view-heap resolver. It resolves only the caller-supplied registered heap handle, rejects a view heap, and holds the shader-heap registry read lock while obtaining and using the host mirror.
+- This gives the next pipeline-integration step a lifetime-safe way to resolve the exact title sampler heap rather than guessing from heap size or selecting a different registered heap.
+- This is a registry primitive only. The active legacy pipeline factory still rejects sampler operations; it does not yet request the sampler handle, include sampler heap identity/revision in its cache key, build the paired generation, append sampler root parameters, or bind it during draws. Dynamic samplers and older-GPU legacy rendering remain unsupported.
+- Source read-back is the only verification. No Rust build, tests, Windows CI, runtime launch, or GPU validation was performed.
