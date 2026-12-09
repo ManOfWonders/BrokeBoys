@@ -1050,3 +1050,13 @@ Code commits:
 - This makes the title-heap factory safe to call from a worker without holding the global descriptor registry lock during slow driver compilation. It does **not** yet enqueue this operation on the normal pipeline worker queue, notify waiting draw threads, or request/select a matching variant from draw recording. Dynamic samplers, title descriptor tables, shape ambiguity, mesh fallback, and hardware validation remain blockers.
 - File changed: `crates/victory-gpu/src/pipeline/make.rs`.
 - Tests authored: none. Tests executed: none; no local Rust build, Windows CI, runtime launch, or GPU validation was performed. Legacy remains unsupported and not tester-ready.
+
+
+### Trace pipeline identity through the title-pipeline and draw boundary (2026-12-08)
+
+- Audited `pipeline::Pipeline`, `pipeline::host_pipeline`, `make::Pending`, and `draw::State::bind`.
+- The title-side `Pipeline` owns `Arc<make::Pending>`, which is the correct long-lived identity for ordinary and future legacy work. However, `pipeline::host_pipeline(this)` currently calls `make::ready(&pipeline(this).host)` and returns only `Option<&HostPipeline>`. By the time `draw::State::bind` runs, it receives that selected `HostPipeline`, not the originating `Pending`.
+- The draw recorder knows the exact bound view heap in `self.heaps[0]`, but the pending pipeline identity has already been erased from the argument passed to it. Therefore the generation-specific request cannot be correctly added only inside `draw::State::bind`, and cannot be correctly selected inside the current `host_pipeline(this)` without passing heap identity down from a later stage.
+- Correct integration requires carrying an owned pipeline request (the `Arc<Pending>`) through the draw/dispatch call chain until the recorder has both the pending pipeline and the exact bound heap. At that point it can request a `LegacyVariantKey`-specific job, use the ordinary pipeline only when the selected renderer is Original, and refuse the draw rather than substitute a mismatched pipeline when Legacy is selected but its variant is not ready.
+- The normal queue's `Queue` and worker currently carry only `Arc<Pending>` ordinary jobs and complete through `Pending::made`/the global `DONE` condition variable. A legacy queue needs a distinct request key and completion state so one heap/revision/contract cannot satisfy another request. The immutable generation capture/compile/revalidate factory is now suitable as the worker's build operation, but the queue and draw handoff are not implemented.
+- No source behavior changed in this audit. No Rust build/tests, Windows CI, runtime launch, or GPU validation were performed. Legacy remains unsupported.
