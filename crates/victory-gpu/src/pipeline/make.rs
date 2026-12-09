@@ -963,9 +963,9 @@ mod tests {
 
     #[test]
     fn legacy_contract_digest_length_prefixes_variable_sequences() {
-        use crate::descriptor::legacy::{DescriptorKind, LegacyOperationContractHint};
+        use crate::descriptor::legacy::{DescriptorKind, LegacyHeapOperationSignature, LegacyOperationContractHint};
         let hint = LegacyOperationContractHint {
-            signature: victory_shader::emit::HostHeapOperation {
+            signature: LegacyHeapOperationSignature {
                 sampler: false,
                 nonuniform: true,
                 bounded: false,
