@@ -1187,3 +1187,11 @@ Code commits:
 - This is an identity guard, **not** proof that independently captured resource and sampler generations belong to one atomic snapshot. The unified two-heap generation builder still needs to consume `with_legacy_resource_sampler_sources` and validate both revisions together before publication.
 - Dynamic sampler operations remain disabled in the active pipeline path. No older-GPU support claim is made.
 - Verification in this change was source inspection and GitHub file read-back only. No Rust build, tests, Windows runtime, or GPU validation was performed.
+
+
+## 2026-12-09 — Stage-local sampler binding bridge
+
+- Added `LegacyShaderGeneration::stage_bindings_with_sampler` in `crates/victory-gpu/src/descriptor/host.rs`. It derives stage-local resource and sampler operation bindings from the generation's existing pipeline-wide plan, preserving stage-local operation IDs while keeping remap offsets pipeline-global.
+- The bridge requires the resource remap register/space to match the generation's immutable shader contract and validates the supplied sampler table range before producing bindings.
+- This is a binding-contract bridge only. It does not create a unified resource/sampler snapshot, prove two separately built generations are paired, install the sampler root signature, or enable dynamic samplers in the active renderer. Dynamic sampler handling remains fail-closed.
+- Verification: source edit committed to `a-publier`; no Rust build, tests, Windows runtime, or GPU validation was run.
