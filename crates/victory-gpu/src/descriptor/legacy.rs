@@ -1768,6 +1768,108 @@ mod tests {
     use crate::descriptor::View;
 
     #[test]
+    fn uniform_contract_resolution_requires_complete_homogeneous_shapes() {
+        use super::{
+            DescriptorKind, LegacyDescriptorShape, LegacyHeapOperationSignature,
+            LegacyOperationContractHint,
+        };
+        use victory_shader::emit::HostHeapOperation;
+
+        let signature = LegacyHeapOperationSignature {
+            sampler: false,
+            nonuniform: false,
+            bounded: true,
+            props: (11, 0),
+        };
+        let operation = HostHeapOperation {
+            sampler: signature.sampler,
+            nonuniform: signature.nonuniform,
+            bounded: signature.bounded,
+            props: signature.props,
+        };
+        let shape = LegacyDescriptorShape {
+            format: Some(28),
+            dimension: Some(4),
+            buffer: false,
+            descriptor_words: Some([28, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let map = LegacyDescriptorMap::new(&[
+            Some(DescriptorKind::Srv),
+            Some(DescriptorKind::Srv),
+            Some(DescriptorKind::Uav),
+        ]);
+        let shapes = vec![Some(shape), Some(shape), None];
+        let raw_shapes = vec![None; 3];
+        let hints = [LegacyOperationContractHint {
+            signature,
+            kind: DescriptorKind::Srv,
+            raw_twin: false,
+        }];
+        let contracts = map.checked_uniform_operation_contracts(
+            &shapes, &raw_shapes, &[operation], &hints,
+        ).unwrap();
+        assert_eq!(contracts[0].1.shape, shape);
+
+        let other = LegacyDescriptorShape {
+            format: Some(10),
+            dimension: Some(4),
+            buffer: false,
+            descriptor_words: Some([10, 4, 0, 0, 0, 1, 0, 0, 0, 0]),
+        };
+        let mixed = vec![Some(shape), Some(other), None];
+        assert!(map.checked_uniform_operation_contracts(
+            &mixed, &raw_shapes, &[operation], &hints,
+        ).is_none());
+
+        let incomplete = vec![Some(shape), None, None];
+        assert!(map.checked_uniform_operation_contracts(
+            &incomplete, &raw_shapes, &[operation], &hints,
+        ).is_none());
+    }
+
+    #[test]
+    fn raw_twin_contract_requires_the_canonical_raw_srv_shape() {
+        use super::{
+            DescriptorKind, LegacyDescriptorShape, LegacyHeapOperationSignature,
+            LegacyOperationContractHint,
+        };
+        use victory_shader::emit::HostHeapOperation;
+
+        let signature = LegacyHeapOperationSignature {
+            sampler: false,
+            nonuniform: true,
+            bounded: true,
+            props: (11, 0),
+        };
+        let operation = HostHeapOperation {
+            sampler: false,
+            nonuniform: true,
+            bounded: true,
+            props: (11, 0),
+        };
+        let map = LegacyDescriptorMap::new_with_raw_twins(
+            &[Some(DescriptorKind::Srv), Some(DescriptorKind::Uav)],
+            &[true, false],
+        );
+        let shapes = vec![None, None];
+        let raw_shapes = vec![Some(LegacyDescriptorShape::raw_buffer()), None];
+        let hints = [LegacyOperationContractHint {
+            signature,
+            kind: DescriptorKind::Srv,
+            raw_twin: true,
+        }];
+        let contracts = map.checked_uniform_operation_contracts(
+            &shapes, &raw_shapes, &[operation], &hints,
+        ).unwrap();
+        assert_eq!(contracts[0].1.shape, LegacyDescriptorShape::raw_buffer());
+
+        let wrong = LegacyDescriptorShape { format: Some(28), ..LegacyDescriptorShape::raw_buffer() };
+        assert!(map.checked_uniform_operation_contracts(
+            &shapes, &[Some(wrong), None], &[operation], &hints,
+        ).is_none());
+    }
+
+    #[test]
     fn shader_binding_plan_requires_source_provenance() {
         use super::{
             DescriptorKind, LegacyDescriptorShape, LegacyHeapOperationInventory,
