@@ -44,6 +44,15 @@ struct TableGroup {
 }
 
 impl TablePlan {
+    /// Legacy generations bind their own CBV/SRV/UAV heap. The current
+    /// per-draw title-table allocator still writes into the mirrored heap,
+    /// and D3D12 permits only one shader-visible resource heap at a time.
+    /// Until those title tables are migrated, only pipelines with no such
+    /// tables can safely bind a compact legacy generation.
+    fn has_title_descriptor_tables(&self) -> bool {
+        !self.groups.is_empty()
+    }
+
     pub(crate) fn new(used: &[UsedResource], indexed: &[RootIndexedView]) -> Self {
         let mut slots: Vec<_> = used
             .iter()
@@ -109,6 +118,30 @@ impl TableGroup {
                 .iter()
                 .any(|u| index_at(u.table_offset_dwords).is_some_and(|i| i >= host_count)),
         }
+    }
+}
+
+/// The first command-list integration is intentionally restricted to
+/// pipelines that do not also need the title-mirrored resource heap. Dynamic
+/// sampler operations likewise need a separate sampler-generation binding.
+fn legacy_binding_preconditions(
+    has_root_plan: bool,
+    has_title_tables: bool,
+    has_dynamic_samplers: bool,
+) -> bool {
+    has_root_plan && !has_title_tables && !has_dynamic_samplers
+}
+
+#[cfg(test)]
+mod legacy_binding_precondition_tests {
+    use super::legacy_binding_preconditions;
+
+    #[test]
+    fn legacy_binding_requires_root_plan_and_excludes_unmigrated_heaps() {
+        assert!(legacy_binding_preconditions(true, false, false));
+        assert!(!legacy_binding_preconditions(false, false, false));
+        assert!(!legacy_binding_preconditions(true, true, false));
+        assert!(!legacy_binding_preconditions(true, false, true));
     }
 }
 
@@ -1626,6 +1659,35 @@ impl State {
             self.host_pipeline = p.pso.as_raw() as usize;
             // The title may release the pipeline before it submits the list.
             list.bind_pipeline(&p.name, &p.pso, &p.root);
+        }
+        if let Some(generation) = p.legacy_generation.as_ref() {
+            let has_title_tables = p
+                .stages
+                .iter()
+                .any(|stage| stage.translated().tables.has_title_descriptor_tables());
+            let has_dynamic_samplers = generation
+                .pipeline_operations
+                .operations
+                .iter()
+                .any(|operation| operation.sampler);
+            if !legacy_binding_preconditions(p.legacy_root.is_some(), has_title_tables, has_dynamic_samplers) {
+                once!("legacy pipeline refused at draw time: title descriptor tables or dynamic samplers still require an unmigrated heap");
+                return false;
+            }
+            let root = p.legacy_root.expect("legacy binding preflight checked its root plan");
+            let bound = if compute {
+                list.bind_legacy_compute_generation(generation.clone(), root)
+            } else {
+                list.bind_legacy_graphics_generation(generation.clone(), root)
+            };
+            if bound.is_none() {
+                once!("legacy descriptor generation could not be bound to the command list");
+                return false;
+            }
+            // Binding the compact generation replaces the title's resource
+            // heap. Force the ordinary heap path to restore it before a later
+            // Original pipeline is recorded on this same command list.
+            self.host_heaps_set = false;
         }
         for stage in &p.stages {
             let t = stage.translated();
