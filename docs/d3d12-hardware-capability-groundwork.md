@@ -975,3 +975,12 @@ Code commits:
 - File changed: `crates/victory-gpu/src/descriptor/legacy.rs`.
 - Test authored: same-family image SRVs with differing formats are rejected. Tests executed: none; no local Rust build, Windows CI, runtime launch, or GPU validation was performed.
 - Status: this is a safety regression test, not broader heterogeneous-shape support. Legacy remains unsupported and not tester-ready.
+
+### Trace raw-buffer stride and address side tables (2026-12-08)
+
+- Inspected the existing view-heap metadata path in `crates/victory-gpu/src/descriptor/host.rs` and the shader ABI in `crates/victory-shader/src/emit/shader.rs`.
+- The existing `SLOT_STRIDES` root SRV is not just a stride array: its upload contains one dword per original title heap slot (stride plus integer-format flags), followed by a two-dword-per-slot `VIEW_ADDRESSES` table. The address table stores original title buffer-view addresses and ray-tracing-structure addresses.
+- The normal renderer binds this metadata through the existing `heap_buffers` path and retains its upload resource on the command list. The legacy descriptor-generation binder currently binds only its remap root SRV and typed descriptor tables; no separate legacy-owned metadata snapshot or address-translation contract is carried by `LegacyShaderGeneration`.
+- Important distinction: descriptor remap indices and the original source-slot indices used by `SLOT_STRIDES`/`VIEW_ADDRESSES` are different namespaces. Reindexing the descriptor alone does not translate title addresses to host-copy addresses. A raw-twin operation must preserve the original source-slot association for stride/format metadata while selecting the raw SRV lane for descriptor lookup.
+- No speculative address rewriting was added. The safe next implementation is to make the legacy generation explicitly own a coherent source-slot metadata snapshot (or prove and enforce reuse of the original live table), bind the corresponding root SRV through the legacy root plan, and retain it through submission retirement. Any pointer-address translation must then use the same host-memory mapping contract as the existing `SLOT_MEMORY` path; copying title addresses unchanged is not equivalent to host GPU addresses.
+- Status: investigation only; no runtime behavior changed. Legacy remains unsupported. No Rust tests/build, Windows build, CI run, D3D12 launch, or GPU validation was performed.
