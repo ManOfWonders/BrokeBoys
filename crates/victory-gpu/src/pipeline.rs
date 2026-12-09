@@ -547,8 +547,10 @@ pub(crate) fn ready_pending(pending: &PendingPipeline) -> Option<&host::HostPipe
 /// The ordinary host pipeline of a title pipeline.
 #[cfg(windows)]
 pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
-    let pending = pending_pipeline(this)?;
-    make::ready(&pending)
+    if this.is_null() {
+        return None;
+    }
+    make::ready(&pipeline(this).host)
 }
 
 /// Host pipelines queued and not made yet.
