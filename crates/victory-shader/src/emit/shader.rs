@@ -681,6 +681,43 @@ impl Shader {
         )
     }
 
+    /// Emits a dynamic sampler handle using its independent sampler-remap
+    /// SRV and sampler descriptor table. The caller binds that table from the
+    /// D3D12 sampler heap; this method never treats it as a resource-heap table.
+    pub fn legacy_sampler_table_handle(
+        &mut self,
+        block: usize,
+        source_slot: V,
+        source_count: u32,
+        word_offset: u32,
+        remap_register: u32,
+        remap_space: u32,
+        table_register: u32,
+        table_count: u32,
+        table_space: u32,
+        nonuniform: bool,
+        props: (u32, u32),
+    ) -> Option<V> {
+        if props.0 & 0x7fff != 14 {
+            return None;
+        }
+        self.legacy_descriptor_table_handle(
+            block,
+            source_slot,
+            source_count,
+            word_offset,
+            remap_register,
+            remap_space,
+            table_register,
+            table_count,
+            0, // sampler heap's initialized null sampler
+            table_space,
+            3, // sampler descriptor class
+            nonuniform,
+            props,
+        )
+    }
+
     /// A descriptor heap handle, annotated with `props`; `nonuniform` when
     /// the index may differ between lanes (`NonUniformResourceIndex`).
     pub fn heap_handle(
