@@ -55,6 +55,16 @@ This is **not yet normal pipeline-worker queue integration**: the queue still sc
 - Tests: documentation-only change; no build or test run required. The README markup was verified by re-fetching the committed file.
 - Commit: `79df68e64a2139fa5ba706ebc0e2eee33a558e43`.
 
+
+### Centralized DXIL descriptor-class decoding (2026-12-08)
+
+- Added `DescriptorKind::from_dxil_resource_props` in `crates/victory-gpu/src/descriptor/legacy.rs` as the single checked mapping for the three resource-class encodings already accepted by the legacy shader binding contract: CBV (13), SRV (11), and UAV (0x100B). Unknown encodings return `None` rather than falling through to a guessed table.
+- Updated `LegacyPipelineHeapOperations::shader_bindings_for_stage` to use that shared decoder instead of maintaining a second independent mapping. Sampler binding remains explicitly unsupported in this resource-table emitter.
+- Added unit coverage for the three supported encodings and representative unknown values.
+- Tests authored: `dxil_resource_props_map_only_supported_legacy_descriptor_classes`. Tests executed: none; no Rust build or test run was performed. No Windows build, CI run, title launch, or GPU validation was performed.
+- Scope: this removes duplicated class-decoding logic and provides a safe primitive for future shader-semantic contract discovery. It does **not** infer descriptor shape/format/dimension, connect legacy work to the normal pipeline worker, migrate samplers/title tables, or complete raw address/stride remapping. Legacy remains fail-closed and not tester-ready.
+- Code commits: `0cad04b`, `0a09716`, `9f42e1d`.
+
 ## Additional implementation checkpoints
 
 ### Automatic adapter selection validation (2026-12-04)
