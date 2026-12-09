@@ -131,7 +131,7 @@ impl Pending {
     pub(crate) fn make_legacy_generation_pipeline(
         &self,
         heap: &crate::descriptor::host::HostHeap,
-        contract_hints: &[crate::descriptor::legacy::LegacyOperationContractHint],
+        raw_twins: &[bool],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
         remap_register: u32,
@@ -140,9 +140,23 @@ impl Pending {
         let operations = self.legacy_operation_inventory()?;
         if operations.operations.is_empty()
             || operations.operations.iter().any(|operation| operation.sampler)
+            || raw_twins.len() != operations.operations.len()
         {
             return None;
         }
+        let inventory = crate::descriptor::legacy::LegacyHeapOperationInventory::from_signatures(
+            operations.operations.iter().map(|operation| crate::descriptor::legacy::LegacyHeapOperationSignature {
+                sampler: operation.sampler,
+                nonuniform: operation.nonuniform,
+                bounded: operation.bounded,
+                props: operation.props,
+            }),
+        )?;
+        let contract_hints = inventory.checked_contract_hints_from_sources(
+            &operations.operations,
+            &operations.sources,
+            raw_twins,
+        )?;
 
         // Every input that changes generated DXIL, root layout, or copied
         // descriptors participates in the variant key. The heap revision is
@@ -153,7 +167,7 @@ impl Pending {
             reserved_spaces,
             remap_register,
             remap_space,
-            contract_hints,
+            &contract_hints,
         );
         let key = LegacyVariantKey {
             heap_id,
@@ -179,7 +193,7 @@ impl Pending {
 
         let generation = Arc::new(heap.build_legacy_shader_generation(
             &operations,
-            contract_hints,
+            &contract_hints,
             register_spaces,
             reserved_spaces,
             remap_register,
@@ -228,7 +242,7 @@ impl Pending {
     pub(crate) fn make_legacy_generation_pipeline_for_title_heap(
         &self,
         title_heap: usize,
-        contract_hints: &[crate::descriptor::legacy::LegacyOperationContractHint],
+        raw_twins: &[bool],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
         remap_register: u32,
@@ -237,7 +251,7 @@ impl Pending {
         crate::descriptor::with_view_host_heap(title_heap, |heap| {
             self.make_legacy_generation_pipeline(
                 heap,
-                contract_hints,
+                raw_twins,
                 register_spaces,
                 reserved_spaces,
                 remap_register,
