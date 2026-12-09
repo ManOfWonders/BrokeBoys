@@ -100,6 +100,54 @@ impl Pending {
         crate::descriptor::legacy::LegacyPipelineHeapOperations::from_stages(&stages)
     }
 
+    /// Builds a generation-specific legacy PSO from this pending pipeline and
+    /// one live title descriptor heap. The caller supplies descriptor-shape
+    /// contracts only after resolving them from shader semantics; this method
+    /// deliberately does not guess a kind, view shape, or raw-twin requirement
+    /// from DXIL props. The HostHeap builder captures descriptors, resource
+    /// holds, and remap words under one write barrier. The returned pipeline
+    /// owns the immutable generation through its existing submission lifetime.
+    ///
+    /// This is an explicit construction entry point, not the normal worker
+    /// factory: adapter/path selection, contract discovery, generation-keyed
+    /// caching, sampler migration, and recorder heap restoration remain the
+    /// caller's responsibilities. Any incomplete inventory, unsupported
+    /// contract, allocation failure, or shader-stage mismatch fails closed.
+    pub(crate) fn make_legacy_generation_pipeline(
+        &self,
+        heap: &crate::descriptor::host::HostHeap,
+        contracts: &[(
+            crate::descriptor::legacy::LegacyHeapOperationSignature,
+            crate::descriptor::legacy::LegacyOperationRemapRequest,
+        )],
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<HostPipeline> {
+        let operations = self.legacy_operation_inventory()?;
+        if operations.operations.is_empty()
+            || operations.operations.iter().any(|operation| operation.sampler)
+        {
+            return None;
+        }
+        let generation = Arc::new(heap.build_legacy_shader_generation(
+            &operations,
+            contracts,
+            register_spaces,
+            reserved_spaces,
+            remap_register,
+            remap_space,
+        )?);
+        HostPipeline::new_legacy_generation(
+            &self.shaders,
+            self.graphics.as_deref(),
+            generation,
+            remap_register,
+            remap_space,
+        )
+    }
+
     fn make(&self) {
         // Not through `OnceLock::get_or_init`: a worker the driver's compiler
         // crashed under stays inside the call for good (see [`guard_start`]),
