@@ -2946,10 +2946,25 @@ impl State {
             }
             return;
         };
-        let Some(p) = crate::pipeline::ready_pending(&pending) else {
+        let legacy_pipeline = if crate::host::legacy_renderer_requested() {
+            if self.heaps[0] == 0 {
+                once!("legacy compute dispatch requested without a bound title view heap");
+                None
+            } else {
+                crate::pipeline::request_legacy_variant_for_title_heap(&pending, self.heaps[0])
+            }
+        } else {
+            None
+        };
+        let p = if crate::host::legacy_renderer_requested() {
+            legacy_pipeline.as_deref()
+        } else {
+            crate::pipeline::ready_pending(&pending)
+        };
+        let Some(p) = p else {
             once!(
                 pipeline = format_args!("{:#x}", self.pipeline),
-                "a dispatch without a host pipeline dropped"
+                "a dispatch without a ready pipeline variant dropped"
             );
             DROPPED.fetch_add(1, Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
