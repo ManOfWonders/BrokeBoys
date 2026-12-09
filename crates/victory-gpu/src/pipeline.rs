@@ -889,7 +889,7 @@ pub(crate) fn request_legacy_variant_for_title_heap(
         pending,
         title_heap,
         [2, 3, 4],
-        &[victory_shader::emit::USER_DATA_SPACE, victory_shader::emit::ROOT_CBV_SPACE, victory_shader::emit::SAMPLER_SPACE],
+        &[0, 1],
         0,
         5,
     )
