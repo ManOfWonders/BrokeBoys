@@ -1840,6 +1840,17 @@ mod tests {
         ).unwrap();
         assert_eq!(contracts[0].1.shape, shape);
 
+        // Caller hints may refine shape selection but cannot relabel an SRV
+        // shader operation as a CBV or UAV.
+        let mismatched_class = [LegacyOperationContractHint {
+            signature,
+            kind: DescriptorKind::Uav,
+            raw_twin: false,
+        }];
+        assert!(map.checked_uniform_operation_contracts(
+            &shapes, &raw_shapes, &[operation], &mismatched_class,
+        ).is_none());
+
         let other = LegacyDescriptorShape {
             format: Some(10),
             dimension: Some(4),
