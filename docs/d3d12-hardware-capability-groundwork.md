@@ -1178,3 +1178,12 @@ Code commits:
 - Comparison samplers are supported by validating the sampler resource class while preserving the comparison flag in the annotated DXIL properties.
 - Added a focused shader-emitter unit test for ordinary and comparison sampler handles, out-of-range remap offsets, invalid table bounds, and non-sampler properties.
 - Important limitation: the GPU-side pipeline planner still rejects dynamic sampler operations and does not yet construct the sampler root SRV/table bindings. Therefore this emitter path is not reachable through the active Legacy pipeline generation yet. D3D12 sampler-heap creation/binding and submission retention are still missing. The test is authored but not executed; no Rust build, Windows/DXIL validation, runtime launch, or GPU validation was performed. Legacy remains unsupported and not tester-ready.
+
+
+## 2026-12-09 — Legacy sampler source identity
+
+- Legacy sampler generations now retain the exact source title-heap identity and metadata revision captured while the sampler heap's slot-write barrier is held.
+- The low-level graphics and compute paired binders reject a sampler generation whose source heap identity is missing, whose revision is zero, or whose source heap is the same heap as the resource generation.
+- This is an identity guard, **not** proof that independently captured resource and sampler generations belong to one atomic snapshot. The unified two-heap generation builder still needs to consume `with_legacy_resource_sampler_sources` and validate both revisions together before publication.
+- Dynamic sampler operations remain disabled in the active pipeline path. No older-GPU support claim is made.
+- Verification in this change was source inspection and GitHub file read-back only. No Rust build, tests, Windows runtime, or GPU validation was performed.
