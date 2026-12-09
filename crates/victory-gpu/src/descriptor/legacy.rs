@@ -314,6 +314,77 @@ impl LegacyDescriptorMap {
         }
     }
 
+    /// Resolves complete shape contracts only when the live snapshot is
+    /// homogeneous for each requested descriptor class. Missing shape metadata
+    /// on any descriptor of that class, mixed shapes, absent raw twins, or an
+    /// invalid shape rejects the operation rather than guessing from DXIL props.
+    pub(crate) fn checked_uniform_operation_contracts(
+        &self,
+        shapes: &[Option<LegacyDescriptorShape>],
+        raw_shapes: &[Option<LegacyDescriptorShape>],
+        operations: &[victory_shader::emit::HostHeapOperation],
+        hints: &[LegacyOperationContractHint],
+    ) -> Option<Vec<(LegacyHeapOperationSignature, LegacyOperationRemapRequest)>> {
+        if shapes.len() != self.slots.len() || raw_shapes.len() != self.slots.len()
+            || operations.is_empty() || hints.is_empty()
+        {
+            return None;
+        }
+        let mut expected = Vec::new();
+        for operation in operations {
+            let signature = LegacyHeapOperationSignature {
+                sampler: operation.sampler,
+                nonuniform: operation.nonuniform,
+                bounded: operation.bounded,
+                props: operation.props,
+            };
+            if !operation.sampler && !expected.contains(&signature) {
+                expected.push(signature);
+            }
+        }
+        if expected.len() != hints.len()
+            || hints.iter().any(|hint| hint.signature.sampler
+                || !expected.contains(&hint.signature))
+        {
+            return None;
+        }
+        let mut contracts = Vec::with_capacity(hints.len());
+        for hint in hints {
+            if contracts.iter().any(|(signature, _)| *signature == hint.signature) {
+                return None;
+            }
+            let shape = if hint.raw_twin {
+                if hint.kind != DescriptorKind::Srv { return None; }
+                let mut found = None;
+                for (slot, destination) in self.raw_twins.iter().enumerate() {
+                    if destination.is_some() {
+                        let shape = raw_shapes.get(slot).copied().flatten()?;
+                        if shape != LegacyDescriptorShape::raw_buffer() { return None; }
+                        found = Some(shape);
+                    }
+                }
+                found?
+            } else {
+                let mut found = None;
+                for (slot, address) in self.slots.iter().enumerate() {
+                    if address.is_some_and(|address| address.kind == hint.kind) {
+                        let shape = shapes.get(slot).copied().flatten()?;
+                        if !shape.is_valid_for(hint.kind) { return None; }
+                        if found.is_some_and(|prior| prior != shape) { return None; }
+                        found = Some(shape);
+                    }
+                }
+                found?
+            };
+            contracts.push((hint.signature, LegacyOperationRemapRequest {
+                kind: hint.kind,
+                shape,
+                raw_twin: hint.raw_twin,
+            }));
+        }
+        Some(contracts)
+    }
+
     /// Resolves a source slot only when its descriptor class matches the
     /// shader operation. Invalid, missing or mismatched slots use typed null 0.
     pub(crate) fn resolve(&self, source_slot: u32, expected: DescriptorKind) -> u32 {
@@ -585,6 +656,17 @@ impl LegacyHeapOperationBindingPlan {
 pub(crate) struct LegacyOperationRemapRequest {
     pub(crate) kind: DescriptorKind,
     pub(crate) shape: LegacyDescriptorShape,
+    pub(crate) raw_twin: bool,
+}
+
+/// Caller-provided semantic classification for one shader operation. The
+/// descriptor shape is intentionally omitted: it is resolved from the coherent
+/// live heap snapshot and the operation is rejected if that snapshot is
+/// heterogeneous or incomplete for the requested class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyOperationContractHint {
+    pub(crate) signature: LegacyHeapOperationSignature,
+    pub(crate) kind: DescriptorKind,
     pub(crate) raw_twin: bool,
 }
 
