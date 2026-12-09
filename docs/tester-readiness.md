@@ -21,7 +21,7 @@ This guide is the field-test contract for the first controlled BrokeBoys test bu
 | Original-path smoke test | Launch, reach gameplay, render, exit cleanly on a known supported GPU | Not recorded here |
 | Memory baseline | Record process private bytes, system committed memory, dedicated/shared GPU memory at fixed checkpoints | Needs hardware run |
 | Regression checks | Distant objects, indoor lighting, texture streaming, pipeline warm-up, frame capture/watchdog | Needs hardware run |
-| Legacy path | Actual second-pass shader remapping, root/table binding, raw-twin address handling, sampler handling, and fence-retired generation lifetime | Incomplete; do not test |
+| Legacy path | Second-pass shader remapping, exact heap/revision worker selection, generation heap/root binding, raw-twin provenance, sampler/title-table migration, mesh fallback, and fence-retired lifetime | Partially connected in source; unsupported and do not test |
 | Package | Reproducible build package with matching executable, shaders, scripts, config, and docs | Not verified |
 
 Do not label a build tester-ready until the gates relevant to that build have evidence attached to its commit.
