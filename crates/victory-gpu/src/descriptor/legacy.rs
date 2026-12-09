@@ -491,6 +491,63 @@ impl LegacyDescriptorMap {
             .collect()
     }
 
+/// Pipeline-wide sampler remap plan. Unlike resource operations, all dynamic
+/// sampler operations address one separate sampler heap and share its dense
+/// source-slot remap. The operation-indexed offsets are kept separate from the
+/// resource remap plan so sampler IDs can never be interpreted as CBV/SRV/UAV
+/// offsets by accident. This is CPU planning only; it does not bind a sampler
+/// root table or retain a sampler heap for submission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacySamplerOperationPlan {
+    pub(crate) words: Vec<u32>,
+    pub(crate) operation_word_offsets: Vec<Option<u32>>,
+    pub(crate) source_count: u32,
+}
+
+impl LegacySamplerOperationPlan {
+    pub(crate) fn build(
+        map: &LegacyDescriptorMap,
+        operations: &[victory_shader::emit::HostHeapOperation],
+    ) -> Option<Self> {
+        if operations.is_empty() || !operations.iter().any(|operation| operation.sampler) {
+            return None;
+        }
+        let source_count = u32::try_from(map.source_count()).ok()?;
+        let words = map.sampler_operation_words();
+        if words.len() != usize::try_from(source_count).ok()? {
+            return None;
+        }
+        let mut operation_word_offsets = Vec::with_capacity(operations.len());
+        for operation in operations {
+            // Every sampler operation uses the same dense source-slot map.
+            // Resource operations remain explicitly unbound in this plan.
+            operation_word_offsets.push(operation.sampler.then_some(0));
+        }
+        let plan = Self { words, operation_word_offsets, source_count };
+        plan.is_well_formed(operations).then_some(plan)
+    }
+
+    pub(crate) fn is_well_formed(
+        &self,
+        operations: &[victory_shader::emit::HostHeapOperation],
+    ) -> bool {
+        if self.source_count == 0
+            || self.words.len() != self.source_count as usize
+            || self.operation_word_offsets.len() != operations.len()
+            || !operations.iter().any(|operation| operation.sampler)
+        {
+            return false;
+        }
+        operations.iter().zip(&self.operation_word_offsets).all(|(operation, offset)| {
+            match (operation.sampler, offset) {
+                (true, Some(0)) => self.source_count.checked_sub(1).is_some_and(|last| last.checked_mul(4).is_some()),
+                (false, None) => true,
+                _ => false,
+            }
+        })
+    }
+}
+
 /// Dynamic DXIL heap operation metadata, copied verbatim from lowering.
 /// This is intentionally not a descriptor shape: `props` does not contain
 /// enough information to synthesize every native SRV/UAV description.
