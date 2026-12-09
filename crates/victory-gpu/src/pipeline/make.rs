@@ -21,13 +21,23 @@
 //! its end (run textures-d2, the first after a new translation; Belobug
 //! 18e57db8 found the same).
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::Shader;
 use super::host::{GraphicsState, HostPipeline};
+
+/// Identity of one immutable legacy pipeline variant. The descriptor
+/// revision prevents reuse after title heap writes; the contract digest covers
+/// root-register allocation and semantic operation hints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct LegacyVariantKey {
+    heap_id: usize,
+    revision: u64,
+    contract: [u8; 32],
+}
 
 /// What a host pipeline is made from, and the host pipeline once made.
 pub(crate) struct Pending {
@@ -43,6 +53,9 @@ pub(crate) struct Pending {
     used: AtomicBool,
     /// A pass over the screen ([`GraphicsState::screen_pass`]).
     screen: bool,
+    /// Explicit legacy variants keyed by exact heap snapshot and binding contract.
+    /// Old variants remain alive through external Arcs held by submitted lists.
+    legacy_variants: Mutex<HashMap<LegacyVariantKey, Arc<HostPipeline>>>,
 }
 
 // SAFETY: D3D12 objects are free-threaded; the graphics state (whose input
@@ -68,6 +81,7 @@ impl Pending {
             made: OnceLock::new(),
             key: key.finalize().to_hex()[..32].to_owned(),
             used: AtomicBool::new(false),
+            legacy_variants: Mutex::new(HashMap::new()),
         }
     }
 
@@ -122,13 +136,49 @@ impl Pending {
         reserved_spaces: &[u32],
         remap_register: u32,
         remap_space: u32,
-    ) -> Option<HostPipeline> {
+    ) -> Option<Arc<HostPipeline>> {
         let operations = self.legacy_operation_inventory()?;
         if operations.operations.is_empty()
             || operations.operations.iter().any(|operation| operation.sampler)
         {
             return None;
         }
+
+        // Every input that changes generated DXIL, root layout, or copied
+        // descriptors participates in the variant key. The heap revision is
+        // captured coherently with the sidecar metadata before cache lookup.
+        let (heap_id, revision) = heap.legacy_snapshot_key();
+        let mut contract = blake3::Hasher::new();
+        for space in register_spaces {
+            contract.update(&space.to_le_bytes());
+        }
+        for space in reserved_spaces {
+            contract.update(&space.to_le_bytes());
+        }
+        contract.update(&remap_register.to_le_bytes());
+        contract.update(&remap_space.to_le_bytes());
+        for hint in contract_hints {
+            contract.update(&[
+                hint.signature.sampler as u8,
+                hint.signature.nonuniform as u8,
+                hint.signature.bounded as u8,
+                hint.raw_twin as u8,
+                hint.kind as u8,
+            ]);
+            contract.update(&hint.signature.props.0.to_le_bytes());
+            contract.update(&hint.signature.props.1.to_le_bytes());
+        }
+        let key = LegacyVariantKey {
+            heap_id,
+            revision,
+            contract: *contract.finalize().as_bytes(),
+        };
+
+        let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(pipeline) = cache.get(&key) {
+            return Some(pipeline.clone());
+        }
+
         let generation = Arc::new(heap.build_legacy_shader_generation(
             &operations,
             contract_hints,
@@ -137,13 +187,25 @@ impl Pending {
             remap_register,
             remap_space,
         )?);
-        HostPipeline::new_legacy_generation(
+        // Descriptor writes racing generation construction invalidate this
+        // attempt; do not cache a PSO built from a mixed/obsolete snapshot.
+        if !heap.legacy_generation_is_current(&generation) {
+            return None;
+        }
+        let pipeline = Arc::new(HostPipeline::new_legacy_generation(
             &self.shaders,
             self.graphics.as_deref(),
             generation,
             remap_register,
             remap_space,
-        )
+        )?);
+
+        // Keep the cache bounded. A new revision for this same title heap
+        // supersedes its cache entries, while outstanding Arcs keep submitted
+        // variants alive until their command lists retire.
+        cache.retain(|old, _| old.heap_id != heap_id || old.revision == revision);
+        cache.insert(key, pipeline.clone());
+        Some(pipeline)
     }
 
     fn make(&self) {
