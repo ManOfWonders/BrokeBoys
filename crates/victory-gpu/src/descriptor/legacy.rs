@@ -1920,6 +1920,32 @@ mod tests {
         assert_eq!(hints[0].kind, DescriptorKind::Srv);
         assert!(hints[0].raw_twin);
 
+        let source = victory_shader::emit::HostHeapOperationSource {
+            operation_index: 0,
+            operation,
+            access: victory_shader::emit::HeapOperationAccess::Buffer,
+            site: (0, 0),
+            source: victory_shader::resource::Source::Loaded {
+                load: (0, 0),
+                first: 0,
+            },
+        };
+        let derived = inventory.checked_contract_hints_from_sources(
+            &[operation],
+            &[source.clone()],
+            &[true],
+        ).unwrap();
+        assert_eq!(derived, hints);
+        let conflicting = victory_shader::emit::HostHeapOperationSource {
+            access: victory_shader::emit::HeapOperationAccess::Image,
+            ..source
+        };
+        assert!(inventory.checked_contract_hints_from_sources(
+            &[operation],
+            &[conflicting],
+            &[true],
+        ).is_none());
+
         assert!(inventory.checked_contract_hints(&[operation], &[], &[]).is_none());
         assert!(inventory.checked_contract_hints(&[operation], &[false, true], &[victory_shader::emit::HeapOperationAccess::Buffer]).is_none());
 
