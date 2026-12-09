@@ -474,8 +474,10 @@ impl Pending {
         let contract_hints = inventory.checked_contract_hints_from_sources(
             &operations.operations,
             &operations.sources,
-            raw_twins,
         )?;
+        if contract_hints.iter().map(|hint| hint.raw_twin).ne(raw_twins.iter().copied()) {
+            return None;
+        }
         let contract = legacy_contract_digest(
             register_spaces,
             reserved_spaces,
