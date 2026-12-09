@@ -4,6 +4,15 @@ This is the project's central development log. It records the technical history 
 
 **Status note:** the Legacy renderer remains unfinished and unsupported unless a later entry explicitly records a verified change. Source-level groundwork is not proof of Windows build or hardware compatibility.
 
+### Sampler descriptor-handle primitive groundwork (2026-12-08)
+
+- Extended the checked second-pass shader legacy descriptor-table-handle primitive to accept descriptor class 3 (sampler), matching DXIL's sampler class used by createHandleFromBinding. Resource classes 0–2 retain their existing CBV/SRV/UAV behavior.
+- Added a focused unit assertion that a sampler-class table handle can be formed only through the same bounded source-slot remap, table-count, typed-null-index, register-range and non-uniform handle validation as the resource classes.
+- Updated the public binding metadata comment to document class 3.
+- This is deliberately **not dynamic sampler support**: LegacyShaderBindings, operation-plan sampler offsets, the separate sampler heap/root table, sampler-generation ownership in LegacyShaderGeneration, root-signature creation, and command-list binding are still not integrated. The runtime continues to reject sampler operations.
+- Tests authored but not executed. No Rust build, DXIL validation, Windows CI, runtime launch, or GPU test was performed.
+- Code commits: 1eb4236, 3b7e09c.
+
 ### D3D12 hardware capability groundwork
 
 - Added a per-device D3D12 capability snapshot in `crates/victory-gpu/src/host.rs`. It records the highest confirmed shader model, mesh-shader tier, and wave-lane minimum/maximum when the corresponding feature queries succeed.
