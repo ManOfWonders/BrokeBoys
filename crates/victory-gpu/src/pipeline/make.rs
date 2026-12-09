@@ -121,7 +121,6 @@ fn legacy_worker() -> bool {
 pub(crate) fn request_legacy_variant(
     pending: &Arc<Pending>,
     title_heap: usize,
-    raw_twins: &[bool],
     register_spaces: [u32; 3],
     reserved_spaces: &[u32],
     remap_register: u32,
@@ -130,8 +129,9 @@ pub(crate) fn request_legacy_variant(
     if !legacy_worker() {
         return None;
     }
+    let raw_twins = pending.legacy_raw_twins()?;
     let key = pending.legacy_variant_key(
-        title_heap, raw_twins, register_spaces, reserved_spaces,
+        title_heap, &raw_twins, register_spaces, reserved_spaces,
         remap_register, remap_space,
     )?;
     let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
@@ -244,6 +244,33 @@ impl Pending {
             ))
             .collect();
         crate::descriptor::legacy::LegacyPipelineHeapOperations::from_stages(&stages)
+    }
+
+    /// Derives raw-buffer twin requirements exclusively from the shader
+    /// lowering provenance. Callers never infer them from descriptor class,
+    /// DXIL resource properties, or adapter type.
+    fn legacy_raw_twins(&self) -> Option<Vec<bool>> {
+        let operations = self.legacy_operation_inventory()?;
+        if operations.operations.is_empty()
+            || operations.operations.iter().any(|operation| operation.sampler)
+        {
+            return None;
+        }
+        let inventory = crate::descriptor::legacy::LegacyHeapOperationInventory::from_signatures(
+            operations.operations.iter().map(|operation| crate::descriptor::legacy::LegacyHeapOperationSignature {
+                sampler: operation.sampler,
+                nonuniform: operation.nonuniform,
+                bounded: operation.bounded,
+                props: operation.props,
+            }),
+        )?;
+        let hints = inventory.checked_contract_hints_from_sources(
+            &operations.operations, &operations.sources,
+        )?;
+        if hints.len() != operations.operations.len() {
+            return None;
+        }
+        Some(hints.into_iter().map(|hint| hint.raw_twin).collect())
     }
 
     /// Computes the exact cache/job identity without compiling a PSO.
