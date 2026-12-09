@@ -45,7 +45,7 @@ struct LegacyVariantKey {
 /// A deduplicated asynchronous build for one exact legacy heap generation.
 struct LegacyJob {
     key: LegacyVariantKey,
-    pending: Arc<Pending>,
+    pending: Mutex<Option<Arc<Pending>>>,
     title_heap: usize,
     raw_twins: Vec<bool>,
     register_spaces: [u32; 3],
@@ -89,19 +89,25 @@ fn legacy_worker() -> bool {
                         }
                         queue.pop_front().expect("legacy queue was checked nonempty")
                     };
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        job.pending.make_legacy_generation_pipeline_for_title_heap(
-                            job.title_heap,
-                            &job.raw_twins,
-                            job.register_spaces,
-                            &job.reserved_spaces,
-                            job.remap_register,
-                            job.remap_space,
-                        )
-                    }))
-                    .unwrap_or_else(|_| {
-                        tracing::error!("legacy pipeline worker panicked while building a variant");
-                        None
+                    // The job registry may outlive this build. Move the
+                    // Pending identity out of the job so completed records do
+                    // not pin its shader/state cache after compilation.
+                    let pending = job.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
+                    let result = pending.as_ref().and_then(|pending| {
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            pending.make_legacy_generation_pipeline_for_title_heap(
+                                job.title_heap,
+                                &job.raw_twins,
+                                job.register_spaces,
+                                &job.reserved_spaces,
+                                job.remap_register,
+                                job.remap_space,
+                            )
+                        }))
+                        .unwrap_or_else(|_| {
+                            tracing::error!("legacy pipeline worker panicked while building a variant");
+                            None
+                        })
                     })
                     .filter(|pipeline| {
                         // The title heap may have changed while this request
@@ -177,7 +183,7 @@ pub(crate) fn request_legacy_variant(
     }
     let job = Arc::new(LegacyJob {
         key,
-        pending: pending.clone(),
+        pending: Mutex::new(Some(pending.clone())),
         title_heap,
         raw_twins: raw_twins.to_vec(),
         register_spaces,
