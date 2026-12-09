@@ -105,6 +105,8 @@ Until these are complete, the repository is **not ready for a Legacy-path tester
 
 ## Legacy-path status update — 2026-12-07
 
+> The implementation notes below are a chronological development log. Older entries intentionally describe the incomplete state at the time they were written; the current status and remaining blockers are summarized at the top of this document.
+
 The shader crate now has an explicit, validated `LegacyShaderBindings` contract for a future second translation pass. It ties every dynamic resource operation to a remap word range and a typed CBV/SRV/UAV table range, and fails closed on missing operations, class mismatches, overflow, and dynamic sampler operations that do not yet have a legacy sampler-table implementation.
 
 This is groundwork, not a working legacy renderer. The contract is not yet consumed by `Lower::handle`, the live descriptor generation is not yet paired with a second-pass shader, and command-list heap/root-table binding plus submission-safe retirement are still outstanding. The Legacy launch selector must remain disabled. Do not recruit testers for Legacy mode yet; existing Original/SM 6.6 testing remains a separate path.
