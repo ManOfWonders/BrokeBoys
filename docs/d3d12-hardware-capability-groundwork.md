@@ -1,5 +1,14 @@
 # Recent Developments
 
+### HostList paired-generation lifetime retention (2026-12-09)
+
+- Extended `HostList` with a separate Arc-retention collection for `LegacySamplerGeneration`, alongside its existing `LegacyShaderGeneration` collection. Both collections are cleared only in `HostList::reset`, whose contract is that every submission using the list has completed.
+- Added graphics and compute `HostList` bind entry points for paired resource/sampler generations. They call the combined one-call dual-heap binders and retain both Arc generations after binding succeeds; duplicate references are deduplicated independently.
+- This closes the command-list lifetime gap for callers that already possess a valid paired generation. It does **not** yet establish that the two generations came from the same source snapshot: the sampler-generation constructor currently uses the older single-heap callback and does not record source heap identity/revision. The new coordinated two-heap snapshot helper still needs to be used to construct a unified generation and provide an enforceable pairing token. Dynamic sampler generation remains disabled in the pipeline builder.
+- No tests, build, Windows CI, DXIL validation, runtime launch, or GPU validation were performed.
+- Code commit: `4718109`.
+
+
 ### Combined resource/sampler command-list binding groundwork (2026-12-09)
 
 - Added graphics and compute binding helpers that issue one `SetDescriptorHeaps` call with both the compact CBV/SRV/UAV heap and the separate sampler heap, then set both remap root SRVs and all descriptor tables. This avoids the D3D12 pitfall where a second heap-bind call replaces the first heap instead of adding to it.
