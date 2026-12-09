@@ -1660,6 +1660,9 @@ impl LegacyPipelineHeapOperations {
             remap_space,
             tables,
             operations: bindings,
+            sampler_remap: None,
+            sampler_table: None,
+            sampler_operations: Vec::new(),
         };
         shader_bindings.is_well_formed(stage_operations).then_some(shader_bindings)
     }
