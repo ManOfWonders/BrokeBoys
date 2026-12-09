@@ -100,7 +100,8 @@ fn legacy_worker() -> bool {
                         jobs.remove(&job.key);
                     }
                 }
-            })
+                    }
+                })
             .is_ok()
     })
 }
@@ -108,7 +109,7 @@ fn legacy_worker() -> bool {
 /// The identity and completion state are shared by every draw requesting the
 /// same heap revision and binding contract. A pending or failed job is never
 /// mistaken for a ready variant.
-fn request_legacy_variant(
+pub(crate) fn request_legacy_variant(
     pending: &Arc<Pending>,
     title_heap: usize,
     raw_twins: &[bool],
@@ -127,7 +128,20 @@ fn request_legacy_variant(
     let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(job) = jobs.get(&key) {
         let result = job.result.lock().unwrap_or_else(|e| e.into_inner());
-        return result.as_ref().and_then(Clone::clone);
+        return match result.as_ref() {
+            Some(Some(pipeline)) => Some(pipeline.clone()),
+            Some(None) | None => None,
+        };
+    }
+    // Keep completed success entries bounded; in-flight jobs remain registered
+    // so identical requests still deduplicate while descriptor heaps churn.
+    if jobs.len() >= 128 {
+        jobs.retain(|_, job| {
+            job.result.lock().unwrap_or_else(|e| e.into_inner()).is_none()
+        });
+        if jobs.len() >= 128 {
+            return None;
+        }
     }
     let job = Arc::new(LegacyJob {
         key,
