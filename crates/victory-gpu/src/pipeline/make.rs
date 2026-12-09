@@ -176,7 +176,12 @@ impl Pending {
 
         let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(pipeline) = cache.get(&key) {
-            return Some(pipeline.clone());
+            let current = pipeline.legacy_generation.as_ref()
+                .is_some_and(|generation| heap.legacy_generation_is_current(generation));
+            if current {
+                return Some(pipeline.clone());
+            }
+            cache.remove(&key);
         }
 
         let generation = Arc::new(heap.build_legacy_shader_generation(
