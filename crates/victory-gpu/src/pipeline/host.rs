@@ -408,6 +408,71 @@ pub(crate) struct HostPipeline {
     pub(crate) state: String,
 }
 
+/// Confirms that a stage-local second-pass translation was built from
+/// the exact operation signatures and source trees recorded in the pipeline
+/// generation. Pipeline-wide operation indices are rebased; restore them
+/// before comparing against the shader's own lowering metadata.
+fn legacy_stage_inventory_matches(
+    pipeline_operations: &[victory_shader::emit::HostHeapOperation],
+    pipeline_sources: &[victory_shader::emit::HostHeapOperationSource],
+    range: &std::ops::Range<u32>,
+    stage_operations: &[victory_shader::emit::HostHeapOperation],
+    stage_sources: &[victory_shader::emit::HostHeapOperationSource],
+) -> bool {
+    let (Some(start), Some(end)) = (
+        usize::try_from(range.start).ok(),
+        usize::try_from(range.end).ok(),
+    ) else {
+        return false;
+    };
+    let Some(expected_operations) = pipeline_operations.get(start..end) else {
+        return false;
+    };
+    if expected_operations != stage_operations {
+        return false;
+    }
+    let mut expected_sources = Vec::new();
+    for source in pipeline_sources.iter().filter(|source| range.contains(&source.operation_index)) {
+        let Some(local_index) = source.operation_index.checked_sub(range.start) else {
+            return false;
+        };
+        let mut local = source.clone();
+        local.operation_index = local_index;
+        expected_sources.push(local);
+    }
+    expected_sources == stage_sources
+}
+
+#[cfg(test)]
+mod legacy_stage_inventory_tests {
+    use super::legacy_stage_inventory_matches;
+    use victory_shader::emit::{HostHeapOperation, HostHeapOperationSource};
+    use victory_shader::resource::Source;
+
+    fn operation() -> HostHeapOperation {
+        HostHeapOperation { sampler: false, nonuniform: false, bounded: true, props: (11, 0) }
+    }
+
+    fn source(operation_index: u32) -> HostHeapOperationSource {
+        HostHeapOperationSource {
+            operation_index,
+            operation: operation(),
+            site: (2, 3),
+            source: Source::Loaded { load: (2, 3), first: 1 },
+        }
+    }
+
+    #[test]
+    fn legacy_stage_inventory_requires_exact_signatures_and_provenance() {
+        let operations = vec![operation(), operation()];
+        let sources = vec![source(0), source(1)];
+        let range = 1..2;
+        assert!(legacy_stage_inventory_matches(&operations, &sources, &range, &[operation()], &[source(0)]));
+        assert!(!legacy_stage_inventory_matches(&operations, &sources, &range, &[HostHeapOperation { props: (13, 0), ..operation() }], &[source(0)]));
+        assert!(!legacy_stage_inventory_matches(&operations, &sources, &range, &[operation()], &[HostHeapOperationSource { source: Source::Loaded { load: (9, 9), first: 0 }, ..source(0) }]));
+    }
+}
+
 /// Whether a legacy pipeline can use the requested shader stages.
 /// Mesh shaders require a real mesh-to-compute/vertex fallback; merely
 /// creating a mesh PSO on a mesh-capable adapter does not make this a legacy
@@ -486,6 +551,16 @@ impl HostPipeline {
         for (index, shader) in ordered.iter().enumerate() {
             let binding = generation.stage_bindings(index, remap_register, remap_space)?;
             let translated = shader.translated_legacy(&binding)?;
+            let range = generation.pipeline_operations.stage_ranges.get(index)?;
+            if !legacy_stage_inventory_matches(
+                &generation.pipeline_operations.operations,
+                &generation.pipeline_operations.sources,
+                range,
+                &translated.host.heap_operations,
+                &translated.host.heap_operation_sources,
+            ) {
+                return refuse("legacy generation source provenance does not match the shader stage", shaders);
+            }
             translations.push(Arc::new(translated));
             bindings.push(Some(binding));
         }
