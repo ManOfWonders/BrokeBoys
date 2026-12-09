@@ -4,6 +4,14 @@ This is the project's central development log. It records the technical history 
 
 **Status note:** the Legacy renderer remains unfinished and unsupported unless a later entry explicitly records a verified change. Source-level groundwork is not proof of Windows build or hardware compatibility.
 
+### Carry sampler offsets through the complete operation plan (2026-12-09)
+
+- Integrated the sampler-only offset vector into `LegacyCompleteShaderOperationPlan`. Every dynamic sampler operation now carries offset zero into the separate dense sampler source-slot map; resource operations are required to have no sampler offset and retain their existing typed resource-remap offset.
+- The combined plan validator now checks both namespaces together and rejects cross-class offset leakage, missing sampler offsets, or sampler offsets attached to resource operations.
+- This closes a gap where the sampler plan existed independently but was discarded while assembling the full pipeline operation plan. It still does **not** upload/bind the sampler generation alongside the resource generation, expose sampler bindings to the shader emitter, or add the sampler root table/dual-heap command binding. Dynamic sampler runtime operations remain rejected.
+- Tests authored in the prior step cover the sampler-plan mapping and malformed offsets; they have not been executed. No Rust build, Windows CI, DXIL validation, runtime launch, or GPU test was performed.
+- Code commit: `4d48bff`.
+
 ### Separate sampler-operation planning groundwork (2026-12-09)
 
 - Added `LegacySamplerOperationPlan` in `crates/victory-gpu/src/descriptor/legacy.rs`. It carries the dense sampler-only source-slot words and a pipeline-operation-indexed offset vector; sampler operations point at the sampler map while resource operations are explicitly `None`.
