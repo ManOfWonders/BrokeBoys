@@ -389,6 +389,8 @@ pub(crate) struct HostPipeline {
     pub(crate) root: ID3D12RootSignature,
     /// Root parameters used by the generation-specific legacy descriptor binding.
     pub(crate) legacy_root: Option<crate::descriptor::legacy::LegacyRootParameterPlan>,
+    /// Separate sampler remap/table root parameters, when this variant uses dynamic samplers.
+    pub(crate) legacy_sampler_root: Option<crate::descriptor::legacy::LegacySamplerRootParameterPlan>,
     /// The immutable descriptor/remap generation paired with this PSO variant.
     pub(crate) legacy_generation: Option<Arc<crate::descriptor::host::LegacyShaderGeneration>>,
     /// Vertex, then pixel stage, or the compute stage.
@@ -792,6 +794,43 @@ impl HostPipeline {
         } else {
             None
         };
+        // Dynamic samplers use a second descriptor heap and therefore need
+        // their own root SRV/table pair. Stage-local bindings share one
+        // pipeline-wide sampler remap/table contract; reject any disagreement
+        // before serializing a root signature that could address the wrong heap.
+        let legacy_sampler_root = if let Some(bindings) = legacy_bindings {
+            let stage_bindings: Vec<_> = bindings.iter().filter_map(Option::as_ref).collect();
+            let sampler_contract = stage_bindings.iter()
+                .find(|binding| !binding.sampler_operations.is_empty())
+                .map(|binding| (binding.sampler_remap?, binding.sampler_table?));
+            if let Some((sampler_remap, sampler_table)) = sampler_contract {
+                if stage_bindings.iter().any(|binding| {
+                    binding.sampler_remap.is_some_and(|value| value != sampler_remap)
+                        || binding.sampler_table.is_some_and(|value| value != sampler_table)
+                }) {
+                    return refuse("legacy stages disagree on the shared sampler remap/table contract", shaders);
+                }
+                let root_bindings = stage_bindings.iter()
+                    .find(|binding| !binding.sampler_operations.is_empty())?;
+                let cost = root_parameter_dword_cost(&params)?;
+                let allocation = crate::descriptor::legacy::LegacySamplerRootParameterPlan::checked(
+                    u32::try_from(params.len()).ok()?,
+                    cost,
+                )?;
+                append_legacy_sampler_root_parameters(
+                    &mut params,
+                    &mut ranges,
+                    root_bindings,
+                    allocation,
+                    D3D12_SHADER_VISIBILITY_ALL,
+                )?;
+                Some(allocation)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let (root, root_blob) = match root_signature(&host.device, &params, &samplers, compute.is_some(), legacy_bindings.is_none()) {
             Ok(root) => root,
             Err(e) => {
@@ -840,6 +879,8 @@ impl HostPipeline {
                 pso,
                 root,
                 legacy_root,
+
+                legacy_sampler_root,
                 legacy_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
@@ -895,6 +936,8 @@ impl HostPipeline {
                 pso,
                 root,
                 legacy_root,
+
+                legacy_sampler_root,
                 legacy_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
@@ -1020,6 +1063,8 @@ impl HostPipeline {
             pso,
             root,
             legacy_root,
+
+            legacy_sampler_root,
             legacy_generation: None,
             stages: bound,
             name: format!("{shaders:?}"),
