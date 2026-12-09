@@ -406,6 +406,11 @@ fn argument_copies(first: &std::sync::Arc<crate::shadow::Shadow>) -> Vec<(u64, I
 #[derive(Default)]
 pub(crate) struct State {
     pipeline: usize,
+    /// Owned identity for the title pipeline currently recorded. This must
+    /// outlive the title's COM reference: generation-specific compilation is
+    /// selected later, once this state also knows the exact bound descriptor
+    /// heap. The raw handle above remains for diagnostics and title callbacks.
+    pending: Option<crate::pipeline::PendingPipeline>,
     /// View heap, sampler heap.
     heaps: [usize; 2],
     graphics: Vec<Root>,
@@ -1075,6 +1080,7 @@ impl State {
 
     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
         self.pipeline = pipeline as usize;
+        self.pending = crate::pipeline::pending_pipeline(pipeline);
     }
 
     /// A host compute library bound its own pipeline, root signature and heaps.
@@ -1480,7 +1486,14 @@ impl State {
         if crate::pipeline::is_skipped(self.pipeline as This) {
             return false;
         }
-        let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This) else {
+        // Keep the owned pending identity through preparation. The exact
+        // descriptor heap is available on this State, so this is the point
+        // where a future legacy request can be keyed correctly; until that
+        // queue/selector exists, use only the ordinary ready pipeline.
+        let Some(pending) = self.pending.as_ref() else {
+            return false;
+        };
+        let Some(p) = crate::pipeline::ready_pending(pending) else {
             return false;
         };
         if p.compute || p.mesh != mesh {
