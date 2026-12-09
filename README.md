@@ -5,6 +5,7 @@
 </p>
 # My Website -- https://manofwonders.github.io/BrokeBoys-Web/ 
 
+
 **🧪 Tester readiness:** Read the [Tester Readiness and Field Report](docs/tester-readiness.md) before attempting a test build. Legacy D3D12 remains unavailable until implementation and validation gates pass.
 
 <p align="center">
