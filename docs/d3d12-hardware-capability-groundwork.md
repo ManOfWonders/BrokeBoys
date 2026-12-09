@@ -1310,3 +1310,11 @@ Code commits:
 - Each pipeline-global operation ID now has an explicit optional index into its compact resource-only or sampler-only namespace. The maps are generated in pipeline order and are checked by the partition unit test against a mixed two-stage inventory.
 - This removes a future integration ambiguity: stage membership and global IDs remain stable, while generation builders can address compact namespace-local operation arrays without guessing or re-deriving offsets.
 - Scope remains planning metadata only. It does not capture either descriptor heap, create a coordinated mixed generation, enable dynamic samplers, alter renderer selection, or establish runtime readiness. No build, test suite, Windows CI, DXIL translation, or GPU validation was run for this commit.
+
+
+## 2026-12-09 — Validate the namespace index bridge
+
+- Commit: `fbb6126d711080bf7f87520569deddf557db69ef` — added `LegacyPipelineHeapOperationPartition::is_well_formed` and made partition creation validate its own output.
+- The validator checks that every pipeline-global operation appears exactly once, resource and sampler local indices are mutually exclusive and sequential, reverse ID lists agree with those indices, and per-stage lists match the original stage ranges.
+- Added negative unit-test cases for a corrupted sampler local index, altered stage membership, and a reordered reverse map. These tests are authored but have not been executed in this environment.
+- This is still a checked metadata bridge, not mixed descriptor-generation integration. Dynamic sampler operations remain unsupported by the active Legacy pipeline path; no build, test suite, Windows CI, DXIL translation, or GPU validation was run.
