@@ -1052,6 +1052,15 @@ Code commits:
 - Tests authored: none. Tests executed: none; no local Rust build, Windows CI, runtime launch, or GPU validation was performed. Legacy remains unsupported and not tester-ready.
 
 
+
+### Add an independent, deduplicated legacy-variant worker queue (2026-12-08)
+
+- Added a dedicated legacy worker and queue in `crates/victory-gpu/src/pipeline/make.rs`. It does not consume or reorder the ordinary pipeline worker queues; its thread runs at Windows lowest priority so title recording/streaming work retains priority.
+- A request identity is computed before enqueueing from the exact registered title heap ID, descriptor revision, and a versioned digest of register spaces, reserved spaces, remap register/space, and source-derived operation contracts. The worker calls the existing capture/compile/revalidate factory, so descriptor snapshotting and native PSO compilation remain outside the registry lock.
+- Requests with the same heap/revision/contract share one in-flight job. The queue distinguishes pending from completed success; failed or stale builds are removed so a later draw can retry. Completed job-registry entries are bounded, and the immutable per-pipeline cache remains the source of generation lifetime.
+- This is queue infrastructure only. It is deliberately **not connected to draw selection yet**: the caller still needs a proven raw-buffer twin policy per operation, and draw binding must atomically switch to the generation's descriptor heap/root parameters while retaining the generation through submission, then restore the title heaps/root state before subsequent ordinary work. Supplying guessed raw-twin flags or binding the generated heap without updating recorder state could produce incorrect resource access, so the queue must not be invoked with guessed defaults.
+- No Rust build or tests were run for this change; no Windows runtime or GPU validation was performed. Legacy remains unsupported for testers.
+
 ### Trace pipeline identity through the title-pipeline and draw boundary (2026-12-08)
 
 - Audited `pipeline::Pipeline`, `pipeline::host_pipeline`, `make::Pending`, and `draw::State::bind`.
