@@ -19,7 +19,7 @@
 
 The complete development log is maintained in the separate **[Recent Developments document](docs/d3d12-hardware-capability-groundwork.md)**. It records the project's implementation history and every new meaningful code change, feature, fix, test, documentation update, and verification status. Check it for the detailed technical record; this main README stays focused on the project, setup, launch instructions, credits, and license.
 
-**Latest Legacy-D3D12 groundwork (Dec 8):** shader provenance now narrows image-versus-buffer descriptor candidates, and ambiguous same-family image formats are rejected rather than guessed. Raw-buffer support still needs a coherent legacy binding for the original-slot `SLOT_STRIDES`/`VIEW_ADDRESSES` metadata and a verified address-translation path; descriptor remapping alone does not translate title GPU addresses. Legacy is still unsupported.
+**Latest Legacy-D3D12 groundwork (Dec 8):** shader provenance now narrows image-versus-buffer descriptor candidates, and ambiguous same-family image formats are rejected rather than guessed. The legacy root-signature and draw paths already preserve and bind the original-slot `SLOT_STRIDES`/`VIEW_ADDRESSES` metadata and the `SLOT_MEMORY` title-to-host address directory. The remaining raw-buffer work is to make legacy shader remapping preserve source-slot identity while selecting compact descriptor/raw-twin lanes and using that existing address ABI correctly. Legacy is still unsupported.
 
 
 BrokeBoys is a work-in-progress fork of fxceless’s fork of victory + [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
