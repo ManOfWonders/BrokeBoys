@@ -1123,3 +1123,12 @@ Code commits:
 - Validation requires sampler operations to use the sampler DXIL resource class (14), requires the sampler remap SRV and sampler descriptor table to use distinct register spaces, and prevents either from aliasing the resource remap or CBV/SRV/UAV table spaces. Mixed resource/sampler inventories must be completely and uniquely covered.
 - The current GPU-side stage-plan adapter explicitly supplies no sampler binding yet, and the legacy generation builder still rejects dynamic samplers. This commit defines and tests the shader contract only; it does not emit sampler handles, create/bind the sampler root table, bind both D3D12 heaps together, or retain a sampler generation through submission.
 - Added a focused unit test covering a valid mixed contract plus wrong register-space, wrong operation identity, and remap-offset overflow cases. The test is authored but not executed. No Rust build, Windows CI, DXIL validation, runtime launch, or GPU validation was performed. Legacy remains unsupported and not tester-ready.
+
+
+### Dynamic sampler shader-emitter routing (2026-12-09)
+
+- Added `Shader::legacy_sampler_table_handle`, which loads a sampler's dense source-slot remap from its separate root SRV, bounds-checks the mapped sampler index against the sampler table, uses sampler descriptor class 3, and selects initialized null sampler index 0 for invalid source slots or corrupt remap values.
+- Wired the second-pass lowerer to select `LegacyShaderBindings.sampler_operations` for dynamic sampler operations and `LegacyShaderBindings.operations` for resource operations. It verifies the sampler binding's table metadata against the separate sampler-table contract before emitting the handle.
+- Comparison samplers are supported by validating the sampler resource class while preserving the comparison flag in the annotated DXIL properties.
+- Added a focused shader-emitter unit test for ordinary and comparison sampler handles, out-of-range remap offsets, invalid table bounds, and non-sampler properties.
+- Important limitation: the GPU-side pipeline planner still rejects dynamic sampler operations and does not yet construct the sampler root SRV/table bindings. Therefore this emitter path is not reachable through the active Legacy pipeline generation yet. D3D12 sampler-heap creation/binding and submission retention are still missing. The test is authored but not executed; no Rust build, Windows/DXIL validation, runtime launch, or GPU validation was performed. Legacy remains unsupported and not tester-ready.
