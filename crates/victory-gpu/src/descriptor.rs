@@ -869,6 +869,24 @@ pub(crate) fn release_dynamic(heap: usize, first: u32, n: u32) {
     }
 }
 
+/// Runs `f` with the host view heap belonging to the exact title heap
+/// handle supplied by the command-list state. Unlike `with_view_heap`, this
+/// never substitutes another heap merely because it is larger. The registry
+/// read lock keeps the title heap alive while its lazily-created host mirror
+/// is obtained and used.
+#[cfg(windows)]
+pub(crate) fn with_view_host_heap<T>(heap: usize, f: impl FnOnce(&host::HostHeap) -> T) -> Option<T> {
+    let heaps = SHADER_HEAPS.read().unwrap_or_else(|e| e.into_inner());
+    let (_, _, at) = heaps.iter().find(|&&(_, _, registered)| registered == heap)?;
+    // SAFETY: the registry read lock prevents Heap::drop from unregistering
+    // or freeing this title heap until the callback returns.
+    let title_heap = unsafe { &*(*at as *const Heap) };
+    if title_heap.samplers() {
+        return None;
+    }
+    Some(f(title_heap.host()?))
+}
+
 /// Runs `f` with the host heap of the title's largest view heap, if there is
 /// one (nothing is waited for).
 #[cfg(windows)]
