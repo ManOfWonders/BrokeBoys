@@ -1203,3 +1203,12 @@ Code commits:
 - The existing standalone sampler-generation builder marks its result as unpaired. Such a generation is retained as a useful construction primitive, but the paired binders now reject it rather than accepting an unrelated sampler heap merely because its source heap ID differs.
 - This deliberately closes an unsafe acceptance gap; it does not yet add the paired generation builder. Dynamic sampler support remains disabled until that builder, root-signature integration, and active pipeline wiring are complete.
 - Verification: source and documentation commits were pushed; no Rust build, tests, Windows runtime, or GPU validation was run.
+
+
+
+## 2026-12-09 — Pair-validated stage binding contract
+
+- Added `LegacyShaderGeneration::stage_bindings_for_sampler_pair`. It accepts the sampler generation directly and checks that it carries the exact resource heap identity and revision owned by the resource shader generation before deriving stage-local sampler bindings.
+- The helper also rejects missing sampler source identity/revision, an aliased source heap, a missing sampler remap GPU address, and a sampler table count that differs from the sampler heap's actual descriptor count.
+- This closes a caller-side validation gap between the previously added stage binding bridge and the low-level paired command-list binders. It does **not** build the two heaps from one snapshot or wire the path into active pipeline creation; those remain the next integration tasks.
+- Dynamic sampler operations remain disabled in the active renderer. No Rust build, tests, Windows runtime, or GPU validation was performed.
