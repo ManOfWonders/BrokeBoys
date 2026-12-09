@@ -411,6 +411,8 @@ pub(crate) struct State {
     /// selected later, once this state also knows the exact bound descriptor
     /// heap. The raw handle above remains for diagnostics and title callbacks.
     pending: Option<crate::pipeline::PendingPipeline>,
+    /// Captured while the title pipeline handle is known to be live.
+    builder: bool,
     /// View heap, sampler heap.
     heaps: [usize; 2],
     graphics: Vec<Root>,
@@ -1078,6 +1080,7 @@ impl State {
     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
         self.pipeline = pipeline as usize;
         self.pending = crate::pipeline::pending_pipeline(pipeline);
+        self.builder = crate::pipeline::is_builder(pipeline);
     }
 
     /// The ordinary host pipeline from the command state's owned identity.
@@ -1742,7 +1745,7 @@ impl State {
             let memory = if t.host.root_srvs.contains(&victory_shader::emit::SLOT_MEMORY) {
                 // Only through a store by address: what it stores through
                 // views is declared with them.
-                let use_ = if crate::pipeline::is_builder(self.pipeline as This) || writes && t.stores_by_address {
+                let use_ = if self.builder || writes && t.stores_by_address {
                     crate::memory::Use::Builds { back: writes }
                 } else {
                     crate::memory::Use::Reads
@@ -2902,7 +2905,7 @@ impl State {
             return;
         }
         // The ray-tracing structure builder's stages run all or none.
-        if crate::pipeline::is_builder(self.pipeline as This) && !crate::pipeline::builder_runs() {
+        if self.builder && !crate::pipeline::builder_runs() {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             {
@@ -2945,7 +2948,7 @@ impl State {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             // A stage of the structure builder that cannot be bound is a
             // dropped stage: the others stop too.
-            if crate::pipeline::is_builder(self.pipeline as This) {
+            if self.builder {
                 crate::pipeline::builder_rests("one of its dispatches could not be bound");
             }
             return;
@@ -2953,7 +2956,7 @@ impl State {
         #[cfg(feature = "diagnostics")]
         list.note_op(|| self.op_text(format!("dispatch {x}x{y}x{z}"), true));
         #[cfg(feature = "diagnostics")]
-        if crate::pipeline::is_builder(self.pipeline as This) {
+        if self.builder {
             crate::capture::op(list as *const _ as usize, || format!("builder {}", p.name));
             self.list_dropped_roots([x, y, z]);
         }
@@ -2966,7 +2969,7 @@ impl State {
         let threads = [x, y, z];
         let [x, y, z] = size.map_or(threads, |size| dispatch_groups(threads, size));
         if size.is_some() {
-            if !crate::pipeline::is_builder(self.pipeline as This) {
+            if !self.builder {
                 once!(pipeline = p.name, "a dispatch counted in threads that is not the structure builder's");
             }
             if let Some((param, word)) = compute_word(p, victory_shader::emit::USER_DISPATCH_THREADS_X) {
@@ -4086,7 +4089,7 @@ impl State {
             crate::pipeline::note_drop(self.pipeline as This);
             return false;
         }
-        if crate::pipeline::is_builder(self.pipeline as This) && !crate::pipeline::builder_runs() {
+        if self.builder && !crate::pipeline::builder_runs() {
             return false;
         }
         const DRAW: u32 = 0;
