@@ -923,6 +923,19 @@ mod tests {
     /// A first use queues the pipeline and, within the budget, gets the
     /// worker's answer (here: no host pipeline for no shaders).
     #[test]
+    fn legacy_variant_keys_separate_heap_revisions_and_contracts() {
+        let base = super::LegacyVariantKey {
+            heap_id: 7,
+            revision: 11,
+            contract: [3; 32],
+        };
+        assert_eq!(base, super::LegacyVariantKey { ..base });
+        assert_ne!(base, super::LegacyVariantKey { revision: 12, ..base });
+        assert_ne!(base, super::LegacyVariantKey { heap_id: 8, ..base });
+        assert_ne!(base, super::LegacyVariantKey { contract: [4; 32], ..base });
+    }
+
+    #[test]
     fn first_use_is_made_by_a_worker() {
         let p = Arc::new(Pending::new(Vec::new(), None));
         assert!(ready(&p).is_none());
