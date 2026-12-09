@@ -76,6 +76,16 @@ This is **not yet normal pipeline-worker queue integration**: the queue still sc
 - Limitation: this validates the descriptor *class* but does not infer heterogeneous view format/dimension from resource-consuming shader semantics. It does not add worker queue scheduling, dynamic sampler binding, title-table migration, raw address/stride remapping, or mesh fallback. Legacy remains fail-closed and not tester-ready.
 - Code commits: `00dcced` and `9c9a088`.
 
+
+### Shader-operation-derived legacy descriptor classes (2026-12-08)
+
+- Added `LegacyHeapOperationInventory::checked_contract_hints` in `crates/victory-gpu/src/descriptor/legacy.rs`. It derives CBV/SRV/UAV class from each operation's retained DXIL resource-property encoding through the shared checked decoder, then emits deduplicated contract hints in stable operation order.
+- The caller supplies a parallel raw-twin decision from the shader-lowering stage that has access to title resource-layout semantics. The helper validates exact vector lengths, inventory/order consistency, rejects unknown resource-property encodings, rejects raw-twin flags on samplers, and rejects repeated signatures with conflicting raw-twin decisions. It deliberately does not guess view format/dimension or infer raw-twin behavior from descriptor index values.
+- Added regression coverage for successful SRV class derivation, missing/extra raw-twin metadata, unknown class encodings, and conflicting metadata for repeated signatures.
+- Tests authored: `inventory_derives_contract_classes_and_rejects_conflicting_raw_twins`. Tests executed: none; no Rust build or test run was performed. No Windows CI run, D3D12 runtime launch, or GPU validation was performed.
+- Scope limitation: this is a checked semantic-contract construction primitive, not yet connected to `Pending`'s ordinary worker or the live lowering-to-host pipeline. Full format/dimension inference from resource-consuming IR operations, heterogeneous heap support, sampler binding, title-table migration, raw address/stride remapping, and mesh fallback remain open. Legacy remains fail-closed and is not tester-ready.
+- Code commit: `cd69fbc2624524073e31b37195bf9853bb422f0f`.
+
 ## Additional implementation checkpoints
 
 ### Automatic adapter selection validation (2026-12-04)
