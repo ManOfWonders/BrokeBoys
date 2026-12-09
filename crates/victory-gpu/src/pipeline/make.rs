@@ -75,6 +75,31 @@ impl Pending {
         &self.key
     }
 
+    /// Captures the exact dynamic descriptor-operation inventory from the
+    /// shader stages in the same order used by the legacy PSO constructor.
+    /// This deliberately uses the ordinary translation only as a metadata
+    /// source; no legacy DXIL or descriptor generation is produced here.
+    /// A pipeline with no dynamic heap operations, an unsupported stage, or
+    /// incomplete source provenance is rejected.
+    pub(crate) fn legacy_operation_inventory(
+        &self,
+    ) -> Option<crate::descriptor::legacy::LegacyPipelineHeapOperations> {
+        let names: Vec<&str> = self.shaders.iter().map(|shader| shader.stage).collect();
+        let order = legacy_stage_order(&names)?;
+        let translated: Vec<&super::Translated> = order
+            .iter()
+            .map(|index| self.shaders.get(*index)?.translated())
+            .collect::<Option<_>>()?;
+        let stages: Vec<_> = translated
+            .iter()
+            .map(|shader| (
+                shader.host.heap_operations.as_slice(),
+                shader.host.heap_operation_sources.as_slice(),
+            ))
+            .collect();
+        crate::descriptor::legacy::LegacyPipelineHeapOperations::from_stages(&stages)
+    }
+
     fn make(&self) {
         // Not through `OnceLock::get_or_init`: a worker the driver's compiler
         // crashed under stays inside the call for good (see [`guard_start`]),
@@ -97,6 +122,30 @@ impl Pending {
         let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
         done.notify_all();
     }
+}
+
+
+/// Stage order shared with HostPipeline's legacy constructor. Duplicate or
+/// unknown stages are rejected rather than letting metadata and PSO stages
+/// silently refer to different shaders.
+fn legacy_stage_order(stages: &[&str]) -> Option<Vec<usize>> {
+    let unique = |name: &str| {
+        let mut found = stages.iter().enumerate().filter(|(_, stage)| **stage == name);
+        let index = found.next().map(|(index, _)| index)?;
+        found.next().is_none().then_some(index)
+    };
+    if stages.len() == 1 && stages[0] == "compute" {
+        return Some(vec![0]);
+    }
+    if stages.iter().any(|stage| !matches!(*stage, "vertex" | "pixel")) {
+        return None;
+    }
+    let vertex = unique("vertex")?;
+    let mut order = vec![vertex];
+    if let Some(pixel) = unique("pixel") {
+        order.push(pixel);
+    }
+    (order.len() == stages.len()).then_some(order)
 }
 
 /// Pipelines not made for being on the list of those the driver's compiler
@@ -735,6 +784,19 @@ fn drained() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn legacy_stage_order_matches_the_pipeline_stage_contract() {
+        assert_eq!(legacy_stage_order(&["compute"]), Some(vec![0]));
+        assert_eq!(legacy_stage_order(&["pixel", "vertex"]), Some(vec![1, 0]));
+        assert_eq!(legacy_stage_order(&["vertex", "pixel"]), Some(vec![0, 1]));
+        assert_eq!(legacy_stage_order(&["vertex"]), Some(vec![0]));
+        assert_eq!(legacy_stage_order(&["mesh"]), None);
+        assert_eq!(legacy_stage_order(&["vertex", "vertex"]), None);
+        assert_eq!(legacy_stage_order(&["compute", "pixel"]), None);
+        assert_eq!(legacy_stage_order(&["vertex", "geometry"]), None);
+    }
 
     #[test]
     fn worker_count_follows_the_processors_and_the_switch() {
