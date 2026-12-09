@@ -19,7 +19,7 @@
 
 The complete development log is maintained in the separate **[Recent Developments document](docs/d3d12-hardware-capability-groundwork.md)**. It records the project's implementation history and every new meaningful code change, feature, fix, test, documentation update, and verification status. Check it for the detailed technical record; this main README stays focused on the project, setup, launch instructions, credits, and license.
 
-**Latest Legacy-D3D12 groundwork (Dec 8):** descriptor planning now uses the shader's image-versus-buffer access family to narrow mixed SRV/UAV candidates. Exact dimensions, formats, and strides must still match within each family; ambiguous cases remain rejected, and Legacy is still unsupported.
+**Latest Legacy-D3D12 groundwork (Dec 8):** descriptor planning uses image-versus-buffer access semantics to narrow mixed heaps and rejects deduplicated operations whose use sites disagree on that semantic. Exact dimensions, formats, and strides still require validation; Legacy remains unsupported.
 
 
 BrokeBoys is a work-in-progress fork of fxceless’s fork of victory + [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
