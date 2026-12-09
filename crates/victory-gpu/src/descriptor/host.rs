@@ -214,7 +214,10 @@ impl LegacyOperationRemapBuffer {
 pub(crate) struct LegacySamplerGeneration {
     pub(crate) heap: ID3D12DescriptorHeap,
     pub(crate) gpu: D3D12_GPU_DESCRIPTOR_HANDLE,
-    /// Immutable five-dword-per-source-slot descriptor remap for this snapshot.
+    /// Immutable dense one-dword-per-source-slot sampler remap for this snapshot.
+    /// The word at source slot N is a class-local sampler-heap index; zero is
+    /// the initialized null sampler. This is intentionally not the interleaved
+    /// five-dword resource-slot map.
     pub(crate) remap: ID3D12Resource,
     pub(crate) remap_gpu: u64,
     _resources: Vec<ID3D12Resource>,
@@ -3877,10 +3880,12 @@ impl HostHeap {
                 None,
                 source_count,
             )?;
-            // Upload the exact remap snapshot paired with this descriptor
-            // generation. Five dwords per source slot are consumed by the
-            // future legacy shader lowering path.
-            let words = map.mapping_words();
+            // Upload a dense sampler-only remap paired with this exact
+            // descriptor snapshot. The legacy shader's checked remap load
+            // advances one dword per original title source slot; uploading
+            // mapping_words() here would incorrectly step through the
+            // interleaved five-dword CBV/SRV/UAV/sampler/raw record.
+            let words = map.sampler_operation_words();
             let bytes = words.len().checked_mul(std::mem::size_of::<u32>())?;
             let (remap, remap_data) = host()?.upload_buffer(u64::try_from(bytes).ok()?);
             if remap_data.is_null() {
