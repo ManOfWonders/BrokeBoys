@@ -393,6 +393,7 @@ impl Pending {
             &contract_hints,
         );
         let key = LegacyVariantKey {
+            pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
             heap_id,
             revision,
             contract,
@@ -511,7 +512,12 @@ impl Pending {
         // immutable generation while the exact title heap is registry-protected.
         let prepared = crate::descriptor::with_view_host_heap(title_heap, |heap| {
             let (heap_id, revision) = heap.legacy_snapshot_key();
-            let key = LegacyVariantKey { heap_id, revision, contract };
+            let key = LegacyVariantKey {
+                pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
+                heap_id,
+                revision,
+                contract,
+            };
             {
                 let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(pipeline) = cache.get(&key) {
@@ -1325,6 +1331,7 @@ mod tests {
     #[test]
     fn legacy_variant_keys_separate_heap_revisions_and_contracts() {
         let base = super::LegacyVariantKey {
+            pipeline: [2; 32],
             heap_id: 7,
             revision: 11,
             contract: [3; 32],
@@ -1333,6 +1340,7 @@ mod tests {
         assert_ne!(base, super::LegacyVariantKey { revision: 12, ..base });
         assert_ne!(base, super::LegacyVariantKey { heap_id: 8, ..base });
         assert_ne!(base, super::LegacyVariantKey { contract: [4; 32], ..base });
+        assert_ne!(base, super::LegacyVariantKey { pipeline: [5; 32], ..base });
     }
 
     #[test]
