@@ -1661,6 +1661,17 @@ impl State {
             list.bind_pipeline(&p.name, &p.pso, &p.root);
         }
         if let Some(generation) = p.legacy_generation.as_ref() {
+            // A generation is valid only for the exact title heap currently
+            // bound on this command-list state and the descriptor revision
+            // from which its immutable copies were made. Never bind a stale
+            // generation after the title rewrites or switches its view heap.
+            let current = crate::descriptor::with_view_host_heap(self.heaps[0], |host| {
+                host.legacy_generation_is_current(generation)
+            }).unwrap_or(false);
+            if !current {
+                once!("legacy pipeline refused at draw time: its descriptor generation no longer matches the bound title view heap");
+                return false;
+            }
             let has_title_tables = p
                 .stages
                 .iter()
