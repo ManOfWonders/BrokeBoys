@@ -650,7 +650,7 @@ impl Shader {
         nonuniform: bool,
         props: (u32, u32),
     ) -> Option<V> {
-        if table_count == 0 || typed_null_index >= table_count || resource_class > 2 {
+        if table_count == 0 || typed_null_index >= table_count || resource_class > 3 {
             return None;
         }
         let table_last = table_register.checked_add(table_count.checked_sub(1)?)?;
@@ -1338,6 +1338,11 @@ mod heap_operation_tests {
         assert!(shader.legacy_descriptor_table_handle(
             block, slot, 8, 0, 240, 9, 4, 16, 5, 12, 1, true, (11, 0),
         ).is_some());
+        // Sampler descriptors use the same checked remap/table-index
+        // primitive, but their D3D12 table and heap are bound separately.
+        assert!(shader.legacy_descriptor_table_handle(
+            block, slot, 8, 3, 240, 9, 0, 16, 0, 14, 3, true, (14, 0),
+        ).is_some());
         assert!(shader.legacy_descriptor_table_handle(
             block, slot, 8, 0, 240, 9, 4, 0, 0, 12, 1, true, (11, 0),
         ).is_none());
@@ -1345,7 +1350,7 @@ mod heap_operation_tests {
             block, slot, 8, 0, 240, 9, u32::MAX, 2, 0, 12, 1, true, (11, 0),
         ).is_none());
         assert!(shader.legacy_descriptor_table_handle(
-            block, slot, 8, 0, 240, 9, 4, 16, 5, 12, 3, true, (11, 0),
+            block, slot, 8, 0, 240, 9, 4, 16, 5, 12, 4, true, (11, 0),
         ).is_none());
         assert!(shader.legacy_descriptor_table_handle(
             block, slot, 8, 0, 240, 9, 4, 16, 16, 12, 1, true, (11, 0),
