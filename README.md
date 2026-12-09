@@ -19,6 +19,8 @@
 
 The complete development log is maintained in the separate **[Recent Developments document](docs/d3d12-hardware-capability-groundwork.md)**. It records the project's implementation history and every new meaningful code change, feature, fix, test, documentation update, and verification status. Check it for the detailed technical record; this main README stays focused on the project, setup, launch instructions, credits, and license.
 
+**Latest Legacy-D3D12 groundwork (Dec 8):** shader metadata now preserves whether each dynamic descriptor use is consumed by an image or buffer instruction. This narrows semantic matching but does not yet resolve exact view dimensions/formats or enable the Legacy path.
+
 
 BrokeBoys is a work-in-progress fork of fxceless’s fork of victory + [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
 
