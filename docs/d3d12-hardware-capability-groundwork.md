@@ -730,3 +730,22 @@ Code commit: `8cfffb6b1014fc65657e3140019264a2f43c5cbe`.
 - `crates/victory-gpu/src/descriptor.rs`: changed the legacy planning module to crate visibility so the pipeline factory can name its operation-signature and remap-contract types. This is required for the new Pending-to-generation bridge and the existing cross-module inventory integration.
 - Tests authored: none. Tests executed: none. No Rust build was available in this work session, so compile validation of the visibility correction and bridge remains outstanding.
 - Code commit: `708aee014504e351c33940f2ff06bf63571a7694`.
+
+
+### Snapshot-backed descriptor-shape contract resolution (2026-12-08)
+
+- `crates/victory-gpu/src/descriptor/legacy.rs`: added `LegacyOperationContractHint`. Callers now identify only the shader operation signature, descriptor class, and whether the operation requires a raw twin; they no longer supply a guessed native view shape.
+- Added `LegacyDescriptorMap::checked_uniform_operation_contracts`. It resolves the exact shape while the live heap snapshot's write barrier is held. A normal resource operation is accepted only when every slot of the requested class has known, valid metadata and all those shapes agree. Heterogeneous or incomplete classes are rejected rather than mapped under an arbitrary null shape.
+- Raw-twin contracts are accepted only for SRV operations when every available twin has the canonical raw-buffer SRV shape. Missing twins remain null through the existing remap builder; an unexpected twin shape rejects the generation.
+- `crates/victory-gpu/src/descriptor/host.rs`: moved contract resolution into `build_legacy_shader_generation`, inside the same `with_legacy_source` snapshot that copies descriptors, clones resource holds, and uploads operation remaps. This closes the gap where shape decisions could otherwise be made against a different heap generation.
+- `crates/victory-gpu/src/pipeline/make.rs`: changed the explicit pending-pipeline bridge to accept semantic class/raw-twin hints instead of caller-authored descriptor shapes.
+- Tests authored: `uniform_contract_resolution_requires_complete_homogeneous_shapes` covers consistent, mixed, and incomplete shape metadata; `raw_twin_contract_requires_the_canonical_raw_srv_shape` covers canonical and rejected raw-twin metadata. Tests executed: none.
+- Limitations: homogeneous-class inference is intentionally conservative and will reject real workloads whose same-class heap contains multiple valid view shapes. Supporting those requires deriving the expected view shape from shader resource semantics (including format/dimension), not loosening this check. Samplers, ordinary worker-factory integration, generation-keyed caching, title descriptor-table migration, heap address/stride remapping, and mesh fallback remain incomplete. Legacy remains disabled and is not tester-ready.
+- No Rust build, Windows compilation, CI workflow, D3D12 runtime, or GPU validation was run.
+
+Code commits:
+- `2719a1648e09ac67623ed4386e25aff6e73c90c6` — snapshot-backed shape resolver.
+- `9be8011bec7049f400419f76a59c046da575cd9a` — use resolver during atomic generation creation.
+- `096b3ba484a0acc70eb4cdee7c8104e8ece5af7f` — pass semantic contract hints from Pending.
+- `981117e0a450df120ad6c85f99ad7462bd08a713` — resolver regression tests.
+- `5fef7e1836458552705b21af5ea4674c09393fb8` — clarify integration contract.
