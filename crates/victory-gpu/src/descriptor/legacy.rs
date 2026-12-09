@@ -2127,6 +2127,7 @@ mod tests {
         let source = HostHeapOperationSource {
             operation_index: 0,
             operation,
+            access: victory_shader::emit::HeapOperationAccess::Image,
             site: (3, 7),
             source: victory_shader::resource::Source::Loaded {
                 load: (2, 4),
@@ -2178,6 +2179,7 @@ mod tests {
         let source = HostHeapOperationSource {
             operation_index: 0,
             operation,
+            access: victory_shader::emit::HeapOperationAccess::Image,
             site: (1, 2),
             source: Source::Loaded { load: (3, 4), first: 0 },
         };
@@ -2220,6 +2222,7 @@ mod tests {
         let source = HostHeapOperationSource {
             operation_index: 0,
             operation,
+            access: victory_shader::emit::HeapOperationAccess::Image,
             site: (0, 0),
             source: Source::Loaded { load: (0, 0), first: 0 },
         };
