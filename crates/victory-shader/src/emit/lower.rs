@@ -8178,7 +8178,7 @@ impl<'a> Lower<'a> {
             let access = match self.p.blocks
                 .get(site.0)
                 .and_then(|block| block.insts.get(site.1))
-                .map(Inst::name)
+                .map(|inst| inst.name())
             {
                 Some(name) if name.starts_with("image_") => super::HeapOperationAccess::Image,
                 Some(name) if name.starts_with("buffer_") || name.starts_with("s_buffer_") => {
