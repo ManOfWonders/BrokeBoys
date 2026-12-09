@@ -161,14 +161,20 @@ impl Pending {
             contract,
         };
 
-        let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(pipeline) = cache.get(&key) {
-            let current = pipeline.legacy_generation.as_ref()
-                .is_some_and(|generation| heap.legacy_generation_is_current(generation));
-            if current {
-                return Some(pipeline.clone());
+        // Never hold the variant-cache mutex while copying descriptors or
+        // compiling a driver pipeline. Multiple workers may race to build the
+        // same immutable snapshot; the second lookup below selects the first
+        // still-current result and drops the duplicate safely.
+        {
+            let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(pipeline) = cache.get(&key) {
+                let current = pipeline.legacy_generation.as_ref()
+                    .is_some_and(|generation| heap.legacy_generation_is_current(generation));
+                if current {
+                    return Some(pipeline.clone());
+                }
+                cache.remove(&key);
             }
-            cache.remove(&key);
         }
 
         let generation = Arc::new(heap.build_legacy_shader_generation(
@@ -192,6 +198,15 @@ impl Pending {
             remap_space,
         )?);
 
+        let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = cache.get(&key) {
+            let current = existing.legacy_generation.as_ref()
+                .is_some_and(|generation| heap.legacy_generation_is_current(generation));
+            if current {
+                return Some(existing.clone());
+            }
+            cache.remove(&key);
+        }
         // Keep the cache bounded across both heap churn and descriptor
         // revisions. Clearing cache ownership never invalidates a variant
         // already retained by a command list or caller.
