@@ -273,8 +273,11 @@ impl Pending {
             }),
         )?;
         let hints = inventory.checked_contract_hints_from_sources(
-            &operations.operations, &operations.sources, raw_twins,
+            &operations.operations, &operations.sources,
         )?;
+        if hints.iter().map(|hint| hint.raw_twin).ne(raw_twins.iter().copied()) {
+            return None;
+        }
         let contract = legacy_contract_digest(
             register_spaces, reserved_spaces, remap_register, remap_space, &hints,
         );
@@ -325,8 +328,10 @@ impl Pending {
         let contract_hints = inventory.checked_contract_hints_from_sources(
             &operations.operations,
             &operations.sources,
-            raw_twins,
         )?;
+        if contract_hints.iter().map(|hint| hint.raw_twin).ne(raw_twins.iter().copied()) {
+            return None;
+        }
 
         // Every input that changes generated DXIL, root layout, or copied
         // descriptors participates in the variant key. The heap revision is
