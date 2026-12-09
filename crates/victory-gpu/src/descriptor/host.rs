@@ -302,6 +302,105 @@ fn legacy_table_handles(
     Some(handles)
 }
 
+/// Binds both descriptor heaps in one D3D12 call and installs the
+/// sampler remap/table root parameters. The caller must retain both
+/// generations until the command list's submissions retire.
+#[allow(dead_code)]
+pub(crate) fn bind_legacy_graphics_with_sampler(
+    list: &ID3D12GraphicsCommandList,
+    generation: &LegacyShaderGeneration,
+    sampler: &LegacySamplerGeneration,
+    resource_root: super::legacy::LegacyRootParameterPlan,
+    sampler_root: super::legacy::LegacySamplerRootParameterPlan,
+    sampler_bindings: &victory_shader::emit::LegacyShaderBindings,
+) -> Option<()> {
+    if !resource_root.is_well_formed()
+        || !sampler_root.is_well_formed()
+        || sampler_bindings.sampler_operations.is_empty()
+        || sampler_bindings.sampler_remap.is_none()
+        || sampler_bindings.sampler_table.is_none()
+    {
+        return None;
+    }
+    let (remap_register, _) = sampler_bindings.sampler_remap?;
+    let table = sampler_bindings.sampler_table?;
+    if table.count == 0 || table.count > 2048 || table.register.checked_add(table.count - 1).is_none() {
+        return None;
+    }
+    let host = host()?;
+    let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+    if step == 0 { return None; }
+    let sampler_table_gpu = D3D12_GPU_DESCRIPTOR_HANDLE {
+        ptr: sampler.gpu.ptr.checked_add(u64::from(0u32).checked_mul(u64::from(step))?)?,
+    };
+    if generation.remap.source_count != sampler_bindings.source_count {
+        return None;
+    }
+    let resource_tables = legacy_table_handles(generation)?;
+    unsafe {
+        // D3D12 requires all shader-visible heaps used by a command list to be
+        // supplied together; separate SetDescriptorHeaps calls replace, not add.
+        list.SetDescriptorHeaps(&[
+            Some(generation.resources.heap.clone()),
+            Some(sampler.heap.clone()),
+        ]);
+        list.SetGraphicsRootShaderResourceView(resource_root.remap_root_srv, generation.remap.gpu);
+        list.SetGraphicsRootDescriptorTable(resource_root.cbv_table, resource_tables[0]);
+        list.SetGraphicsRootDescriptorTable(resource_root.srv_table, resource_tables[1]);
+        list.SetGraphicsRootDescriptorTable(resource_root.uav_table, resource_tables[2]);
+        list.SetGraphicsRootShaderResourceView(sampler_root.remap_root_srv, sampler.remap_gpu);
+        list.SetGraphicsRootDescriptorTable(sampler_root.sampler_table, sampler_table_gpu);
+    }
+    let _ = remap_register;
+    Some(())
+}
+
+/// Compute variant of the paired resource/sampler heap binder.
+#[allow(dead_code)]
+pub(crate) fn bind_legacy_compute_with_sampler(
+    list: &ID3D12GraphicsCommandList,
+    generation: &LegacyShaderGeneration,
+    sampler: &LegacySamplerGeneration,
+    resource_root: super::legacy::LegacyRootParameterPlan,
+    sampler_root: super::legacy::LegacySamplerRootParameterPlan,
+    sampler_bindings: &victory_shader::emit::LegacyShaderBindings,
+) -> Option<()> {
+    if !resource_root.is_well_formed()
+        || !sampler_root.is_well_formed()
+        || sampler_bindings.sampler_operations.is_empty()
+        || sampler_bindings.sampler_remap.is_none()
+        || sampler_bindings.sampler_table.is_none()
+    {
+        return None;
+    }
+    let table = sampler_bindings.sampler_table?;
+    if table.count == 0 || table.count > 2048 || table.register.checked_add(table.count - 1).is_none() {
+        return None;
+    }
+    let host = host()?;
+    let step = host.device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+    if step == 0 { return None; }
+    let sampler_table_gpu = D3D12_GPU_DESCRIPTOR_HANDLE { ptr: sampler.gpu.ptr };
+    if generation.remap.source_count != sampler_bindings.source_count {
+        return None;
+    }
+    let resource_tables = legacy_table_handles(generation)?;
+    unsafe {
+        list.SetDescriptorHeaps(&[
+            Some(generation.resources.heap.clone()),
+            Some(sampler.heap.clone()),
+        ]);
+        list.SetComputeRootShaderResourceView(resource_root.remap_root_srv, generation.remap.gpu);
+        list.SetComputeRootDescriptorTable(resource_root.cbv_table, resource_tables[0]);
+        list.SetComputeRootDescriptorTable(resource_root.srv_table, resource_tables[1]);
+        list.SetComputeRootDescriptorTable(resource_root.uav_table, resource_tables[2]);
+        list.SetComputeRootShaderResourceView(sampler_root.remap_root_srv, sampler.remap_gpu);
+        list.SetComputeRootDescriptorTable(sampler_root.sampler_table, sampler_table_gpu);
+    }
+    let _ = step;
+    Some(())
+}
+
 /// Binds a validated legacy generation to a graphics command list. The caller
 /// must keep the generation alive until the list's submissions complete.
 #[allow(dead_code)]
