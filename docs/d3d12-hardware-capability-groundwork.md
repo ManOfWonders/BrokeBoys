@@ -798,3 +798,13 @@ Code commits:
 - Tests authored: none. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
 - Limitations: this adds exact lookup but does not yet invoke the legacy pipeline constructor from draw/dispatch. Pipeline variant caching, descriptor revision invalidation, heterogeneous descriptor inference, dynamic samplers, and raw-address remapping remain outstanding. Legacy stays fail-closed.
 - Commit: `80177bb`.
+
+
+### Legacy generation freshness check (2026-12-08)
+
+- Added `HostHeap::legacy_generation_is_current`. It verifies both the exact host-heap identity and captured descriptor revision while holding the same Made barrier and metadata sidecar locks used by snapshot construction. A future cache can reject a generation after any logical descriptor update instead of reusing stale mappings.
+- The check intentionally does not mutate or rebuild generations, and it does not claim the GPU-visible descriptors can be updated in place. Callers must build a new immutable generation when the check fails and retain old generations until their submitted lists retire.
+- File changed: `crates/victory-gpu/src/descriptor/host.rs`.
+- Tests authored: none. Tests executed: none; no Rust build, CI, Windows launch, or GPU validation was performed.
+- Outstanding: normal draw/dispatch pipeline variant creation and cache wiring, semantic shape resolution for heterogeneous heaps, dynamic samplers, title-table migration, raw address/stride mapping, and mesh fallback. Legacy remains disabled/fail-closed.
+- Commit: `48e1162`.
