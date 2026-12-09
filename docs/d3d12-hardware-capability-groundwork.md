@@ -749,3 +749,13 @@ Code commits:
 - `096b3ba484a0acc70eb4cdee7c8104e8ece5af7f` — pass semantic contract hints from Pending.
 - `981117e0a450df120ad6c85f99ad7462bd08a713` — resolver regression tests.
 - `5fef7e1836458552705b21af5ea4674c09393fb8` — clarify integration contract.
+
+### Legacy root-parameter binding validation (2026-12-08)
+
+- Hardened `LegacyRootParameterPlan` with a reusable structural validator. It verifies the four reserved root indices are contiguous, distinct, and non-overflowing, and that the declared parameter count and DWORD cost match the actual remap-root-SRV plus three-table layout.
+- Both graphics and compute descriptor-generation bind helpers now revalidate the plan immediately before issuing D3D12 root-binding calls. Previously they checked only the declared count and DWORD cost, which would not detect a copied or malformed plan with aliased indices.
+- Added regression coverage for a valid generated plan, aliased table indices, a truncated parameter count, and an overflowing final index.
+- Files changed: `crates/victory-gpu/src/descriptor/legacy.rs` and `crates/victory-gpu/src/descriptor/host.rs`.
+- Tests authored: root-plan structural validation cases. Tests executed: none; no Rust build or test run was available in this session. No Windows build, runtime launch, or GPU validation was performed.
+- This is a defensive binding-contract fix only. It does not connect the legacy generation to the normal pipeline worker/cache or command recorder, add dynamic sampler translation, solve heterogeneous descriptor-shape inference, or enable the Legacy path. Legacy remains unsupported and not tester-ready.
+- Commits: [`4f03836`](https://github.com/ManOfWonders/BrokeBoys/commit/4f038369f48262424fa8f9b56068114652a5a1f1), [`619db40`](https://github.com/ManOfWonders/BrokeBoys/commit/619db404a5145ca03d069561ef669cc41b301489).
