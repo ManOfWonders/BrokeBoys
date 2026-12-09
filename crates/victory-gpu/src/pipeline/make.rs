@@ -148,30 +148,17 @@ impl Pending {
         // descriptors participates in the variant key. The heap revision is
         // captured coherently with the sidecar metadata before cache lookup.
         let (heap_id, revision) = heap.legacy_snapshot_key();
-        let mut contract = blake3::Hasher::new();
-        for space in register_spaces {
-            contract.update(&space.to_le_bytes());
-        }
-        for space in reserved_spaces {
-            contract.update(&space.to_le_bytes());
-        }
-        contract.update(&remap_register.to_le_bytes());
-        contract.update(&remap_space.to_le_bytes());
-        for hint in contract_hints {
-            contract.update(&[
-                hint.signature.sampler as u8,
-                hint.signature.nonuniform as u8,
-                hint.signature.bounded as u8,
-                hint.raw_twin as u8,
-                hint.kind as u8,
-            ]);
-            contract.update(&hint.signature.props.0.to_le_bytes());
-            contract.update(&hint.signature.props.1.to_le_bytes());
-        }
+        let contract = legacy_contract_digest(
+            register_spaces,
+            reserved_spaces,
+            remap_register,
+            remap_space,
+            contract_hints,
+        );
         let key = LegacyVariantKey {
             heap_id,
             revision,
-            contract: *contract.finalize().as_bytes(),
+            contract,
         };
 
         let mut cache = self.legacy_variants.lock().unwrap_or_else(|e| e.into_inner());
@@ -240,6 +227,42 @@ impl Pending {
     }
 }
 
+
+/// Hash the full legacy binding contract with explicit sequence lengths
+/// and a versioned domain. Length-prefixing prevents different partitions
+/// of the reserved-space and operation-hint sequences from sharing a cache key.
+fn legacy_contract_digest(
+    register_spaces: [u32; 3],
+    reserved_spaces: &[u32],
+    remap_register: u32,
+    remap_space: u32,
+    hints: &[crate::descriptor::legacy::LegacyOperationContractHint],
+) -> [u8; 32] {
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"victory-legacy-pipeline-contract-v2");
+    for space in register_spaces {
+        hash.update(&space.to_le_bytes());
+    }
+    hash.update(&(reserved_spaces.len() as u64).to_le_bytes());
+    for space in reserved_spaces {
+        hash.update(&space.to_le_bytes());
+    }
+    hash.update(&remap_register.to_le_bytes());
+    hash.update(&remap_space.to_le_bytes());
+    hash.update(&(hints.len() as u64).to_le_bytes());
+    for hint in hints {
+        hash.update(&[
+            hint.signature.sampler as u8,
+            hint.signature.nonuniform as u8,
+            hint.signature.bounded as u8,
+            hint.raw_twin as u8,
+            hint.kind as u8,
+        ]);
+        hash.update(&hint.signature.props.0.to_le_bytes());
+        hash.update(&hint.signature.props.1.to_le_bytes());
+    }
+    *hash.finalize().as_bytes()
+}
 
 /// Stage order shared with HostPipeline's legacy constructor. Duplicate or
 /// unknown stages are rejected rather than letting metadata and PSO stages
@@ -936,6 +959,26 @@ mod tests {
         assert_ne!(base, super::LegacyVariantKey { revision: 12, ..base });
         assert_ne!(base, super::LegacyVariantKey { heap_id: 8, ..base });
         assert_ne!(base, super::LegacyVariantKey { contract: [4; 32], ..base });
+    }
+
+    #[test]
+    fn legacy_contract_digest_length_prefixes_variable_sequences() {
+        use crate::descriptor::legacy::{DescriptorKind, LegacyOperationContractHint};
+        let hint = LegacyOperationContractHint {
+            signature: victory_shader::emit::HostHeapOperation {
+                sampler: false,
+                nonuniform: true,
+                bounded: false,
+                props: (11, 0),
+            },
+            kind: DescriptorKind::Srv,
+            raw_twin: false,
+        };
+        let base = super::legacy_contract_digest([1, 2, 3], &[4, 5], 6, 7, &[hint]);
+        assert_ne!(base, super::legacy_contract_digest([1, 2, 3], &[4], 5, 6, &[hint]));
+        assert_ne!(base, super::legacy_contract_digest([1, 2, 3], &[4, 5, 6], 7, 0, &[]));
+        assert_ne!(base, super::legacy_contract_digest([1, 2, 3], &[4, 5], 6, 7, &[]));
+        assert_eq!(base, super::legacy_contract_digest([1, 2, 3], &[4, 5], 6, 7, &[hint]));
     }
 
     #[test]
