@@ -523,11 +523,32 @@ pub(crate) fn bound(this: This) {
 /// not translate, the host refuses it, or it is still being made (its first
 /// use starts that, see [`make`]).
 #[cfg(windows)]
-pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
+pub(crate) type PendingPipeline = Arc<make::Pending>;
+
+/// Retains the title pipeline's pending work independently of the title COM
+/// object's lifetime. Draw recording keeps this until its command-list state
+/// is replaced or released, so a later heap-specific variant request has the
+/// original shader/state identity available.
+#[cfg(windows)]
+pub(crate) fn pending_pipeline(this: This) -> Option<PendingPipeline> {
     if this.is_null() {
         return None;
     }
-    make::ready(&pipeline(this).host)
+    Some(pipeline(this).host.clone())
+}
+
+/// The ordinary host pipeline if it is made (or becomes ready within the
+/// normal first-use budget). Legacy selection is deliberately a separate path.
+#[cfg(windows)]
+pub(crate) fn ready_pending(pending: &PendingPipeline) -> Option<&host::HostPipeline> {
+    make::ready(pending)
+}
+
+/// The ordinary host pipeline of a title pipeline.
+#[cfg(windows)]
+pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
+    let pending = pending_pipeline(this)?;
+    make::ready(&pending)
 }
 
 /// Host pipelines queued and not made yet.
