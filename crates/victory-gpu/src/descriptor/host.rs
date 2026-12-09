@@ -312,6 +312,40 @@ impl LegacyShaderGeneration {
             Some(sampler_table),
         )
     }
+
+    /// Produces sampler-aware stage bindings only when the sampler generation
+    /// carries the exact resource heap identity/revision owned by this
+    /// generation. This prevents callers from constructing a shader binding
+    /// contract from a standalone or independently captured sampler heap.
+    #[allow(dead_code)]
+    pub(crate) fn stage_bindings_for_sampler_pair(
+        &self,
+        sampler: &LegacySamplerGeneration,
+        stage_index: usize,
+        remap_register: u32,
+        remap_space: u32,
+        sampler_remap_register: u32,
+        sampler_remap_space: u32,
+        sampler_table: victory_shader::emit::LegacyDescriptorTable,
+    ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        if sampler.source_heap_id == 0
+            || sampler.source_revision == 0
+            || sampler.source_heap_id == self.source_heap_id
+            || sampler.paired_resource_source != Some((self.source_heap_id, self.source_revision))
+            || sampler.remap_gpu == 0
+            || sampler_table.count != sampler.count
+        {
+            return None;
+        }
+        self.stage_bindings_with_sampler(
+            stage_index,
+            remap_register,
+            remap_space,
+            sampler_remap_register,
+            sampler_remap_space,
+            sampler_table,
+        )
+    }
 }
 
 /// Records the bindings for a resource-only legacy shader generation.
