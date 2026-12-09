@@ -42,12 +42,25 @@ struct LegacyVariantKey {
     contract: [u8; 32],
 }
 
+/// Lightweight enqueue-time identity. It intentionally avoids shader
+/// translation on the draw-recording thread; the full operation contract is
+/// resolved by the worker and included in the Pending-owned variant cache.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct LegacyJobKey {
+    pipeline: [u8; 32],
+    heap_id: usize,
+    revision: u64,
+    register_spaces: [u32; 3],
+    reserved_spaces: Vec<u32>,
+    remap_register: u32,
+    remap_space: u32,
+}
+
 /// A deduplicated asynchronous build for one exact legacy heap generation.
 struct LegacyJob {
-    key: LegacyVariantKey,
+    key: LegacyJobKey,
     pending: Mutex<Option<Arc<Pending>>>,
     title_heap: usize,
-    raw_twins: Vec<bool>,
     register_spaces: [u32; 3],
     reserved_spaces: Vec<u32>,
     remap_register: u32,
@@ -56,11 +69,11 @@ struct LegacyJob {
     result: Mutex<Option<Option<Weak<HostPipeline>>>>,
 }
 
-static LEGACY_JOBS: OnceLock<Mutex<HashMap<LegacyVariantKey, Arc<LegacyJob>>>> = OnceLock::new();
+static LEGACY_JOBS: OnceLock<Mutex<HashMap<LegacyJobKey, Arc<LegacyJob>>>> = OnceLock::new();
 static LEGACY_QUEUE: OnceLock<(Mutex<VecDeque<Arc<LegacyJob>>>, Condvar)> = OnceLock::new();
 static LEGACY_WORKER: OnceLock<bool> = OnceLock::new();
 
-fn legacy_jobs() -> &'static Mutex<HashMap<LegacyVariantKey, Arc<LegacyJob>>> {
+fn legacy_jobs() -> &'static Mutex<HashMap<LegacyJobKey, Arc<LegacyJob>>> {
     LEGACY_JOBS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -94,10 +107,11 @@ fn legacy_worker() -> bool {
                     // not pin its shader/state cache after compilation.
                     let pending = job.pending.lock().unwrap_or_else(|e| e.into_inner()).take();
                     let result = pending.as_ref().and_then(|pending| {
+                        let raw_twins = pending.legacy_raw_twins()?;
                         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                             pending.make_legacy_generation_pipeline_for_title_heap(
                                 job.title_heap,
-                                &job.raw_twins,
+                                &raw_twins,
                                 job.register_spaces,
                                 &job.reserved_spaces,
                                 job.remap_register,
@@ -145,10 +159,8 @@ pub(crate) fn request_legacy_variant(
     if !legacy_worker() {
         return None;
     }
-    let raw_twins = pending.legacy_raw_twins()?;
-    let key = pending.legacy_variant_key(
-        title_heap, &raw_twins, register_spaces, reserved_spaces,
-        remap_register, remap_space,
+    let key = pending.legacy_job_key(
+        title_heap, register_spaces, reserved_spaces, remap_register, remap_space,
     )?;
     let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(job) = jobs.get(&key).cloned() {
@@ -185,7 +197,6 @@ pub(crate) fn request_legacy_variant(
         key,
         pending: Mutex::new(Some(pending.clone())),
         title_heap,
-        raw_twins: raw_twins.to_vec(),
         register_spaces,
         reserved_spaces: reserved_spaces.to_vec(),
         remap_register,
@@ -300,6 +311,30 @@ impl Pending {
             return None;
         }
         Some(hints.into_iter().map(|hint| hint.raw_twin).collect())
+    }
+
+    /// Computes a lightweight queue identity without translating shaders.
+    /// The full descriptor-operation contract is resolved on the worker.
+    fn legacy_job_key(
+        &self,
+        title_heap: usize,
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<LegacyJobKey> {
+        crate::descriptor::with_view_host_heap(title_heap, |heap| {
+            let (heap_id, revision) = heap.legacy_snapshot_key();
+            Some(LegacyJobKey {
+                pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
+                heap_id,
+                revision,
+                register_spaces,
+                reserved_spaces: reserved_spaces.to_vec(),
+                remap_register,
+                remap_space,
+            })
+        })?
     }
 
     /// Computes the exact cache/job identity without compiling a PSO.
