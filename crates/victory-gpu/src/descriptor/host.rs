@@ -3746,13 +3746,21 @@ impl HostHeap {
         shape: Option<super::legacy::LegacyDescriptorShape>,
         raw_shape: Option<super::legacy::LegacyDescriptorShape>,
     ) {
-        if let Some(slot) = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner()).get_mut(index as usize) {
+        // Keep all three sidecars locked until after the revision advances.
+        // with_legacy_source takes these locks in the same order and reads
+        // the revision only after acquiring them, so callers that update a
+        // dynamic slot without a Made stripe cannot split the snapshot key
+        // from its descriptor metadata.
+        let mut kinds = self.legacy_kinds.lock().unwrap_or_else(|e| e.into_inner());
+        let mut shapes = self.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut raw_shapes = self.legacy_raw_shapes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = kinds.get_mut(index as usize) {
             *slot = kind;
         }
-        if let Some(slot) = self.legacy_shapes.lock().unwrap_or_else(|e| e.into_inner()).get_mut(index as usize) {
+        if let Some(slot) = shapes.get_mut(index as usize) {
             *slot = shape;
         }
-        if let Some(slot) = self.legacy_raw_shapes.lock().unwrap_or_else(|e| e.into_inner()).get_mut(index as usize) {
+        if let Some(slot) = raw_shapes.get_mut(index as usize) {
             *slot = raw_shape;
         }
         self.legacy_revision.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
