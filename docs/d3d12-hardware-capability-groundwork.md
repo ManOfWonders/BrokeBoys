@@ -1255,3 +1255,12 @@ Code commits:
 - This is a root-signature integration step, not dynamic sampler enablement. Pending still rejects sampler operations before generation construction; it does not yet capture the exact bound sampler heap, build a paired sampler generation, pass sampler-aware bindings into stage translation, or bind/retain both generations on the active draw/compute path. Dynamic samplers and the Legacy renderer remain unsupported.
 - Source read-back and commit verification only. Rust tests/builds, Windows CI, DXIL validation, runtime launch, and GPU validation were not run.
 - Code commits: c7634e7, 85f9415.
+
+
+### Exact paired title-heap resolution (2026-12-09)
+
+- Added `with_view_sampler_host_heaps` to resolve the exact resource/view heap and sampler heap captured by command-list state under one shared descriptor-registry read guard.
+- The resolver rejects zero handles, identical handles, missing/unregistered heaps, and swapped or incorrect descriptor classes. Both title heap objects remain alive for the full callback; it never substitutes a heap selected by size.
+- This is the registry/lifetime half of paired worker integration only. The callback must still use the coordinated two-heap source snapshot helper, and the pipeline worker, cache key, translation, root binding, and command-list binding still do not consume a paired sampler generation. Dynamic sampler operations remain rejected.
+- No build, tests, Windows CI, DXIL validation, runtime launch, or GPU validation was performed.
+- Code commit: `b8b8ba4`.
