@@ -474,6 +474,23 @@ impl LegacyDescriptorMap {
         words
     }
 
+    /// Materializes a dense one-dword-per-source-slot sampler remap.
+    ///
+    /// Unlike mapping_words(), which is an interleaved five-dword record,
+    /// this layout is directly addressable by the legacy shader emitter's
+    /// checked word_offset + source_slot calculation. It belongs beside the
+    /// separate shader-visible sampler heap and must not be used as a
+    /// CBV/SRV/UAV resource remap.
+    pub(crate) fn sampler_operation_words(&self) -> Vec<u32> {
+        self.slots
+            .iter()
+            .map(|slot| {
+                slot.filter(|address| address.kind == DescriptorKind::Sampler)
+                    .map_or(0, |address| address.index)
+            })
+            .collect()
+    }
+
 /// Dynamic DXIL heap operation metadata, copied verbatim from lowering.
 /// This is intentionally not a descriptor shape: `props` does not contain
 /// enough information to synthesize every native SRV/UAV description.
@@ -3071,6 +3088,25 @@ mod tests {
         assert_eq!(map.mapping_word_index(3, K::Sampler, true), Some(19));
         assert_eq!(map.mapping_word_index(4, K::Srv, false), None);
         assert_eq!(LegacySlotRemap::word_index(u32::MAX, K::Srv, false), None);
+    }
+
+    #[test]
+    fn sampler_operation_words_are_dense_source_slot_remaps() {
+        let map = LegacyDescriptorMap::new(&[
+            Some(K::Sampler),
+            Some(K::Srv),
+            None,
+            Some(K::Sampler),
+        ]);
+        // The sampler heap's local descriptor indices are independent of
+        // the interleaved five-word title-slot remap record.
+        assert_eq!(map.sampler_operation_words(), vec![1, 0, 0, 2]);
+        assert_eq!(map.mapping_words(), vec![
+            0, 0, 0, 1, 0,
+            0, 1, 0, 0, 0,
+            0, 0, 0, 0, 0,
+            0, 0, 0, 2, 0,
+        ]);
     }
 
     #[test]
