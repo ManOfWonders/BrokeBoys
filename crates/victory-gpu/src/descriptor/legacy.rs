@@ -556,12 +556,16 @@ impl LegacyHeapOperationInventory {
         &self,
         operations: &[victory_shader::emit::HostHeapOperation],
         raw_twins: &[bool],
+        accesses: &[victory_shader::emit::HeapOperationAccess],
     ) -> Option<Vec<LegacyOperationContractHint>> {
-        if operations.len() != self.entries.len() || raw_twins.len() != operations.len() {
+        if operations.len() != self.entries.len()
+            || raw_twins.len() != operations.len()
+            || accesses.len() != operations.len()
+        {
             return None;
         }
         let mut hints: Vec<LegacyOperationContractHint> = Vec::new();
-        for (index, (operation, raw_twin)) in operations.iter().zip(raw_twins).enumerate() {
+        for (index, ((operation, raw_twin), access)) in operations.iter().zip(raw_twins).zip(accesses).enumerate() {
             let signature = LegacyHeapOperationSignature {
                 sampler: operation.sampler,
                 nonuniform: operation.nonuniform,
@@ -579,7 +583,7 @@ impl LegacyHeapOperationInventory {
             }
             let kind = DescriptorKind::from_dxil_resource_props(operation.props.0)?;
             if let Some(existing) = hints.iter().find(|hint| hint.signature == signature) {
-                if existing.kind != kind || existing.raw_twin != *raw_twin {
+                if existing.kind != kind || existing.raw_twin != *raw_twin || existing.access != *access {
                     return None;
                 }
                 continue;
@@ -587,6 +591,7 @@ impl LegacyHeapOperationInventory {
             hints.push(LegacyOperationContractHint {
                 signature,
                 kind,
+                access: *access,
                 raw_twin: *raw_twin,
             });
         }
@@ -1876,13 +1881,13 @@ mod tests {
             bounded: true,
             props: (11, 0),
         }]).unwrap();
-        let hints = inventory.checked_contract_hints(&[operation], &[true]).unwrap();
+        let hints = inventory.checked_contract_hints(&[operation], &[true], &[victory_shader::emit::HeapOperationAccess::Buffer]).unwrap();
         assert_eq!(hints.len(), 1);
         assert_eq!(hints[0].kind, DescriptorKind::Srv);
         assert!(hints[0].raw_twin);
 
-        assert!(inventory.checked_contract_hints(&[operation], &[]).is_none());
-        assert!(inventory.checked_contract_hints(&[operation], &[false, true]).is_none());
+        assert!(inventory.checked_contract_hints(&[operation], &[], &[]).is_none());
+        assert!(inventory.checked_contract_hints(&[operation], &[false, true], &[victory_shader::emit::HeapOperationAccess::Buffer]).is_none());
 
         let unknown = HostHeapOperation { props: (0xFFFF, 0), ..operation };
         let unknown_inventory = LegacyHeapOperationInventory::from_signatures([
@@ -1893,7 +1898,7 @@ mod tests {
                 props: (0xFFFF, 0),
             }
         ]).unwrap();
-        assert!(unknown_inventory.checked_contract_hints(&[unknown], &[false]).is_none());
+        assert!(unknown_inventory.checked_contract_hints(&[unknown], &[false], &[victory_shader::emit::HeapOperationAccess::Image]).is_none());
 
         let repeated = [operation, operation];
         let repeated_inventory = LegacyHeapOperationInventory::from_signatures(
@@ -1904,7 +1909,7 @@ mod tests {
                 props: op.props,
             })
         ).unwrap();
-        assert!(repeated_inventory.checked_contract_hints(&repeated, &[false, true]).is_none());
+        assert!(repeated_inventory.checked_contract_hints(&repeated, &[false, true], &[victory_shader::emit::HeapOperationAccess::Image, victory_shader::emit::HeapOperationAccess::Buffer]).is_none());
     }
 
     #[test]
