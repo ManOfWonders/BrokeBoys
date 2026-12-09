@@ -365,6 +365,8 @@ pub struct HostHeapOperationSource {
     pub operation: HostHeapOperation,
     /// Image or buffer instruction family that consumes this descriptor.
     pub access: HeapOperationAccess,
+    /// Source-derived requirement for the renderer's raw-buffer twin lane.
+    pub raw_twin: bool,
     pub site: crate::resource::Site,
     pub source: crate::resource::Source,
 }
@@ -1076,6 +1078,7 @@ fn emit_program(
                     props: source.operation.props,
                 },
                 access: source.access,
+                raw_twin: source.raw_twin,
                 site: source.site,
                 source: source.source,
             }
