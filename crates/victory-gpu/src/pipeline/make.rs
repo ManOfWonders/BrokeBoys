@@ -410,6 +410,8 @@ impl Pending {
                 pipeline: *blake3::hash(self.key.as_bytes()).as_bytes(),
                 heap_id,
                 revision,
+                sampler_heap_id: 0,
+                sampler_revision: 0,
                 contract,
             })
         })?
