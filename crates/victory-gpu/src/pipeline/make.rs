@@ -93,7 +93,15 @@ fn legacy_worker() -> bool {
                         &job.reserved_spaces,
                         job.remap_register,
                         job.remap_space,
-                    );
+                    ).filter(|pipeline| {
+                        // The title heap may have changed while this request
+                        // waited in the queue. Never return a newer snapshot
+                        // under the older request key.
+                        pipeline.legacy_generation.as_ref().is_some_and(|generation| {
+                            generation.source_heap_id == job.key.heap_id
+                                && generation.source_revision == job.key.revision
+                        })
+                    });
                     *job.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(result.clone());
                     if result.is_none() {
                         let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
