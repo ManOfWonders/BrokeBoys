@@ -1238,3 +1238,11 @@ Code commits:
 - This gives the next pipeline-integration step a lifetime-safe way to resolve the exact title sampler heap rather than guessing from heap size or selecting a different registered heap.
 - This is a registry primitive only. The active legacy pipeline factory still rejects sampler operations; it does not yet request the sampler handle, include sampler heap identity/revision in its cache key, build the paired generation, append sampler root parameters, or bind it during draws. Dynamic samplers and older-GPU legacy rendering remain unsupported.
 - Source read-back is the only verification. No Rust build, tests, Windows CI, runtime launch, or GPU validation was performed.
+
+## 2026-12-09 — Exercise sampler root-signature assembly
+
+- Added focused host-side unit coverage for appending the separate sampler remap root SRV and sampler descriptor table after the resource remap and CBV/SRV/UAV tables.
+- The test checks the final root-parameter ordering and sampler range type/count, and verifies rejection when the sampler table overlaps a resource register space or the sampler remap aliases the resource remap SRV.
+- Updated the existing resource-root test fixture to initialize the sampler fields added to `LegacyShaderBindings`, avoiding a stale struct literal after the sampler contract expansion.
+- This validates root-parameter construction in isolation only. The active Legacy pipeline factory still rejects dynamic sampler operations; sampler-generation ownership, root-plan storage in `HostPipeline`, sampler-aware second-pass translation, and draw/compute binding remain unintegrated.
+- Verification: source change committed and queued for read-back. Tests/builds, Windows CI, runtime, and GPU validation were not run.
