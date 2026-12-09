@@ -19,7 +19,7 @@
 
 The complete development log is maintained in the separate **[Recent Developments document](docs/d3d12-hardware-capability-groundwork.md)**. It records the project's implementation history and every new meaningful code change, feature, fix, test, documentation update, and verification status. Check it for the detailed technical record; this main README stays focused on the project, setup, launch instructions, credits, and license.
 
-**Latest Legacy-D3D12 groundwork (Dec 8):** the explicit legacy pipeline builder now derives image-versus-buffer contract hints directly from shader lowering provenance and rejects incomplete or contradictory use-site metadata. Exact dimensions, formats, and strides remain unresolved; Legacy is still unsupported.
+**Latest Legacy-D3D12 groundwork (Dec 8):** the explicit legacy pipeline builder derives image-versus-buffer contract hints from shader lowering provenance. Regression coverage now confirms that same-family image views with different formats are rejected rather than guessed; exact heterogeneous dimensions, formats, and strides remain unresolved. Legacy is still unsupported.
 
 
 BrokeBoys is a work-in-progress fork of fxceless’s fork of victory + [VIctory by Marvisak](https://github.com/Marvisak/VIctory). Our goal is to optimize VIctory so more people can run and play Grand Theft Auto 6 on lower-end computers—not just high-end gaming PCs.
