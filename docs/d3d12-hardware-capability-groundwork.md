@@ -853,3 +853,11 @@ Code commits:
 - Files audited: `crates/victory-gpu/src/pipeline/make.rs`, `crates/victory-gpu/src/draw.rs`, `crates/victory-gpu/src/descriptor/host.rs`, `crates/victory-gpu/src/descriptor/legacy.rs`, `crates/victory-shader/src/emit/mod.rs`, and `crates/victory-shader/src/resource.rs`.
 - Tests authored: none in this audit. Tests executed: none. No Windows build, automated test run, CI run, runtime launch, or GPU compatibility test was performed.
 - Status: this is an architecture/dependency audit, not implementation completion. All seven requested items remain open; Legacy remains fail-closed and is not tester-ready.
+
+
+### Legacy variant-cache worker contention reduction (2026-12-08)
+
+- Updated `crates/victory-gpu/src/pipeline/make.rs` so the per-`Pending` legacy-variant cache mutex is held only for lookup and insertion, not while copying a descriptor generation or compiling the generation-specific host PSO.
+- The builder now revalidates the descriptor generation before insertion, then performs a second cache lookup under the mutex. If another worker already published a still-current variant for the same exact heap ID, revision, and contract digest, the duplicate builder returns that existing variant. Stale entries are removed; cache bounds and submission-held `Arc` lifetimes remain unchanged.
+- This removes one avoidable serialization point when multiple worker requests converge on the same pending pipeline. It does not itself add legacy work items to the ordinary queue, schedule generation construction, or select variants from draw recording; those remain open integration work.
+- Tests authored: none. Tests executed: none. No Windows build, CI run, runtime launch, or GPU validation was performed.
