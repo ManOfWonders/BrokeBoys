@@ -40,6 +40,13 @@ This is the project's central development log. It records the technical history 
 
 ---
 
+
+### Exact title-heap resolution for legacy pipeline construction (2026-12-08)
+
+Added a Windows-only `Pending::make_legacy_generation_pipeline_for_title_heap` entry point in `crates/victory-gpu/src/pipeline/make.rs`. It accepts the exact title view-heap handle captured by command-list state and resolves it through `descriptor::with_view_host_heap` before invoking the existing generation-specific builder. The registry read guard keeps the registered title heap and its `HostHeap` alive throughout descriptor snapshotting and pipeline construction; it never substitutes the largest or a different heap. This provides a lifetime-safe exact-heap entry for a future worker request and avoids passing borrowed host-heap references across threads.
+
+This is **not yet normal pipeline-worker queue integration**: the queue still schedules ordinary `Pending` builds, and no caller currently enqueues this legacy-specific work item. Semantic contract discovery, dynamic sampler migration, title descriptor-table migration, raw address/stride remapping, path selection, and submission-safe binding remain blockers. No tests or Windows build were run for this change.
+
 ## Additional implementation checkpoints
 
 ### Automatic adapter selection validation (2026-12-04)
