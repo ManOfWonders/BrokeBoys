@@ -23,7 +23,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use super::Shader;
@@ -50,7 +50,7 @@ struct LegacyJob {
     remap_register: u32,
     remap_space: u32,
     /// None while running; Some(None) on failure/stale heap; Some(Some(_)) on success.
-    result: Mutex<Option<Option<Arc<HostPipeline>>>>,
+    result: Mutex<Option<Option<Weak<HostPipeline>>>>,
 }
 
 static LEGACY_JOBS: OnceLock<Mutex<HashMap<LegacyVariantKey, Arc<LegacyJob>>>> = OnceLock::new();
@@ -102,7 +102,7 @@ fn legacy_worker() -> bool {
                                 && generation.source_revision == job.key.revision
                         })
                     });
-                    *job.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(result.clone());
+                    *job.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(result.as_ref().map(Arc::downgrade));
                     if result.is_none() {
                         let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
                         if jobs.get(&job.key).is_some_and(|current| Arc::ptr_eq(current, &job)) {
@@ -135,12 +135,20 @@ pub(crate) fn request_legacy_variant(
         remap_register, remap_space,
     )?;
     let mut jobs = legacy_jobs().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(job) = jobs.get(&key) {
+    if let Some(job) = jobs.get(&key).cloned() {
         let result = job.result.lock().unwrap_or_else(|e| e.into_inner());
-        return match result.as_ref() {
-            Some(Some(pipeline)) => Some(pipeline.clone()),
-            Some(None) | None => None,
-        };
+        match result.as_ref() {
+            Some(Some(pipeline)) => {
+                if let Some(pipeline) = pipeline.upgrade() {
+                    return Some(pipeline);
+                }
+                // The Pending-owned bounded cache evicted this variant. Drop
+                // the expired job record and allow the factory to rebuild it.
+                drop(result);
+                jobs.remove(&key);
+            }
+            Some(None) | None => return None,
+        }
     }
     // Keep completed success entries bounded; in-flight jobs remain registered
     // so identical requests still deduplicate while descriptor heaps churn.
