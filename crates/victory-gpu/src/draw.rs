@@ -546,16 +546,13 @@ fn mesh_test() -> u8 {
 /// draws whose mesh shader's hash ends in one of the first digits (and
 /// whose digit before it is one of the second, if given) are issued: a
 /// search for the shaders that stop the card.
-fn mesh_kept(pipeline: usize) -> bool {
+fn mesh_kept(p: &HostPipeline) -> bool {
     static KEEP: std::sync::OnceLock<Option<(String, String)>> = std::sync::OnceLock::new();
     let Some((last, before)) = KEEP.get_or_init(|| {
         let value = std::env::var("VICTORY_MESH_TEST").ok()?;
         let mut parts = value.strip_prefix("keep:")?.split(':');
         Some((parts.next()?.to_owned(), parts.next().unwrap_or("").to_owned()))
     }) else {
-        return true;
-    };
-    let Some(p) = crate::pipeline::host_pipeline(pipeline as This) else {
         return true;
     };
     let Some(at) = p.name.find("mesh ") else {
@@ -3377,7 +3374,7 @@ impl State {
         #[cfg(feature = "diagnostics")]
         self.trace("mesh", x, 0);
         let ran = mesh_test() != 1
-            && mesh_kept(self.pipeline)
+            && self.host_pipeline().is_none_or(mesh_kept)
             && self.prepare_for(list, false, true)
             && match list.list.cast::<ID3D12GraphicsCommandList6>() {
                 Ok(l6) => {
@@ -4162,7 +4159,7 @@ impl State {
             why("no host signature");
             return false;
         };
-        if kind == MESH && (mesh_test() == 1 || !mesh_kept(self.pipeline)) {
+        if kind == MESH && (mesh_test() == 1 || !mesh_kept(p)) {
             why("mesh draws are switched off (VICTORY_MESH_TEST=skip)");
             return false;
         }
