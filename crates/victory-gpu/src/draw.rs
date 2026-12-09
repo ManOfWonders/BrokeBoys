@@ -411,6 +411,9 @@ pub(crate) struct State {
     /// selected later, once this state also knows the exact bound descriptor
     /// heap. The raw handle above remains for diagnostics and title callbacks.
     pending: Option<crate::pipeline::PendingPipeline>,
+    /// Strong reference to the selected generation-specific PSO for the
+    /// current recorded command state; ordinary pipelines remain Pending-owned.
+    legacy_pipeline: Option<std::sync::Arc<HostPipeline>>,
     /// Captured while the title pipeline handle is known to be live.
     builder: bool,
     /// View heap, sampler heap.
@@ -1080,6 +1083,7 @@ impl State {
     pub(crate) fn set_pipeline(&mut self, pipeline: This) {
         self.pipeline = pipeline as usize;
         self.pending = crate::pipeline::pending_pipeline(pipeline);
+        self.legacy_pipeline = None;
         self.builder = crate::pipeline::is_builder(pipeline);
     }
 
@@ -1092,6 +1096,7 @@ impl State {
 
     /// A host compute library bound its own pipeline, root signature and heaps.
     pub(crate) fn external_compute(&mut self) {
+        self.legacy_pipeline = None;
         self.host_pipeline = 0;
         self.host_roots = [0; 2];
         self.host_heaps = [usize::MAX; 2];
@@ -1099,6 +1104,7 @@ impl State {
     }
 
     pub(crate) fn set_heaps(&mut self, heaps: &[This]) {
+        self.legacy_pipeline = None;
         self.heaps = [0; 2];
         for &h in heaps {
             if !h.is_null() {
@@ -1489,6 +1495,7 @@ impl State {
 
     /// As [`State::prepare`], for draws (`mesh` false) or mesh dispatches.
     fn prepare_for(&mut self, list: &HostList, indexed: bool, mesh: bool) -> bool {
+        self.legacy_pipeline = None;
         #[cfg(feature = "diagnostics")]
         if crate::pipeline::is_skipped(self.pipeline as This) {
             return false;
@@ -1514,6 +1521,7 @@ impl State {
         } else {
             None
         };
+        self.legacy_pipeline = legacy_pipeline.clone();
         let p = if let Some(variant) = legacy_pipeline.as_ref() {
             variant.as_ref()
         } else {
@@ -2946,6 +2954,7 @@ impl State {
             }
             return;
         };
+        self.legacy_pipeline = None;
         let legacy_pipeline = if crate::host::legacy_renderer_requested() {
             if self.heaps[0] == 0 {
                 once!("legacy compute dispatch requested without a bound title view heap");
@@ -2956,6 +2965,8 @@ impl State {
         } else {
             None
         };
+        self.legacy_pipeline = legacy_pipeline.clone();
+        self.legacy_pipeline = legacy_pipeline.clone();
         let p = if crate::host::legacy_renderer_requested() {
             legacy_pipeline.as_deref()
         } else {
@@ -4046,6 +4057,8 @@ impl State {
     /// A draw with the pipeline `p` was recorded (as [`State::buffers_written`]
     /// if its shaders can store to buffers).
     fn drew(&mut self, list: &HostList, p: Option<&HostPipeline>) {
+        let legacy = self.legacy_pipeline.clone();
+        let p = legacy.as_deref().or(p);
         if p.is_none_or(|p| p.stages.iter().any(|stage| stage.translated().stores)) {
             self.batch = None;
         }
@@ -4139,6 +4152,7 @@ impl State {
             crate::pipeline::note_drop(self.pipeline as This);
             return false;
         };
+        self.legacy_pipeline = None;
         let legacy_pipeline = if crate::host::legacy_renderer_requested() {
             if self.heaps[0] == 0 {
                 once!("legacy indirect command requested without a bound title view heap");
