@@ -3909,7 +3909,7 @@ impl HostHeap {
     pub(crate) fn build_legacy_shader_generation(
         &self,
         pipeline_operations: &super::legacy::LegacyPipelineHeapOperations,
-        contracts: &[(super::legacy::LegacyHeapOperationSignature, super::legacy::LegacyOperationRemapRequest)],
+        contract_hints: &[super::legacy::LegacyOperationContractHint],
         register_spaces: [u32; 3],
         reserved_spaces: &[u32],
         remap_register: u32,
@@ -3922,10 +3922,13 @@ impl HostHeap {
         occupied_spaces.push(remap_space);
         self.with_legacy_source(
             |source, source_start, source_count, raw_base, map, shapes, raw_shapes, resources| {
+                let contracts = map.checked_uniform_operation_contracts(
+                    shapes, raw_shapes, &pipeline_operations.operations, contract_hints,
+                )?;
                 let plan = map.checked_complete_shader_operation_plan(
                     shapes, raw_shapes, raw_base, source_count,
                     &pipeline_operations.operations, &pipeline_operations.sources,
-                    contracts, register_spaces, &occupied_spaces,
+                    &contracts, register_spaces, &occupied_spaces,
                 )?;
                 let shader_bindings = plan.shader_bindings(&pipeline_operations.operations, remap_register, remap_space)?;
                 let remap = LegacyOperationRemapBuffer::upload_shader_plan(&plan, &pipeline_operations.operations)?;
