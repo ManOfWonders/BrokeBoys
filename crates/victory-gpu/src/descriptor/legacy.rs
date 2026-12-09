@@ -3546,4 +3546,23 @@ mod tests {
         assert!(empty_stage_bindings.operations.is_empty());
         assert!(empty_stage_bindings.is_well_formed(&[]));
     }
+    #[test]
+    fn legacy_sampler_root_parameter_plan_checks_indices_and_dword_budget() {
+        let plan = super::LegacySamplerRootParameterPlan::checked(12, 61).unwrap();
+        assert_eq!(plan.remap_root_srv, 12);
+        assert_eq!(plan.sampler_table, 13);
+        assert_eq!(plan.parameter_count, 2);
+        assert_eq!(plan.dword_cost, 3);
+        assert!(plan.is_well_formed());
+        assert!(super::LegacySamplerRootParameterPlan::checked(12, 62).is_none());
+        assert!(super::LegacySamplerRootParameterPlan::checked(u32::MAX, 0).is_none());
+
+        let mut duplicate = plan;
+        duplicate.sampler_table = duplicate.remap_root_srv;
+        assert!(!duplicate.is_well_formed());
+        let mut truncated = plan;
+        truncated.parameter_count -= 1;
+        assert!(!truncated.is_well_formed());
+    }
+
 }
