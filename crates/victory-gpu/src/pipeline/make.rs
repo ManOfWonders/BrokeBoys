@@ -127,13 +127,25 @@ fn legacy_worker() -> bool {
                         })
                     })
                     .filter(|pipeline| {
-                        // The title heap may have changed while this request
-                        // waited in the queue. Never return a newer snapshot
-                        // under the older request key.
-                        pipeline.legacy_generation.as_ref().is_some_and(|generation| {
+                        // Neither exact title heap may have changed while this
+                        // request waited in the queue. The sampler snapshot is
+                        // part of request identity, although sampler generation
+                        // construction remains fail-closed for now.
+                        let resource_current = pipeline.legacy_generation.as_ref().is_some_and(|generation| {
                             generation.source_heap_id == job.key.heap_id
                                 && generation.source_revision == job.key.revision
-                        })
+                        });
+                        let sampler_current = if job.sampler_heap == 0 {
+                            job.key.sampler_heap_id == 0 && job.key.sampler_revision == 0
+                        } else {
+                            crate::descriptor::with_view_sampler_host_heaps(
+                                job.title_heap,
+                                job.sampler_heap,
+                                |_, sampler| sampler.legacy_snapshot_key()
+                                    == (job.key.sampler_heap_id, job.key.sampler_revision),
+                            ).unwrap_or(false)
+                        };
+                        resource_current && sampler_current
                     });
                     *job.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(result.as_ref().map(Arc::downgrade));
                     if result.is_none() {
