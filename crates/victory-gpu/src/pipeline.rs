@@ -551,14 +551,13 @@ pub(crate) fn ready_pending(pending: &PendingPipeline) -> Option<&host::HostPipe
 pub(crate) fn request_legacy_variant(
     pending: &PendingPipeline,
     title_heap: usize,
-    raw_twins: &[bool],
     register_spaces: [u32; 3],
     reserved_spaces: &[u32],
     remap_register: u32,
     remap_space: u32,
 ) -> Option<Arc<host::HostPipeline>> {
     make::request_legacy_variant(
-        pending, title_heap, raw_twins, register_spaces, reserved_spaces,
+        pending, title_heap, register_spaces, reserved_spaces,
         remap_register, remap_space,
     )
 }
