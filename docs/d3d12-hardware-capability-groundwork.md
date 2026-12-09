@@ -1292,3 +1292,13 @@ Code commits:
 - The sampler heap identity/revision in the worker and PSO cache keys is defensive deduplication/revalidation only. It must not be interpreted as evidence that dynamic sampler operations are enabled.
 - The next integration must introduce one checked mixed-operation generation contract: partition resource and sampler operations without changing their original pipeline/stage operation IDs; capture resource descriptors and sampler descriptors/remap from one coordinated two-heap snapshot; retain both generations in the PSO; allocate sampler root bindings using the already-validated register-space rules; translate every stage through `stage_bindings_for_sampler_pair`; then bind both shader-visible heaps in one `SetDescriptorHeaps` call and retain both generations through submission. Until all of those pieces are connected, the current fail-closed sampler rejection is intentional.
 - Verification for this audit: GitHub source read-back only. No Rust build, tests, Windows CI, DXIL validation, runtime launch, or GPU validation was performed. Dynamic samplers and the Legacy renderer remain unsupported for testers.
+
+
+## 2026-12-09 — Preserve operation identity across resource/sampler partitioning
+
+- Added a metadata-only partition for the pipeline-wide dynamic descriptor operation inventory. It produces separate resource and sampler operation-ID lists, plus per-stage lists, while retaining the original pipeline-global IDs.
+- The partition validates that stage ranges are contiguous, ordered, in-bounds, and cover the complete operation inventory. Malformed or truncated ranges fail closed.
+- Added focused unit tests for interleaved resource/sampler operations across stages and malformed stage-range rejection.
+- This is the bookkeeping foundation for building two descriptor namespaces without accidentally renumbering operations that shader lowering still identifies by their original stage-local IDs. It does not yet build a mixed generation, enable sampler operations, or change the active fail-closed factory.
+- Verification: GitHub source read-back only. No Rust tests/builds, Windows CI, DXIL validation, runtime launch, or GPU validation were performed.
+- Code commit: `caf1324`.
