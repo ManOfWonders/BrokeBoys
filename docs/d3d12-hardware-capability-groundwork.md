@@ -937,3 +937,15 @@ Code commits:
 - This is an intermediate semantic constraint, not full heterogeneous-shape support: image/buffer family does not determine texture dimension, array/mip layout, format, or structured/raw stride. The host must still resolve those from the exact live descriptor snapshot and reject any operation whose candidate set is ambiguous or incompatible.
 - Tests authored: none. Tests executed: none. No local build, Windows CI, runtime launch, or GPU validation was performed.
 - Status: semantic provenance groundwork committed; Legacy remains fail-closed and is not tester-ready.
+
+
+### Use shader access family to narrow heterogeneous descriptor candidates (2026-12-08)
+
+- Extended the host-side semantic contract hint with the image-versus-buffer access family recorded at the exact shader instruction site.
+- Shape resolution now partitions descriptors of the expected CBV/SRV/UAV class by the live shape's buffer flag. Image operations consider non-buffer views; buffer operations consider buffer views. A missing shape still rejects the candidate set because it cannot safely be assigned to either family.
+- Mixed buffer/texture SRV heaps can now resolve independently when each operation's family has one homogeneous exact shape. Different dimensions or formats within the selected family remain rejected. Raw-twin contracts are accepted only for buffer operations and still require the canonical raw SRV shape.
+- Added regression coverage for a mixed SRV heap where an image operation resolves the texture shape and a buffer operation resolves the buffer shape.
+- Bumped the legacy pipeline contract digest domain to v3 and included the access-family field so cache entries cannot alias across different shader-use semantics.
+- Files changed: `crates/victory-gpu/src/descriptor/legacy.rs`, `crates/victory-gpu/src/pipeline/make.rs`.
+- Tests authored: mixed buffer/image shape-family resolution. Tests executed: none; no Rust build, CI, Windows launch, runtime, or GPU validation was performed.
+- Status: this narrows one dimension of heterogeneous-shape ambiguity; exact texture dimensions/formats and multiple buffer formats/strides still need stronger per-operation metadata. Legacy remains fail-closed and is not tester-ready.
