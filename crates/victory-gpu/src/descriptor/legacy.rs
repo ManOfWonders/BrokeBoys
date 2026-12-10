@@ -1873,7 +1873,7 @@ impl LegacyPipelineHeapOperations {
             remap_space,
             tables,
             operations: bindings,
-            sampler_remap,
+            sampler_remap: if sampler_bindings.is_empty() { None } else { sampler_remap },
             sampler_table: if sampler_bindings.is_empty() { None } else { sampler_table },
             sampler_operations: sampler_bindings,
         };
