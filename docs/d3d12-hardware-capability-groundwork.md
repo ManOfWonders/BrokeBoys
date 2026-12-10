@@ -1481,3 +1481,10 @@ Code commits:
 - This gives the future Pending worker and command-list integration one shared final-currentness check. It is not yet called by the worker or live draw path, so it does not itself prevent stale publication until those call sites are wired.
 - The coordinated native resource descriptor content still needs to be generated directly from the same mixed snapshot; this guard checks freshness, not descriptor-content equivalence.
 - No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+## 2026-12-10 — Exact coordinated descriptor-plan equivalence
+
+- Commit `f7a0fa1e430525a5961ee422b9d992d5c0a0a1b3` hardens `LegacyCoordinatedPairedGeneration` construction and currentness checks.
+- The aggregate now requires the native resource generation's complete operation plan and retained pipeline operation inventory to equal the resource half and full inventory of the coordinated mixed plan. Matching only source-slot counts and heap layout was insufficient: a resource heap built for a different operation inventory could otherwise be paired with unrelated coordinated remap uploads.
+- This is a fail-closed correctness guard, not the missing mixed native-generation builder. The existing resource-only paired builder still cannot produce a valid aggregate for a mixed resource/sampler inventory; the next implementation must construct the resource descriptors directly from the same paired locked snapshot as the coordinated plan and uploads.
+- No build, tests, Windows CI, shader translation, or GPU validation was run.
