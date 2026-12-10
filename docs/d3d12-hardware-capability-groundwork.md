@@ -1336,3 +1336,5 @@ Code commits:
 - This is a narrow integration bridge; the existing fail-closed sampler rejection remains in place until native generation and pipeline wiring are completed. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
 
 - Follow-up commit: `8c5f567ea784b67cfa3d90ac0b20259c41ba65ef` — added `LegacyCoordinatedShaderOperationPlan::is_well_formed` and made construction validate the joined plan before returning it. The validator rechecks both component plans, the bidirectional namespace partition, source-count agreement, and per-operation exclusivity/offset placement.
+
+- Follow-up correctness fix: `15d61747168d8acc6e554e50354a30c7ce4e0893` — removed an invalid assumption that resource and sampler source heaps have equal descriptor-slot counts. They are distinct D3D12 heap namespaces and may have different capacities; the coordinated plan now validates each remap against its own source count instead of requiring equality. This preserves independent bounds domains for the shader's resource and sampler source indices.
