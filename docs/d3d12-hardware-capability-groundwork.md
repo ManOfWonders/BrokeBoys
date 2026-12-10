@@ -1387,3 +1387,11 @@ Code commits:
 - Before returning the PSO, it verifies that the resource and sampler root-parameter plans actually installed by root-signature construction exactly equal the caller's combined `LegacyPairedRootParameterPlan`. The pipeline then retains the paired aggregate as one ownership unit.
 - Important boundary: this is a callable construction bridge, not yet active renderer integration. The paired aggregate builder still accepts resource-only operation inventories; it does not yet upload the coordinated mixed resource/sampler operation remap. Consequently this does not yet enable dynamic sampler shader operations or older-GPU Legacy selection. The constructor is currently unused by the live Pending worker/draw path.
 - No build, tests, Windows CI, DXIL translation, or GPU validation was run for these commits. Runtime and hardware readiness remain unverified.
+
+## 2026-12-10 — Coordinated mixed-operation remap uploads
+
+- Commit: `8fa78a02d36005c2bc671015f539785b54d142c2` — added `LegacyCoordinatedOperationRemapBuffers` and its validated upload path in `crates/victory-gpu/src/descriptor/host.rs`.
+- The upload entry point accepts the coordinated resource/sampler operation plan plus the exact pipeline operation inventory. It revalidates the namespace partition and both operation plans, checks their shared source-slot domain, then uploads the resource remap and the separate dense sampler remap into independent GPU-readable buffers.
+- The returned owner keeps both upload resources together and records each namespace's source count, operation count, word count, byte count, and GPU address. Resource and sampler remaps remain separate; this does not interleave sampler words into the five-dword resource-slot map.
+- Important boundary: this is the GPU-upload half of coordinated planning, not yet the complete paired native generation. The current paired aggregate builder still constructs a resource-only generation and a separate sampler descriptor generation; it does not yet combine these two operation-remap buffers with the paired native descriptor heaps, shader bindings, command-list root SRVs, and submission retirement. The Pending worker/live draw path remains unconnected.
+- No build, tests, Windows CI, DXIL translation, or GPU validation was run. Runtime and older-adapter support remain unverified.
