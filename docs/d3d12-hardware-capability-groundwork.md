@@ -1361,3 +1361,9 @@ Code commits:
 - The new entry point accepts a resource-only pipeline inventory, builds its immutable resource heap/remap generation, then builds the sampler heap/remap only if the sampler builder can revalidate the exact resource heap identity and revision while both title heaps are write-locked. If sampler construction fails, the unpublished resource generation is dropped rather than returned on its own.
 - The returned aggregate rechecks the paired source identities/revisions and required GPU handles, and provides one ownership unit for retaining both native generations through submission retirement.
 - Important boundary: this is paired native descriptor-generation orchestration, not yet a mixed resource-plus-sampler shader pipeline. The current resource inventory must contain no sampler operations; sampler operation translation, coordinated remap upload, root-signature/PSO construction, and command-list submission retention are still not fully connected. No build, tests, Windows CI, DXIL translation, or GPU validation was run for this commit.
+
+## 2026-12-10 — Paired-generation command-list retention
+
+- Commit: `1f53845102c8162464f00edca8d374ba161ea801` — added aggregate-aware graphics and compute binders to `HostList` in `crates/victory-gpu/src/host.rs`.
+- The new binders validate the paired aggregate, issue the existing single-call resource-plus-sampler heap binding and root bindings, then retain the aggregate as one `Arc` ownership unit. The list clears these references only in its existing reset path, which runs after all submissions of that list complete.
+- Existing separate-generation binders remain available; the new path does not silently change current renderer behavior. It also does not yet construct sampler-aware shader bindings or connect the aggregate to `Pending`/PSO creation. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
