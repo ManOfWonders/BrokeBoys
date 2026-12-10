@@ -659,6 +659,91 @@ impl HostPipeline {
         Some(pipeline)
     }
 
+    /// Builds a mixed resource/sampler PSO from one coordinated generation.
+    /// Stage translations, provenance checks, root allocation, and retained
+    /// ownership all refer to the same pipeline-wide operation inventory.
+    #[allow(dead_code)]
+    pub(crate) fn new_legacy_coordinated_generation(
+        shaders: &[Arc<Shader>],
+        g: Option<&GraphicsState>,
+        generation: Arc<crate::descriptor::host::LegacyCoordinatedPairedGeneration>,
+        roots: crate::descriptor::legacy::LegacyPairedRootParameterPlan,
+        resource_remap_register: u32,
+        resource_remap_space: u32,
+        sampler_remap_register: u32,
+        sampler_remap_space: u32,
+        sampler_table_register: u32,
+        sampler_table_space: u32,
+    ) -> Option<HostPipeline> {
+        if !roots.is_well_formed()
+            || !generation.plan.is_well_formed(&generation.operations)
+            || !generation.remaps.is_well_formed(&generation.plan, &generation.operations)
+            || !generation.descriptors.is_well_formed()
+        {
+            return refuse("coordinated legacy generation or root plan is malformed", shaders);
+        }
+        let find = |stage| shaders.iter().find(|shader| shader.stage == stage);
+        let compute = match shaders {
+            [shader] if shader.stage == "compute" => Some(shader),
+            _ => None,
+        };
+        let mesh = find("mesh");
+        let ordered = if let Some(compute) = compute {
+            vec![compute]
+        } else {
+            let first = match (mesh, find("vertex")) {
+                (Some(mesh), _) => mesh,
+                (None, Some(vertex)) => vertex,
+                (None, None) => return refuse("no vertex or mesh shader", shaders),
+            };
+            let mut ordered = vec![first];
+            ordered.extend(find("pixel"));
+            ordered
+        };
+        if !legacy_pipeline_stages_supported(shaders.iter().map(|shader| shader.stage.as_str())) {
+            return refuse("legacy mesh-shader fallback is not implemented; refusing mesh pipeline", shaders);
+        }
+        if ordered.len() != generation.operations.stage_ranges.len() {
+            return refuse("coordinated legacy stage inventory does not match pipeline stages", shaders);
+        }
+        let mut translations = Vec::with_capacity(ordered.len());
+        let mut bindings = Vec::with_capacity(ordered.len());
+        for (index, shader) in ordered.iter().enumerate() {
+            let binding = generation.stage_bindings(
+                index,
+                roots,
+                resource_remap_register,
+                resource_remap_space,
+                sampler_remap_register,
+                sampler_remap_space,
+                sampler_table_register,
+                sampler_table_space,
+            )?;
+            let translated = shader.translated_legacy(&binding)?;
+            let range = generation.operations.stage_ranges.get(index)?;
+            if !legacy_stage_inventory_matches(
+                &generation.operations.operations,
+                &generation.operations.sources,
+                range,
+                &translated.host.heap_operations,
+                &translated.host.heap_operation_sources,
+            ) {
+                return refuse("coordinated legacy source provenance does not match the shader stage", shaders);
+            }
+            translations.push(Arc::new(translated));
+            bindings.push(Some(binding));
+        }
+        let mut pipeline = Self::new_legacy(shaders, g, &translations, &bindings)?;
+        if pipeline.legacy_root != Some(roots.resource)
+            || pipeline.legacy_sampler_root != Some(roots.sampler)
+        {
+            return refuse("coordinated legacy root allocation differs from the compiled root signature", shaders);
+        }
+        pipeline.legacy_paired_generation = None;
+        pipeline.legacy_coordinated_generation = Some(generation);
+        Some(pipeline)
+    }
+
     fn new_internal(
         shaders: &[Arc<Shader>],
         g: Option<&GraphicsState>,
