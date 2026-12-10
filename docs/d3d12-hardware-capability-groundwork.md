@@ -1397,3 +1397,11 @@ Code commits:
 - No build, tests, Windows CI, DXIL translation, or GPU validation was run. Runtime and older-adapter support remain unverified.
 
 - Follow-up commit: `eaae5c3e69e3f675cfcb49f3ce4f214fc5a2f53d` — added `LegacyCoordinatedShaderOperationSnapshot::upload_operation_remaps_if_current`. It checks both heap identities/revisions before upload and again before returning the paired remap owner, so an intervening title-heap mutation discards the newly allocated uploads. Native descriptor publication must still perform its own final revision check.
+
+
+## 2026-12-10 — Coordinated remap binding boundary audit
+
+- Follow-up inspection of the paired binders and stage-binding bridge confirms that the coordinated upload owner is not yet consumed by the live paired binding path. LegacyPairedDescriptorGeneration::stage_bindings and the graphics/compute paired binders currently source the sampler remap GPU address from LegacySamplerGeneration::remap_gpu; the separately uploaded sampler buffer in LegacyCoordinatedOperationRemapBuffers is therefore not the address currently translated and bound.
+- The next integration must select one canonical sampler remap buffer and use that exact GPU address in all three places: stage-local LegacyShaderBindings, the paired command-list root-SRV binder, and the retained generation owner. It must also ensure the buffer's words were produced from the same coordinated plan and the same resource/sampler heap ID+revision pair as the native descriptor heaps.
+- Do not simply replace sampler.remap_gpu with the coordinated upload address in the binder: the current paired builder rejects sampler operations, and the resource shader generation's operation plan is still resource-only. First extend the generation builder to accept and validate the mixed coordinated inventory, then make the canonical remap owner part of the paired aggregate and retain it through submission retirement.
+- This audit changes no runtime behavior. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
