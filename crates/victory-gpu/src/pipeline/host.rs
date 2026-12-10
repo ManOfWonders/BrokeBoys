@@ -394,6 +394,9 @@ pub(crate) struct HostPipeline {
     pub(crate) legacy_sampler_root: Option<crate::descriptor::legacy::LegacySamplerRootParameterPlan>,
     /// The immutable descriptor/remap generation paired with this PSO variant.
     pub(crate) legacy_generation: Option<Arc<crate::descriptor::host::LegacyShaderGeneration>>,
+    /// Paired resource/sampler native generation retained by sampler-aware PSOs.
+    #[allow(dead_code)]
+    pub(crate) legacy_paired_generation: Option<Arc<crate::descriptor::host::LegacyPairedDescriptorGeneration>>,
     /// Vertex, then pixel stage, or the compute stage.
     pub(crate) stages: Vec<Stage>,
     /// The vertex buffer slots it reads (bit per slot).
@@ -569,6 +572,85 @@ impl HostPipeline {
         }
         let mut pipeline = Self::new_legacy(shaders, g, &translations, &bindings)?;
         pipeline.legacy_generation = Some(generation);
+        Some(pipeline)
+    }
+
+    /// Builds a sampler-aware PSO from one paired native descriptor generation.
+    /// The root allocation is supplied as one resource-plus-sampler plan and
+    /// must exactly match the allocation produced while constructing the root
+    /// signature. The aggregate is retained by the resulting pipeline.
+    #[allow(dead_code)]
+    pub(crate) fn new_legacy_paired_generation(
+        shaders: &[Arc<Shader>],
+        g: Option<&GraphicsState>,
+        generation: Arc<crate::descriptor::host::LegacyPairedDescriptorGeneration>,
+        roots: crate::descriptor::legacy::LegacyPairedRootParameterPlan,
+        resource_remap_register: u32,
+        resource_remap_space: u32,
+        sampler_remap_register: u32,
+        sampler_remap_space: u32,
+        sampler_table_register: u32,
+    ) -> Option<HostPipeline> {
+        if !generation.is_well_formed() || !roots.is_well_formed() {
+            return refuse("paired legacy descriptor generation or root plan is malformed", shaders);
+        }
+        let find = |stage| shaders.iter().find(|shader| shader.stage == stage);
+        let compute = match shaders {
+            [shader] if shader.stage == "compute" => Some(shader),
+            _ => None,
+        };
+        let mesh = find("mesh");
+        let ordered = if let Some(compute) = compute {
+            vec![compute]
+        } else {
+            let first = match (mesh, find("vertex")) {
+                (Some(mesh), _) => mesh,
+                (None, Some(vertex)) => vertex,
+                (None, None) => return refuse("no vertex or mesh shader", shaders),
+            };
+            let mut ordered = vec![first];
+            ordered.extend(find("pixel"));
+            ordered
+        };
+        if !legacy_pipeline_stages_supported(shaders.iter().map(|shader| shader.stage.as_str())) {
+            return refuse("legacy mesh-shader fallback is not implemented; refusing mesh pipeline", shaders);
+        }
+        if ordered.len() != generation.resource.pipeline_operations.stage_ranges.len() {
+            return refuse("paired legacy generation stage inventory does not match pipeline stages", shaders);
+        }
+        let mut translations = Vec::with_capacity(ordered.len());
+        let mut bindings = Vec::with_capacity(ordered.len());
+        for (index, shader) in ordered.iter().enumerate() {
+            let binding = generation.stage_bindings(
+                index,
+                roots,
+                resource_remap_register,
+                resource_remap_space,
+                sampler_remap_register,
+                sampler_remap_space,
+                sampler_table_register,
+            )?;
+            let translated = shader.translated_legacy(&binding)?;
+            let range = generation.resource.pipeline_operations.stage_ranges.get(index)?;
+            if !legacy_stage_inventory_matches(
+                &generation.resource.pipeline_operations.operations,
+                &generation.resource.pipeline_operations.sources,
+                range,
+                &translated.host.heap_operations,
+                &translated.host.heap_operation_sources,
+            ) {
+                return refuse("paired legacy generation source provenance does not match the shader stage", shaders);
+            }
+            translations.push(Arc::new(translated));
+            bindings.push(Some(binding));
+        }
+        let mut pipeline = Self::new_legacy(shaders, g, &translations, &bindings)?;
+        if pipeline.legacy_root != Some(roots.resource)
+            || pipeline.legacy_sampler_root != Some(roots.sampler)
+        {
+            return refuse("paired legacy root allocation differs from the compiled root signature", shaders);
+        }
+        pipeline.legacy_paired_generation = Some(generation);
         Some(pipeline)
     }
 
@@ -883,6 +965,8 @@ impl HostPipeline {
 
                 legacy_sampler_root,
                 legacy_generation: None,
+            legacy_paired_generation: None,
+                legacy_paired_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
@@ -940,6 +1024,7 @@ impl HostPipeline {
 
                 legacy_sampler_root,
                 legacy_generation: None,
+                legacy_paired_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
