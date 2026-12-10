@@ -1910,6 +1910,66 @@ impl LegacyPipelineHeapOperations {
     }
 }
 
+/// Validated CPU-side join of the resource operation plan, the separate
+/// dense sampler remap plan, and the pipeline-global namespace partition.
+/// This proves the two namespaces cover the same source-slot domain and that
+/// every pipeline operation belongs to exactly one compatible plan. It does
+/// not claim that either native heap has been captured or bound.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LegacyCoordinatedShaderOperationPlan {
+    pub(crate) resource: LegacyCompleteShaderOperationPlan,
+    pub(crate) sampler: LegacySamplerOperationPlan,
+    pub(crate) partition: LegacyPipelineHeapOperationPartition,
+}
+
+impl LegacyCoordinatedShaderOperationPlan {
+    pub(crate) fn build(
+        operations: &LegacyPipelineHeapOperations,
+        resource: LegacyCompleteShaderOperationPlan,
+        sampler_map: &LegacyDescriptorMap,
+    ) -> Option<Self> {
+        let partition = operations.partition_namespaces()?;
+        if !operations.operations.iter().any(|operation| operation.sampler)
+            || !resource.is_well_formed(&operations.operations)
+            || resource.source_count != u32::try_from(sampler_map.source_count()).ok()?
+        {
+            return None;
+        }
+        let sampler = LegacySamplerOperationPlan::build(sampler_map, &operations.operations)?;
+        if !sampler.is_well_formed(&operations.operations)
+            || sampler.source_count != resource.source_count
+        {
+            return None;
+        }
+        for (index, operation) in operations.operations.iter().enumerate() {
+            let resource_local = partition.resource_local_by_pipeline_id.get(index).copied().flatten();
+            let sampler_local = partition.sampler_local_by_pipeline_id.get(index).copied().flatten();
+            if operation.sampler {
+                if resource_local.is_some()
+                    || sampler_local.is_none()
+                    || resource.operation_word_offsets.get(index).copied().flatten().is_some()
+                    || sampler.operation_word_offsets.get(index).copied().flatten() != Some(0)
+                {
+                    return None;
+                }
+            } else if resource_local.is_none()
+                || sampler_local.is_some()
+                || resource.operation_word_offsets.get(index).copied().flatten().is_none()
+                || sampler.operation_word_offsets.get(index).copied().flatten().is_some()
+            {
+                return None;
+            }
+        }
+        Some(Self { resource, sampler, partition })
+    }
+
+    /// Returns the validated compact namespace indices in this stage's
+    /// original operation order.
+    pub(crate) fn stage_local_namespace_ids(&self, stage_index: usize) -> Option<(Vec<u32>, Vec<u32>)> {
+        self.partition.stage_local_namespace_ids(stage_index)
+    }
+}
+
 /// coherent resource/remap generation with operation IDs, exact remap word
 /// offsets, source bounds, and the typed root-table register contract. It is
 /// CPU planning data; native binding and submission retirement remain host
