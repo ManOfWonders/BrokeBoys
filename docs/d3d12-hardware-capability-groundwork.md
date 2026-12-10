@@ -1367,3 +1367,9 @@ Code commits:
 - Commit: `1f53845102c8162464f00edca8d374ba161ea801` — added aggregate-aware graphics and compute binders to `HostList` in `crates/victory-gpu/src/host.rs`.
 - The new binders validate the paired aggregate, issue the existing single-call resource-plus-sampler heap binding and root bindings, then retain the aggregate as one `Arc` ownership unit. The list clears these references only in its existing reset path, which runs after all submissions of that list complete.
 - Existing separate-generation binders remain available; the new path does not silently change current renderer behavior. It also does not yet construct sampler-aware shader bindings or connect the aggregate to `Pending`/PSO creation. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+## 2026-12-10 — Combined resource/sampler root-parameter allocation
+
+- Commit: `0f072854c085932516d03eb71a7e122ad0ec9644` — added `LegacyPairedRootParameterPlan` and CPU-only validation tests in `crates/victory-gpu/src/descriptor/legacy.rs`.
+- The planner allocates the four resource parameters followed immediately by the two sampler parameters, rejects index overflow/aliasing, and accounts for the combined eight-DWORD cost against D3D12's 64-DWORD root-signature limit. It revalidates the full six-parameter span before use.
+- This provides the shared root-index contract needed by a future paired root-signature/PSO builder. It does not create the native root signature or change pipeline creation. Tests were added but not executed; no build, Windows CI, DXIL translation, or GPU validation was run.
