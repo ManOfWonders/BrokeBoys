@@ -416,6 +416,26 @@ impl LegacyCoordinatedShaderOperationSnapshot {
             self.sampler_revision,
         )
     }
+
+    /// Uploads both operation namespaces only while this coordinated CPU
+    /// snapshot still names the current pair of title heaps. The final check
+    /// prevents returning uploads for a snapshot invalidated during allocation;
+    /// later native-heap publication must still revalidate the same revisions.
+    #[allow(dead_code)]
+    pub(crate) fn upload_operation_remaps_if_current(
+        &self,
+        resource_heap: &HostHeap,
+        sampler_heap: &HostHeap,
+        operations: &super::legacy::LegacyPipelineHeapOperations,
+    ) -> Option<LegacyCoordinatedOperationRemapBuffers> {
+        if !self.is_current(resource_heap, sampler_heap)
+            || !self.plan.is_well_formed(operations)
+        {
+            return None;
+        }
+        let buffers = LegacyCoordinatedOperationRemapBuffers::upload(&self.plan, operations)?;
+        self.is_current(resource_heap, sampler_heap).then_some(buffers)
+    }
 }
 
 pub(crate) struct LegacyShaderGeneration {
