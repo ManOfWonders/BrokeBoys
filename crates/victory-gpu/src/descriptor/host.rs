@@ -471,6 +471,10 @@ impl LegacyCoordinatedPairedGeneration {
     ) -> Option<victory_shader::emit::LegacyShaderBindings> {
         if !roots.is_well_formed()
             || !self.plan.is_well_formed(&self.operations)
+            // Stage translation must not consume a coordinated remap upload
+            // beside a resource heap built for a different operation plan.
+            || self.descriptors.resource.plan != self.plan.resource
+            || self.descriptors.resource.pipeline_operations != self.operations
             || !self.remaps.is_well_formed(&self.plan, &self.operations)
             || self.remaps.resource.gpu == 0
             || self.remaps.sampler.gpu == 0
