@@ -1494,3 +1494,11 @@ Code commits:
 - Commit `8fff8e5f81f67aff57cf5b748904f549827ad3ac` adds a fail-closed check at `LegacyCoordinatedPairedGeneration::stage_bindings`.
 - Before producing stage-local shader bindings, it now requires the retained native resource generation's complete resource plan and pipeline operation inventory to exactly match the coordinated mixed plan. This duplicates the key invariant at the point where translation obtains its bindings, rather than relying only on construction/currentness checks.
 - This does not solve the missing same-snapshot mixed native-generation builder or wire revision checks into Pending publication. No build, tests, Windows CI, shader translation, or GPU validation was run.
+
+
+## 2026-12-10 — Coordinated pipeline integration audit
+
+- Re-inspected the coordinated PSO constructor, command-list binders, and generation owners. The coordinated constructor validates stage provenance and retains its generation on `HostPipeline`; the `HostList` graphics/compute binders retain the aggregate through list reset after submission completion.
+- These are still callable infrastructure entry points only. The normal pipeline worker/draw path does not yet publish or bind the coordinated owner, and the constructor currently has no live source-heap handles with which to call `LegacyCoordinatedPairedGeneration::is_current`. Therefore the new currentness guard is not a publication or draw-time guarantee yet.
+- The remaining native-builder blocker is unchanged and explicit: the resource descriptor heap, sampler descriptor heap, resource remap, and sampler remap must all be created from one `with_legacy_resource_sampler_sources` callback. The callback must derive the resource plan from the mixed pipeline inventory, copy both descriptor heaps while both write barriers are held, and attach the exact source heap IDs/revisions to the returned owner. Reusing the resource-only builder and attaching mixed remaps remains rejected by the exact-plan checks.
+- No renderer selection behavior was changed. Legacy remains opt-in and unvalidated; no build, tests, Windows CI, DXIL translation, or GPU validation was run.
