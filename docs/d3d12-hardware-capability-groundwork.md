@@ -1338,3 +1338,11 @@ Code commits:
 - Follow-up commit: `8c5f567ea784b67cfa3d90ac0b20259c41ba65ef` — added `LegacyCoordinatedShaderOperationPlan::is_well_formed` and made construction validate the joined plan before returning it. The validator rechecks both component plans, the bidirectional namespace partition, source-count agreement, and per-operation exclusivity/offset placement.
 
 - Follow-up correctness fix: `15d61747168d8acc6e554e50354a30c7ce4e0893` — removed an invalid assumption that resource and sampler source heaps have equal descriptor-slot counts. They are distinct D3D12 heap namespaces and may have different capacities; the coordinated plan now validates each remap against its own source count instead of requiring equality. This preserves independent bounds domains for the shader's resource and sampler source indices.
+
+
+## 2026-12-10 — Paired-snapshot coordinated operation planning
+
+- Commit: `b544d305c328dc2e6e7ec63e1c756c4ef53463a5` — added `HostHeap::plan_legacy_coordinated_shader_operations` and `LegacyCoordinatedShaderOperationSnapshot`.
+- The new entry point takes the resource and sampler title heaps together and uses `with_legacy_resource_sampler_sources` so both heaps remain write-locked while it resolves resource descriptor contracts, builds the resource operation plan, builds the independent sampler remap, and joins them through `LegacyCoordinatedShaderOperationPlan`.
+- The result carries both exact source heap identities and revisions alongside the validated plan. The method is CPU planning only: it does not allocate or copy native descriptor heaps, upload both remaps, create root signatures, or enable dynamic samplers in the renderer. A later native builder must consume this snapshot contract and reject changed revisions.
+- Independent source-slot counts are intentionally permitted for resource and sampler heaps. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
