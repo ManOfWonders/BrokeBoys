@@ -217,6 +217,37 @@ impl LegacyCoordinatedOperationRemapBuffers {
     }
 }
 
+impl LegacyCoordinatedOperationRemapBuffers {
+    /// Confirms that both GPU uploads still describe the exact CPU plan used
+    /// by stage translation. This is deliberately independent of heap-current
+    /// checks: callers must also revalidate the source heap revisions before
+    /// publishing or binding the native descriptor generations.
+    #[allow(dead_code)]
+    pub(crate) fn is_well_formed(
+        &self,
+        plan: &super::legacy::LegacyCoordinatedShaderOperationPlan,
+        operations: &super::legacy::LegacyPipelineHeapOperations,
+    ) -> bool {
+        if !plan.is_well_formed(operations)
+            || self.resource.gpu == 0
+            || self.sampler.gpu == 0
+            || self.resource.source_count != plan.resource.source_count
+            || self.sampler.source_count != plan.sampler.source_count
+            || self.resource.word_count as usize != plan.resource.generation.remaps.words.len()
+            || self.sampler.word_count as usize != plan.sampler.words.len()
+            || self.resource.byte_count as usize
+                != plan.resource.generation.remaps.words.len().checked_mul(std::mem::size_of::<u32>()).unwrap_or(usize::MAX)
+            || self.sampler.byte_count as usize
+                != plan.sampler.words.len().checked_mul(std::mem::size_of::<u32>()).unwrap_or(usize::MAX)
+        {
+            return false;
+        }
+        self.resource.operation_count != 0
+            && self.sampler.operation_count as usize
+                == operations.operations.iter().filter(|operation| operation.sampler).count()
+    }
+}
+
 impl LegacyOperationRemapBuffer {
     /// Uploads the remap payload only after revalidating the complete shader
     /// operation contract that selected it. This prevents a caller from
