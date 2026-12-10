@@ -258,6 +258,28 @@ pub(crate) struct LegacyCoordinatedShaderOperationSnapshot {
     pub(crate) plan: super::legacy::LegacyCoordinatedShaderOperationPlan,
 }
 
+impl LegacyCoordinatedShaderOperationSnapshot {
+    /// Rechecks that both source heaps still have the exact identities and
+    /// revisions captured by the coordinated planner. A snapshot is only a
+    /// CPU plan; it must not be used to publish native heaps after either
+    /// source has changed.
+    #[allow(dead_code)]
+    pub(crate) fn is_current(
+        &self,
+        resource_heap: &HostHeap,
+        sampler_heap: &HostHeap,
+    ) -> bool {
+        HostHeap::legacy_resource_sampler_revisions_current(
+            resource_heap,
+            sampler_heap,
+            self.resource_heap_id,
+            self.resource_revision,
+            self.sampler_heap_id,
+            self.sampler_revision,
+        )
+    }
+}
+
 pub(crate) struct LegacyShaderGeneration {
     /// Identity of the exact title heap whose descriptor snapshot was copied.
     pub(crate) source_heap_id: usize,
