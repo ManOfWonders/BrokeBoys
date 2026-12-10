@@ -246,6 +246,18 @@ pub(crate) struct LegacyResourceGeneration {
 /// operation remap upload, and the exact CPU plan used to translate its shader.
 /// The caller must retain this object until every submitted list using it retires.
 #[allow(dead_code)]
+/// CPU-side coordinated operation plan captured while both title heaps
+/// are locked. Heap identities/revisions let later native-generation work
+/// reject the plan if either source heap has changed.
+#[allow(dead_code)]
+pub(crate) struct LegacyCoordinatedShaderOperationSnapshot {
+    pub(crate) resource_heap_id: usize,
+    pub(crate) resource_revision: u64,
+    pub(crate) sampler_heap_id: usize,
+    pub(crate) sampler_revision: u64,
+    pub(crate) plan: super::legacy::LegacyCoordinatedShaderOperationPlan,
+}
+
 pub(crate) struct LegacyShaderGeneration {
     /// Identity of the exact title heap whose descriptor snapshot was copied.
     pub(crate) source_heap_id: usize,
@@ -4267,6 +4279,72 @@ impl HostHeap {
                 _resources: resources,
             })
         })?
+    }
+
+    /// Builds the coordinated CPU operation plan from one paired title
+    /// resource/sampler snapshot. Both source heaps remain write-locked while
+    /// descriptor shapes, operation contracts, and both namespace remaps are
+    /// resolved. The returned identity/revision tuple is required by any
+    /// later native generation builder; this method does not allocate heaps.
+    #[allow(dead_code)]
+    pub(crate) fn plan_legacy_coordinated_shader_operations(
+        resource_heap: &Self,
+        sampler_heap: &Self,
+        pipeline_operations: &super::legacy::LegacyPipelineHeapOperations,
+        contract_hints: &[super::legacy::LegacyOperationContractHint],
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+    ) -> Option<LegacyCoordinatedShaderOperationSnapshot> {
+        if resource_heap.sampler || !sampler_heap.sampler
+            || std::ptr::eq(resource_heap, sampler_heap)
+            || pipeline_operations.operations.is_empty()
+            || !pipeline_operations.operations.iter().any(|operation| operation.sampler)
+        {
+            return None;
+        }
+        Self::with_legacy_resource_sampler_sources(
+            resource_heap,
+            sampler_heap,
+            |_, _, resource_count, resource_raw_base, resource_map,
+             resource_shapes, resource_raw_shapes, _, resource_id, resource_revision,
+             _, _, _, sampler_raw_base, sampler_map, _, _, _, sampler_id, sampler_revision| {
+                if resource_raw_base.is_some() || sampler_raw_base.is_some()
+                    || resource_id == sampler_id
+                    || resource_revision == 0 || sampler_revision == 0
+                {
+                    return None;
+                }
+                let contracts = resource_map.checked_uniform_operation_contracts(
+                    resource_shapes,
+                    resource_raw_shapes,
+                    &pipeline_operations.operations,
+                    contract_hints,
+                )?;
+                let resource_plan = resource_map.checked_complete_shader_operation_plan(
+                    resource_shapes,
+                    resource_raw_shapes,
+                    resource_raw_base,
+                    resource_count,
+                    &pipeline_operations.operations,
+                    &pipeline_operations.sources,
+                    &contracts,
+                    register_spaces,
+                    reserved_spaces,
+                )?;
+                let plan = super::legacy::LegacyCoordinatedShaderOperationPlan::build(
+                    pipeline_operations,
+                    resource_plan,
+                    sampler_map,
+                )?;
+                Some(LegacyCoordinatedShaderOperationSnapshot {
+                    resource_heap_id: resource_id,
+                    resource_revision,
+                    sampler_heap_id: sampler_id,
+                    sampler_revision,
+                    plan,
+                })
+            },
+        )?
     }
 
     /// Builds a sampler generation only when the already-built resource
