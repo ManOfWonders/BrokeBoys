@@ -221,6 +221,41 @@ pub(crate) struct LegacyPairedDescriptorGeneration {
 }
 
 impl LegacyPairedDescriptorGeneration {
+    /// Builds one stage's sampler-aware shader binding contract from this
+    /// exact paired generation. Root indices are checked as a single contiguous
+    /// allocation, and the sampler table is derived from the captured heap's
+    /// actual descriptor count rather than caller-provided metadata.
+    #[allow(dead_code)]
+    pub(crate) fn stage_bindings(
+        &self,
+        stage_index: usize,
+        roots: super::legacy::LegacyPairedRootParameterPlan,
+        resource_remap_register: u32,
+        resource_remap_space: u32,
+        sampler_remap_register: u32,
+        sampler_remap_space: u32,
+        sampler_table_register: u32,
+    ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        if !self.is_well_formed() || !roots.is_well_formed()
+            || self.sampler.count == 0 || self.sampler.count > 2048
+        {
+            return None;
+        }
+        let sampler_table = victory_shader::emit::LegacyDescriptorTable {
+            register: sampler_table_register,
+            count: self.sampler.count,
+        };
+        self.resource.stage_bindings_for_sampler_pair(
+            &self.sampler,
+            stage_index,
+            resource_remap_register,
+            resource_remap_space,
+            sampler_remap_register,
+            sampler_remap_space,
+            sampler_table,
+        )
+    }
+
     /// Revalidates the exact resource/sampler source relationship and the
     /// minimum native handles needed by the paired command-list binders.
     #[allow(dead_code)]
