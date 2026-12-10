@@ -1960,7 +1960,33 @@ impl LegacyCoordinatedShaderOperationPlan {
                 return None;
             }
         }
-        Some(Self { resource, sampler, partition })
+        let plan = Self { resource, sampler, partition };
+        plan.is_well_formed(operations).then_some(plan)
+    }
+
+    /// Revalidates the coordinated resource/sampler operation contract before
+    /// a downstream translation or binding consumer uses it.
+    pub(crate) fn is_well_formed(&self, operations: &LegacyPipelineHeapOperations) -> bool {
+        if !self.resource.is_well_formed(&operations.operations)
+            || !self.sampler.is_well_formed(&operations.operations)
+            || self.resource.source_count != self.sampler.source_count
+            || !self.partition.is_well_formed(&operations.operations, &operations.stage_ranges)
+        {
+            return false;
+        }
+        operations.operations.iter().enumerate().all(|(index, operation)| {
+            let resource_local = self.partition.resource_local_by_pipeline_id.get(index).copied().flatten();
+            let sampler_local = self.partition.sampler_local_by_pipeline_id.get(index).copied().flatten();
+            let resource_offset = self.resource.operation_word_offsets.get(index).copied().flatten();
+            let sampler_offset = self.sampler.operation_word_offsets.get(index).copied().flatten();
+            if operation.sampler {
+                resource_local.is_none() && sampler_local.is_some()
+                    && resource_offset.is_none() && sampler_offset == Some(0)
+            } else {
+                resource_local.is_some() && sampler_local.is_none()
+                    && resource_offset.is_some() && sampler_offset.is_none()
+            }
+        })
     }
 
     /// Returns the validated compact namespace indices in this stage's
