@@ -1350,3 +1350,7 @@ Code commits:
 - Commit: `12795835b70fdd51d87a478f55e83d3458f32d78` — added `LegacyCoordinatedShaderOperationSnapshot::is_current` in `crates/victory-gpu/src/descriptor/host.rs`.
 - The paired CPU planner now returns a snapshot that can directly revalidate both source heap identities and revisions before a later native-generation builder consumes it. The check delegates to the existing paired-lock revision validator, so resource and sampler freshness are checked together rather than independently.
 - This is a fail-closed freshness guard only. It does not allocate either shader-visible heap, upload the coordinated remaps, copy descriptors, create a root signature/PSO, or wire the generation into command submission. The unified native paired-generation constructor remains outstanding.
+
+- Commit: `2d8ba2f8cc261d3bcd3cb7ab6c46f8e811f07df6` — hardened `build_legacy_sampler_generation_for_resource` in `crates/victory-gpu/src/descriptor/host.rs`.
+- Paired sampler-generation construction now rejects a zero GPU virtual address for its remap upload and invalid CPU/GPU descriptor-heap start handles before copying descriptors. This prevents returning a generation whose shader-visible sampler heap or remap buffer cannot be addressed.
+- This is defensive validation around the existing separate sampler builder; it does not make resource and sampler construction one atomic native-generation operation or enable sampler translation in the pipeline.
