@@ -1354,3 +1354,10 @@ Code commits:
 - Commit: `2d8ba2f8cc261d3bcd3cb7ab6c46f8e811f07df6` — hardened `build_legacy_sampler_generation_for_resource` in `crates/victory-gpu/src/descriptor/host.rs`.
 - Paired sampler-generation construction now rejects a zero GPU virtual address for its remap upload and invalid CPU/GPU descriptor-heap start handles before copying descriptors. This prevents returning a generation whose shader-visible sampler heap or remap buffer cannot be addressed.
 - This is defensive validation around the existing separate sampler builder; it does not make resource and sampler construction one atomic native-generation operation or enable sampler translation in the pipeline.
+
+## 2026-12-10 — Paired native descriptor-generation aggregate
+
+- Commit: `19aeda90c280de0535d979d74c762c9f00b06cd0` — added `HostHeap::build_legacy_paired_descriptor_generations` and `LegacyPairedDescriptorGeneration` in `crates/victory-gpu/src/descriptor/host.rs`.
+- The new entry point accepts a resource-only pipeline inventory, builds its immutable resource heap/remap generation, then builds the sampler heap/remap only if the sampler builder can revalidate the exact resource heap identity and revision while both title heaps are write-locked. If sampler construction fails, the unpublished resource generation is dropped rather than returned on its own.
+- The returned aggregate rechecks the paired source identities/revisions and required GPU handles, and provides one ownership unit for retaining both native generations through submission retirement.
+- Important boundary: this is paired native descriptor-generation orchestration, not yet a mixed resource-plus-sampler shader pipeline. The current resource inventory must contain no sampler operations; sampler operation translation, coordinated remap upload, root-signature/PSO construction, and command-list submission retention are still not fully connected. No build, tests, Windows CI, DXIL translation, or GPU validation was run for this commit.
