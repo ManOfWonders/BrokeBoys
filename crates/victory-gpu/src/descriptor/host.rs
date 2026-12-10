@@ -824,18 +824,41 @@ pub(crate) fn bind_legacy_coordinated_graphics(
     {
         return None;
     }
-    let sampler_root = roots.sampler.remap_root_srv;
-    bind_legacy_graphics_with_sampler(
-        list,
-        &generation.descriptors.resource,
-        &generation.descriptors.sampler,
-        roots.resource,
-        roots.sampler,
-        bindings,
-    )?;
+    let resource = &generation.descriptors.resource;
+    let sampler = &generation.descriptors.sampler;
+    let table = bindings.sampler_table?;
+    if table.count != sampler.count
+        || table.count == 0
+        || table.count > 2048
+        || table.register.checked_add(table.count - 1).is_none()
+        || resource.remap.source_count != bindings.source_count
+        || !super::legacy::legacy_sampler_pair_is_well_formed(
+            resource.source_heap_id,
+            resource.source_revision,
+            sampler.source_heap_id,
+            sampler.source_revision,
+            sampler.paired_resource_source,
+            sampler.remap_gpu,
+            sampler.count,
+            table.count,
+        )
+    {
+        return None;
+    }
+    let resource_tables = legacy_table_handles(resource)?;
     unsafe {
+        // Bind the coordinated remap uploads directly. Do not first record
+        // root-SRV addresses belonging to the older, resource-only remaps.
+        list.SetDescriptorHeaps(&[
+            Some(resource.resources.heap.clone()),
+            Some(sampler.heap.clone()),
+        ]);
         list.SetGraphicsRootShaderResourceView(roots.resource.remap_root_srv, generation.remaps.resource.gpu);
-        list.SetGraphicsRootShaderResourceView(sampler_root, generation.remaps.sampler.gpu);
+        list.SetGraphicsRootDescriptorTable(roots.resource.cbv_table, resource_tables[0]);
+        list.SetGraphicsRootDescriptorTable(roots.resource.srv_table, resource_tables[1]);
+        list.SetGraphicsRootDescriptorTable(roots.resource.uav_table, resource_tables[2]);
+        list.SetGraphicsRootShaderResourceView(roots.sampler.remap_root_srv, generation.remaps.sampler.gpu);
+        list.SetGraphicsRootDescriptorTable(roots.sampler.sampler_table, sampler.gpu);
     }
     Some(())
 }
@@ -857,17 +880,39 @@ pub(crate) fn bind_legacy_coordinated_compute(
     {
         return None;
     }
-    bind_legacy_compute_with_sampler(
-        list,
-        &generation.descriptors.resource,
-        &generation.descriptors.sampler,
-        roots.resource,
-        roots.sampler,
-        bindings,
-    )?;
+    let resource = &generation.descriptors.resource;
+    let sampler = &generation.descriptors.sampler;
+    let table = bindings.sampler_table?;
+    if table.count != sampler.count
+        || table.count == 0
+        || table.count > 2048
+        || table.register.checked_add(table.count - 1).is_none()
+        || resource.remap.source_count != bindings.source_count
+        || !super::legacy::legacy_sampler_pair_is_well_formed(
+            resource.source_heap_id,
+            resource.source_revision,
+            sampler.source_heap_id,
+            sampler.source_revision,
+            sampler.paired_resource_source,
+            sampler.remap_gpu,
+            sampler.count,
+            table.count,
+        )
+    {
+        return None;
+    }
+    let resource_tables = legacy_table_handles(resource)?;
     unsafe {
+        list.SetDescriptorHeaps(&[
+            Some(resource.resources.heap.clone()),
+            Some(sampler.heap.clone()),
+        ]);
         list.SetComputeRootShaderResourceView(roots.resource.remap_root_srv, generation.remaps.resource.gpu);
+        list.SetComputeRootDescriptorTable(roots.resource.cbv_table, resource_tables[0]);
+        list.SetComputeRootDescriptorTable(roots.resource.srv_table, resource_tables[1]);
+        list.SetComputeRootDescriptorTable(roots.resource.uav_table, resource_tables[2]);
         list.SetComputeRootShaderResourceView(roots.sampler.remap_root_srv, generation.remaps.sampler.gpu);
+        list.SetComputeRootDescriptorTable(roots.sampler.sampler_table, sampler.gpu);
     }
     Some(())
 }
