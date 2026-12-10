@@ -834,6 +834,7 @@ pub(crate) fn bind_legacy_coordinated_graphics(
         bindings,
     )?;
     unsafe {
+        list.SetGraphicsRootShaderResourceView(roots.resource.remap_root_srv, generation.remaps.resource.gpu);
         list.SetGraphicsRootShaderResourceView(sampler_root, generation.remaps.sampler.gpu);
     }
     Some(())
@@ -865,6 +866,7 @@ pub(crate) fn bind_legacy_coordinated_compute(
         bindings,
     )?;
     unsafe {
+        list.SetComputeRootShaderResourceView(roots.resource.remap_root_srv, generation.remaps.resource.gpu);
         list.SetComputeRootShaderResourceView(roots.sampler.remap_root_srv, generation.remaps.sampler.gpu);
     }
     Some(())
