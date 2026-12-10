@@ -965,7 +965,6 @@ impl HostPipeline {
 
                 legacy_sampler_root,
                 legacy_generation: None,
-            legacy_paired_generation: None,
                 legacy_paired_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
@@ -1152,6 +1151,7 @@ impl HostPipeline {
 
             legacy_sampler_root,
             legacy_generation: None,
+            legacy_paired_generation: None,
             stages: bound,
             name: format!("{shaders:?}"),
             slots: g.slots(),
