@@ -1447,3 +1447,11 @@ Code commits:
 - The pipeline still has no coordinated constructor and does not populate `HostPipeline::legacy_coordinated_generation`. The existing coordinated native-generation builder also still composes a resource-only descriptor generation with mixed remap planning; exact descriptor-content derivation from the mixed plan remains unresolved.
 - The coordinated low-level binders currently call paired binders and then replace the remap root SRVs with coordinated upload addresses. This leaves a transient earlier root assignment to the legacy per-generation remap addresses in the recorded command stream; a follow-up should factor a single binding helper that receives the canonical coordinated addresses directly.
 - No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-10 — Coordinated binders use canonical remap addresses directly
+
+- Commit `c93db7c` removes the coordinated graphics/compute binders' call through the resource-only paired binders. Each coordinated binder now validates the paired heap identities/revisions and sampler table contract, resolves the native descriptor tables, binds both shader-visible heaps together, and installs the coordinated resource and sampler remap GPU addresses directly.
+- This removes the prior redundant root-SRV assignments to the resource-only remap uploads from the recorded command stream. It also checks that the resource remap's source domain matches the translated binding's source count and that the sampler table count matches the captured sampler heap.
+- This is still a callable infrastructure path, not normal draw-path integration. Coordinated descriptor content derivation, coordinated pipeline construction/ownership, Pending worker publication, and end-to-end validation remain outstanding.
+- No build, tests, Windows CI, DXIL translation, or GPU validation was run.
