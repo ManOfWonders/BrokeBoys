@@ -1488,3 +1488,9 @@ Code commits:
 - The aggregate now requires the native resource generation's complete operation plan and retained pipeline operation inventory to equal the resource half and full inventory of the coordinated mixed plan. Matching only source-slot counts and heap layout was insufficient: a resource heap built for a different operation inventory could otherwise be paired with unrelated coordinated remap uploads.
 - This is a fail-closed correctness guard, not the missing mixed native-generation builder. The existing resource-only paired builder still cannot produce a valid aggregate for a mixed resource/sampler inventory; the next implementation must construct the resource descriptors directly from the same paired locked snapshot as the coordinated plan and uploads.
 - No build, tests, Windows CI, shader translation, or GPU validation was run.
+
+## 2026-12-10 — Stage-time coordinated descriptor guard
+
+- Commit `8fff8e5f81f67aff57cf5b748904f549827ad3ac` adds a fail-closed check at `LegacyCoordinatedPairedGeneration::stage_bindings`.
+- Before producing stage-local shader bindings, it now requires the retained native resource generation's complete resource plan and pipeline operation inventory to exactly match the coordinated mixed plan. This duplicates the key invariant at the point where translation obtains its bindings, rather than relying only on construction/currentness checks.
+- This does not solve the missing same-snapshot mixed native-generation builder or wire revision checks into Pending publication. No build, tests, Windows CI, shader translation, or GPU validation was run.
