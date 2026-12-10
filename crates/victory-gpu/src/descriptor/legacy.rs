@@ -1931,7 +1931,7 @@ impl LegacyCoordinatedShaderOperationPlan {
         let partition = operations.partition_namespaces()?;
         if !operations.operations.iter().any(|operation| operation.sampler)
             || !resource.is_well_formed(&operations.operations)
-            || resource.source_count != u32::try_from(sampler_map.source_count()).ok()?
+            || sampler_map.source_count() == 0
         {
             return None;
         }
@@ -1969,7 +1969,6 @@ impl LegacyCoordinatedShaderOperationPlan {
     pub(crate) fn is_well_formed(&self, operations: &LegacyPipelineHeapOperations) -> bool {
         if !self.resource.is_well_formed(&operations.operations)
             || !self.sampler.is_well_formed(&operations.operations)
-            || self.resource.source_count != self.sampler.source_count
             || !self.partition.is_well_formed(&operations.operations, &operations.stage_ranges)
         {
             return false;
