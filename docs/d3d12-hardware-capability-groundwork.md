@@ -1422,3 +1422,11 @@ Code commits:
 - Added graphics and compute command-list binder entry points for this owner. They bind the paired descriptor heaps/tables through the existing checked binders, then install the coordinated sampler-remap GPU address at the sampler root SRV. The aggregate must be retained through submission retirement by its caller.
 - Important remaining limitation: this owner composes an already-built `LegacyPairedDescriptorGeneration` with a coordinated snapshot/upload. It does not yet create the native resource/sampler generations from a mixed inventory, and it does not yet connect this owner to the Pending worker or live draw path. The resource and sampler root parameter plan must also be the exact plan used to create the native root signature.
 - No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-10 — Mixed-operation stage contract and canonical remap roots
+
+- Commit `89e0920` updates `LegacyCoordinatedPairedGeneration` to retain the exact `LegacyPipelineHeapOperations` inventory and build stage bindings through `shader_bindings_for_stage_with_sampler` using the coordinated resource plan, sampler table, and stage-local operation ranges. This avoids routing mixed operations through the resource-only paired-generation stage helper.
+- The coordinated owner now revalidates the coordinated plan and both uploaded remap buffers before stage translation. The sampler table's register space is explicit in the stage-binding API.
+- Commit `801b8c2` updates the coordinated graphics and compute binders to install both canonical remap upload GPU addresses (resource and sampler) at their respective root SRVs after paired heap/table setup.
+- This remains an integration boundary, not an end-to-end live pipeline: the native descriptor builder still does not produce its resource generation directly from the mixed inventory; the coordinated owner is not yet retained by HostPipeline/HostList through submission retirement; and the root-signature construction path still needs to consume exactly the same paired root plan. No build, tests, Windows CI, shader translation, or GPU validation was run.
