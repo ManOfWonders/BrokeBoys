@@ -1482,6 +1482,8 @@ pub(crate) struct HostList {
     legacy_sampler_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacySamplerGeneration>>>,
     /// Paired generations retained as one ownership unit through GPU completion.
     legacy_paired_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacyPairedDescriptorGeneration>>>,
+    /// Coordinated mixed-operation generations retained through submission retirement.
+    legacy_coordinated_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacyCoordinatedPairedGeneration>>>,
     /// What its indirect executions ran, for the report of a removed device.
     #[cfg(feature = "diagnostics")]
     indirects: indirects::Shared,
@@ -4428,6 +4430,7 @@ impl Host {
                 legacy_generations: Mutex::default(),
                 legacy_sampler_generations: Mutex::default(),
                 legacy_paired_generations: Mutex::default(),
+                legacy_coordinated_generations: Mutex::default(),
                 #[cfg(feature = "diagnostics")]
                 indirects,
                 budget: OnceLock::new(),
@@ -6720,6 +6723,7 @@ impl HostList {
         self.legacy_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.legacy_sampler_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.legacy_paired_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.legacy_coordinated_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
         self.indirects.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
@@ -6823,6 +6827,44 @@ impl HostList {
             resource_root, sampler_root, bindings,
         )?;
         let mut kept = self.legacy_paired_generations.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
+            kept.push(generation);
+        }
+        Some(())
+    }
+
+    /// Binds a coordinated mixed-operation generation for graphics work.
+    /// The aggregate owns both descriptor heaps and both remap uploads; retain
+    /// it until every submission recorded on this list has completed.
+    #[allow(dead_code)]
+    pub(crate) fn bind_legacy_coordinated_graphics_generation(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyCoordinatedPairedGeneration>,
+        roots: crate::descriptor::legacy::LegacyPairedRootParameterPlan,
+        bindings: &victory_shader::emit::LegacyShaderBindings,
+    ) -> Option<()> {
+        crate::descriptor::host::bind_legacy_coordinated_graphics(
+            &*self.list, &generation, roots, bindings,
+        )?;
+        let mut kept = self.legacy_coordinated_generations.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
+            kept.push(generation);
+        }
+        Some(())
+    }
+
+    /// Compute counterpart of the coordinated graphics binder.
+    #[allow(dead_code)]
+    pub(crate) fn bind_legacy_coordinated_compute_generation(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyCoordinatedPairedGeneration>,
+        roots: crate::descriptor::legacy::LegacyPairedRootParameterPlan,
+        bindings: &victory_shader::emit::LegacyShaderBindings,
+    ) -> Option<()> {
+        crate::descriptor::host::bind_legacy_coordinated_compute(
+            &*self.list, &generation, roots, bindings,
+        )?;
+        let mut kept = self.legacy_coordinated_generations.lock().unwrap_or_else(|e| e.into_inner());
         if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
             kept.push(generation);
         }
