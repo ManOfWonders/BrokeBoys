@@ -4420,6 +4420,9 @@ impl HostHeap {
                     );
                 }
                 let remap_gpu = unsafe { remap.GetGPUVirtualAddress() };
+                if remap_gpu == 0 {
+                    return None;
+                }
                 crate::host::name(&remap, || "legacy paired sampler slot remap".to_owned());
                 let count = sampler_map.range_counts()[3];
                 if count == 0 || count > 2048 {
@@ -4443,7 +4446,9 @@ impl HostHeap {
                 let step = host.device.GetDescriptorHandleIncrementSize(
                     D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
                 );
-                if step == 0 || self.step == 0 {
+                if destination_start.ptr == 0 || destination_gpu.ptr == 0
+                    || step == 0 || self.step == 0
+                {
                     return None;
                 }
                 null_sampler(destination_start);
