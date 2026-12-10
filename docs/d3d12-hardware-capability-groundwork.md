@@ -1413,3 +1413,12 @@ Code commits:
 - The validator checks both GPU addresses, source-slot domains, exact uploaded word/byte lengths against the coordinated CPU plan, and the sampler operation count against the pipeline inventory. This prevents a stale, truncated, or unrelated remap-upload owner from being treated as the upload for a coordinated plan.
 - This is an integrity check only. It does not yet build mixed-operation native resource generations, bind the coordinated sampler-remap GPU address in the shader/root path, or connect the owner to Pending/PSO construction and submission retirement. Source heap revision checks remain a separate required publication guard.
 - No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-10 — Coordinated paired owner and sampler-root binding
+
+- Commits `dbc5bbe`, `eac351c`, and `42a7250` add `LegacyCoordinatedPairedGeneration`, a single owner for the paired native descriptor heaps, coordinated resource/sampler remap uploads, and the exact coordinated CPU plan. Construction rejects mismatched source heap IDs/revisions or upload dimensions.
+- The owner now exposes stage-local bindings derived from the paired descriptor generation and validates that the sampler operation namespace and source-slot domain match the coordinated upload.
+- Added graphics and compute command-list binder entry points for this owner. They bind the paired descriptor heaps/tables through the existing checked binders, then install the coordinated sampler-remap GPU address at the sampler root SRV. The aggregate must be retained through submission retirement by its caller.
+- Important remaining limitation: this owner composes an already-built `LegacyPairedDescriptorGeneration` with a coordinated snapshot/upload. It does not yet create the native resource/sampler generations from a mixed inventory, and it does not yet connect this owner to the Pending worker or live draw path. The resource and sampler root parameter plan must also be the exact plan used to create the native root signature.
+- No build, tests, Windows CI, DXIL translation, or GPU validation was run.
