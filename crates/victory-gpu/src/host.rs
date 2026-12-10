@@ -1480,6 +1480,8 @@ pub(crate) struct HostList {
     /// Sampler generations paired with the resource generations above. Both are
     /// released together only after this list's final submission completes.
     legacy_sampler_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacySamplerGeneration>>>,
+    /// Paired generations retained as one ownership unit through GPU completion.
+    legacy_paired_generations: Mutex<Vec<std::sync::Arc<crate::descriptor::host::LegacyPairedDescriptorGeneration>>>,
     /// What its indirect executions ran, for the report of a removed device.
     #[cfg(feature = "diagnostics")]
     indirects: indirects::Shared,
@@ -4425,6 +4427,7 @@ impl Host {
                 pipelines,
                 legacy_generations: Mutex::default(),
                 legacy_sampler_generations: Mutex::default(),
+                legacy_paired_generations: Mutex::default(),
                 #[cfg(feature = "diagnostics")]
                 indirects,
                 budget: OnceLock::new(),
@@ -6716,6 +6719,7 @@ impl HostList {
         self.pipelines.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.legacy_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.legacy_sampler_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.legacy_paired_generations.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
         self.indirects.lock().unwrap_or_else(|e| e.into_inner()).clear();
         #[cfg(feature = "diagnostics")]
@@ -6776,6 +6780,53 @@ impl HostList {
         if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
             kept.push(generation);
         }
+    }
+
+    /// Binds a prevalidated paired generation for graphics and retains the
+    /// aggregate itself until every submission of this list has completed.
+    #[allow(dead_code)]
+    pub(crate) fn bind_legacy_paired_graphics_generation(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyPairedDescriptorGeneration>,
+        resource_root: crate::descriptor::legacy::LegacyRootParameterPlan,
+        sampler_root: crate::descriptor::legacy::LegacySamplerRootParameterPlan,
+        bindings: &victory_shader::emit::LegacyShaderBindings,
+    ) -> Option<()> {
+        if !generation.is_well_formed() {
+            return None;
+        }
+        crate::descriptor::host::bind_legacy_graphics_with_sampler(
+            &*self.list, &generation.resource, &generation.sampler,
+            resource_root, sampler_root, bindings,
+        )?;
+        let mut kept = self.legacy_paired_generations.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
+            kept.push(generation);
+        }
+        Some(())
+    }
+
+    /// Compute counterpart of the paired-generation graphics binder.
+    #[allow(dead_code)]
+    pub(crate) fn bind_legacy_paired_compute_generation(
+        &self,
+        generation: std::sync::Arc<crate::descriptor::host::LegacyPairedDescriptorGeneration>,
+        resource_root: crate::descriptor::legacy::LegacyRootParameterPlan,
+        sampler_root: crate::descriptor::legacy::LegacySamplerRootParameterPlan,
+        bindings: &victory_shader::emit::LegacyShaderBindings,
+    ) -> Option<()> {
+        if !generation.is_well_formed() {
+            return None;
+        }
+        crate::descriptor::host::bind_legacy_compute_with_sampler(
+            &*self.list, &generation.resource, &generation.sampler,
+            resource_root, sampler_root, bindings,
+        )?;
+        let mut kept = self.legacy_paired_generations.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.iter().any(|current| std::sync::Arc::ptr_eq(current, &generation)) {
+            kept.push(generation);
+        }
+        Some(())
     }
 
     /// Binds paired resource and sampler generations for graphics work.
