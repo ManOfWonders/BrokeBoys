@@ -405,6 +405,13 @@ impl LegacyCoordinatedPairedGeneration {
         sampler_heap: &HostHeap,
     ) -> bool {
         self.descriptors.is_well_formed()
+            // The native resource heap and its embedded operation plan must
+            // be the exact resource half of the coordinated plan. Matching
+            // only the source-slot count/layout would allow a descriptor heap
+            // built for a different operation inventory to be paired with
+            // these remap uploads.
+            && self.descriptors.resource.plan == self.plan.resource
+            && self.descriptors.resource.pipeline_operations == self.operations
             && self.plan.is_well_formed(&self.operations)
             && self.remaps.is_well_formed(&self.plan, &self.operations)
             && HostHeap::legacy_resource_sampler_revisions_current(
@@ -430,7 +437,12 @@ impl LegacyCoordinatedPairedGeneration {
             || descriptors.resource.source_revision != snapshot.resource_revision
             || descriptors.sampler.source_heap_id != snapshot.sampler_heap_id
             || descriptors.sampler.source_revision != snapshot.sampler_revision
-            || descriptors.resource.plan.source_count != snapshot.plan.resource.source_count
+            // Require exact operation-plan equivalence, not merely equal
+            // source counts and heap layouts. The native resource descriptors,
+            // translated operation IDs, and uploaded remap must describe one
+            // and the same mixed-pipeline snapshot.
+            || descriptors.resource.plan != snapshot.plan.resource
+            || descriptors.resource.pipeline_operations != *operations
             || descriptors.resource.resources.layout != snapshot.plan.resource.generation.resources.layout
         {
             return None;
