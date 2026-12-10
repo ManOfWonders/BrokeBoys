@@ -393,6 +393,30 @@ pub(crate) struct LegacyCoordinatedPairedGeneration {
 }
 
 impl LegacyCoordinatedPairedGeneration {
+    /// Revalidates both live title heaps against the exact identities and
+    /// revisions retained by this native descriptor/remap generation. Pending
+    /// publication and command-list binding must call this immediately before
+    /// making the generation visible; a previously valid CPU snapshot is not
+    /// sufficient after either heap has been updated.
+    #[allow(dead_code)]
+    pub(crate) fn is_current(
+        &self,
+        resource_heap: &HostHeap,
+        sampler_heap: &HostHeap,
+    ) -> bool {
+        self.descriptors.is_well_formed()
+            && self.plan.is_well_formed(&self.operations)
+            && self.remaps.is_well_formed(&self.plan, &self.operations)
+            && HostHeap::legacy_resource_sampler_revisions_current(
+                resource_heap,
+                sampler_heap,
+                self.descriptors.resource.source_heap_id,
+                self.descriptors.resource.source_revision,
+                self.descriptors.sampler.source_heap_id,
+                self.descriptors.sampler.source_revision,
+            )
+    }
+
     pub(crate) fn new(
         descriptors: LegacyPairedDescriptorGeneration,
         snapshot: &LegacyCoordinatedShaderOperationSnapshot,
