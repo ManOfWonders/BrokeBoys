@@ -1464,3 +1464,11 @@ Code commits:
 - It then creates the native legacy PSO through the existing root-signature path, verifies that the compiled resource and sampler root parameter indices exactly match the supplied combined plan, and retains the coordinated generation on the resulting `HostPipeline`. The older resource-only paired owner is explicitly left unset.
 - This closes the callable coordinated PSO-construction bridge only. It does not connect the constructor to the Pending worker or normal draw path, and it does not fix the remaining native descriptor-generation issue: the coordinated owner still composes a resource-only native descriptor generation with mixed operation/remap planning. Stages with no sampler operations may also still be rejected by the current stage-binding helper; that contract needs a dedicated mixed-stage audit before enabling this constructor in live code.
 - No Rust build, tests, Windows CI, DXIL translation, or GPU validation was run. Runtime and older-adapter support remain unverified.
+
+
+## 2026-12-10 — Sampler-free stages in coordinated pipelines
+
+- Commits `ee94b19` and `fed8198` correct the coordinated stage-binding contract for pipelines where only some shader stages use dynamic samplers.
+- The stage-local binding builder now omits both sampler-remap and sampler-table metadata when a particular stage has no sampler operations, matching `LegacyShaderBindings::is_well_formed`. The coordinated owner validates that empty-stage contract rather than requiring every stage to contain a sampler operation.
+- This avoids rejecting otherwise valid mixed pipelines solely because a vertex, pixel, or compute stage does not itself access the sampler heap. It does not resolve the separate native descriptor-generation mismatch or connect coordinated PSO construction to Pending/live draws.
+- No build, tests, Windows CI, DXIL translation, or GPU validation was run.
