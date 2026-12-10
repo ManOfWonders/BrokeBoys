@@ -1334,3 +1334,5 @@ Code commits:
 - The constructor joins an already-validated resource operation plan with a sampler-only dense remap plan and the pipeline-global namespace partition. It checks source-slot domain equality, namespace exclusivity for every operation, and that resource/sampler word offsets are present only in their corresponding namespace.
 - The joined plan exposes the validated per-stage compact namespace indices. It is CPU planning/validation only: it does not capture native heaps, construct a mixed native generation, enable sampler operations in `Pending`, or bind command lists.
 - This is a narrow integration bridge; the existing fail-closed sampler rejection remains in place until native generation and pipeline wiring are completed. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+- Follow-up commit: `8c5f567ea784b67cfa3d90ac0b20259c41ba65ef` — added `LegacyCoordinatedShaderOperationPlan::is_well_formed` and made construction validate the joined plan before returning it. The validator rechecks both component plans, the bidirectional namespace partition, source-count agreement, and per-operation exclusivity/offset placement.
