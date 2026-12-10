@@ -462,7 +462,8 @@ impl LegacyCoordinatedPairedGeneration {
         if bindings.source_count != self.remaps.sampler.source_count
             || (!bindings.sampler_operations.is_empty()
                 && bindings.sampler_remap != Some((sampler_remap_register, sampler_remap_space)))
-            || (bindings.sampler_operations.is_empty() && bindings.sampler_table.is_some())
+            || (bindings.sampler_operations.is_empty()
+                && (bindings.sampler_remap.is_some() || bindings.sampler_table.is_some()))
         {
             return None;
         }
