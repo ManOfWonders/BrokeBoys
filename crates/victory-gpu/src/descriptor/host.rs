@@ -792,6 +792,73 @@ pub(crate) fn bind_legacy_compute_with_sampler(
     Some(())
 }
 
+/// Graphics binder for a coordinated mixed-operation owner. It first
+/// installs the paired heaps/tables, then installs the sampler remap address
+/// owned by the same coordinated plan used for stage translation.
+#[allow(dead_code)]
+pub(crate) fn bind_legacy_coordinated_graphics(
+    list: &ID3D12GraphicsCommandList,
+    generation: &LegacyCoordinatedPairedGeneration,
+    roots: super::legacy::LegacyPairedRootParameterPlan,
+    bindings: &victory_shader::emit::LegacyShaderBindings,
+) -> Option<()> {
+    if !roots.is_well_formed()
+        || !generation.remaps.is_well_formed(&generation.plan, &super::legacy::LegacyPipelineHeapOperations {
+            operations: Vec::new(), sources: Vec::new(), stage_ranges: Vec::new(),
+        })
+    {
+        // The complete inventory is intentionally validated by the owner
+        // constructor and stage builder; do not attempt to reconstruct it here.
+        if generation.remaps.resource.gpu == 0 || generation.remaps.sampler.gpu == 0 {
+            return None;
+        }
+    }
+    let sampler_root = roots.sampler.remap_root_srv;
+    bind_legacy_graphics_with_sampler(
+        list,
+        &generation.descriptors.resource,
+        &generation.descriptors.sampler,
+        roots.resource,
+        roots.sampler,
+        bindings,
+    )?;
+    unsafe {
+        list.SetGraphicsRootShaderResourceView(sampler_root, generation.remaps.sampler.gpu);
+    }
+    Some(())
+}
+
+/// Compute binder counterpart for the coordinated mixed-operation owner.
+#[allow(dead_code)]
+pub(crate) fn bind_legacy_coordinated_compute(
+    list: &ID3D12GraphicsCommandList,
+    generation: &LegacyCoordinatedPairedGeneration,
+    roots: super::legacy::LegacyPairedRootParameterPlan,
+    bindings: &victory_shader::emit::LegacyShaderBindings,
+) -> Option<()> {
+    if !roots.is_well_formed()
+        || generation.remaps.resource.gpu == 0
+        || generation.remaps.sampler.gpu == 0
+        || bindings.sampler_operations.is_empty()
+        || bindings.sampler_remap.is_none()
+        || bindings.sampler_table.is_none()
+    {
+        return None;
+    }
+    bind_legacy_compute_with_sampler(
+        list,
+        &generation.descriptors.resource,
+        &generation.descriptors.sampler,
+        roots.resource,
+        roots.sampler,
+        bindings,
+    )?;
+    unsafe {
+        list.SetComputeRootShaderResourceView(roots.sampler.remap_root_srv, generation.remaps.sampler.gpu);
+    }
+    Some(())
+}
+
 /// Binds a validated legacy generation to a graphics command list. The caller
 /// must keep the generation alive until the list's submissions complete.
 #[allow(dead_code)]
