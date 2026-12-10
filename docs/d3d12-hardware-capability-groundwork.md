@@ -1373,3 +1373,9 @@ Code commits:
 - Commit: `0f072854c085932516d03eb71a7e122ad0ec9644` — added `LegacyPairedRootParameterPlan` and CPU-only validation tests in `crates/victory-gpu/src/descriptor/legacy.rs`.
 - The planner allocates the four resource parameters followed immediately by the two sampler parameters, rejects index overflow/aliasing, and accounts for the combined eight-DWORD cost against D3D12's 64-DWORD root-signature limit. It revalidates the full six-parameter span before use.
 - This provides the shared root-index contract needed by a future paired root-signature/PSO builder. It does not create the native root signature or change pipeline creation. Tests were added but not executed; no build, Windows CI, DXIL translation, or GPU validation was run.
+
+## 2026-12-10 — Paired-generation stage binding bridge
+
+- Commit: `2379569d478ed2e59d8e8d0e8f3362893b9a70d0` — added `LegacyPairedDescriptorGeneration::stage_bindings` in `crates/victory-gpu/src/descriptor/host.rs`.
+- The bridge accepts the combined six-parameter root allocation, validates it and the paired heap identities/revisions, derives the sampler descriptor-table count from the captured sampler heap, and delegates to the existing resource-generation sampler-pair validator before producing stage-local shader bindings.
+- This removes a caller-controlled table-count mismatch at the stage-binding boundary. It still does not feed the paired bindings through `HostPipeline::new_legacy_generation`, nor does it attach the paired aggregate to a returned PSO or integrate it with the Pending cache/worker. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
