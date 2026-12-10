@@ -1472,3 +1472,12 @@ Code commits:
 - The stage-local binding builder now omits both sampler-remap and sampler-table metadata when a particular stage has no sampler operations, matching `LegacyShaderBindings::is_well_formed`. The coordinated owner validates that empty-stage contract rather than requiring every stage to contain a sampler operation.
 - This avoids rejecting otherwise valid mixed pipelines solely because a vertex, pixel, or compute stage does not itself access the sampler heap. It does not resolve the separate native descriptor-generation mismatch or connect coordinated PSO construction to Pending/live draws.
 - No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-10 — Live source-revision guard on coordinated generations
+
+- Commit `168396b` adds `LegacyCoordinatedPairedGeneration::is_current`.
+- The guard validates the retained descriptor aggregate, coordinated operation plan, both remap uploads, and the exact resource/sampler heap identity and revision pair against the live `HostHeap` objects.
+- This gives the future Pending worker and command-list integration one shared final-currentness check. It is not yet called by the worker or live draw path, so it does not itself prevent stale publication until those call sites are wired.
+- The coordinated native resource descriptor content still needs to be generated directly from the same mixed snapshot; this guard checks freshness, not descriptor-content equivalence.
+- No build, tests, Windows CI, DXIL translation, or GPU validation was run.
