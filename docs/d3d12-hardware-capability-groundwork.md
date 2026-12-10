@@ -1455,3 +1455,12 @@ Code commits:
 - This removes the prior redundant root-SRV assignments to the resource-only remap uploads from the recorded command stream. It also checks that the resource remap's source domain matches the translated binding's source count and that the sampler table count matches the captured sampler heap.
 - This is still a callable infrastructure path, not normal draw-path integration. Coordinated descriptor content derivation, coordinated pipeline construction/ownership, Pending worker publication, and end-to-end validation remain outstanding.
 - No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-10 — Coordinated mixed-operation PSO construction bridge
+
+- Commit: `48b81d81049fe3265e4d27b551fdfeec776558c4` — added `HostPipeline::new_legacy_coordinated_generation` in `crates/victory-gpu/src/pipeline/host.rs`.
+- The constructor accepts the coordinated paired-generation owner and the combined resource/sampler root plan. For each selected shader stage it requests bindings from that same coordinated owner, performs the second-pass translation, and compares the translated operation signatures and source provenance against the matching stage range in the retained pipeline-wide mixed inventory.
+- It then creates the native legacy PSO through the existing root-signature path, verifies that the compiled resource and sampler root parameter indices exactly match the supplied combined plan, and retains the coordinated generation on the resulting `HostPipeline`. The older resource-only paired owner is explicitly left unset.
+- This closes the callable coordinated PSO-construction bridge only. It does not connect the constructor to the Pending worker or normal draw path, and it does not fix the remaining native descriptor-generation issue: the coordinated owner still composes a resource-only native descriptor generation with mixed operation/remap planning. Stages with no sampler operations may also still be rejected by the current stage-binding helper; that contract needs a dedicated mixed-stage audit before enabling this constructor in live code.
+- No Rust build, tests, Windows CI, DXIL translation, or GPU validation was run. Runtime and older-adapter support remain unverified.
