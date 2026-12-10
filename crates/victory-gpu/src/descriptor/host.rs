@@ -148,6 +148,75 @@ pub(crate) struct LegacyOperationRemapBuffer {
     pub(crate) byte_count: u64,
 }
 
+/// Two independent GPU-readable remap uploads for a mixed resource/sampler
+/// operation inventory. The namespaces deliberately remain separate root-SRV
+/// buffers; keeping them in one owner prevents either upload being dropped
+/// while a paired pipeline still references the other.
+#[allow(dead_code)]
+pub(crate) struct LegacyCoordinatedOperationRemapBuffers {
+    pub(crate) resource: LegacyOperationRemapBuffer,
+    pub(crate) sampler: LegacyOperationRemapBuffer,
+}
+
+impl LegacyCoordinatedOperationRemapBuffers {
+    /// Uploads both namespaces only after validating their shared pipeline
+    /// partition and stage-local operation contracts. The resource and sampler
+    /// maps retain independent dense layouts and source-slot domains.
+    #[allow(dead_code)]
+    pub(crate) fn upload(
+        plan: &super::legacy::LegacyCoordinatedShaderOperationPlan,
+        operations: &super::legacy::LegacyPipelineHeapOperations,
+    ) -> Option<Self> {
+        if !plan.is_well_formed(operations)
+            || plan.resource.source_count != plan.sampler.source_count
+            || plan.resource.source_count == 0
+            || plan.resource.generation.remaps.source_count() != plan.resource.source_count
+        {
+            return None;
+        }
+        let resource = LegacyOperationRemapBuffer::upload(&plan.resource.generation.remaps)?;
+        let sampler_words = &plan.sampler.words;
+        let sampler_source_count = plan.sampler.source_count;
+        let sampler_operation_count = u32::try_from(
+            operations.operations.iter().filter(|operation| operation.sampler).count()
+        ).ok()?;
+        if sampler_words.len() != usize::try_from(sampler_source_count).ok()?
+            || sampler_operation_count == 0
+        {
+            return None;
+        }
+        let byte_count = sampler_words.len().checked_mul(std::mem::size_of::<u32>())?;
+        let byte_count_u64 = u64::try_from(byte_count).ok()?;
+        let (sampler_resource, mapped) = host()?.upload_buffer(byte_count_u64);
+        if mapped.is_null() {
+            return None;
+        }
+        // SAFETY: upload_buffer maps at least max(byte_count, 1) writable
+        // bytes, and the validated sampler words remain immutable here.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                sampler_words.as_ptr(),
+                mapped.cast::<u32>(),
+                sampler_words.len(),
+            );
+        }
+        let sampler_gpu = unsafe { sampler_resource.GetGPUVirtualAddress() };
+        if sampler_gpu == 0 {
+            return None;
+        }
+        crate::host::name(&sampler_resource, || "legacy coordinated sampler operation remap".to_owned());
+        let sampler = LegacyOperationRemapBuffer {
+            resource: sampler_resource,
+            gpu: sampler_gpu,
+            source_count: sampler_source_count,
+            operation_count: sampler_operation_count,
+            word_count: sampler_source_count,
+            byte_count: byte_count_u64,
+        };
+        Some(Self { resource, sampler })
+    }
+}
+
 impl LegacyOperationRemapBuffer {
     /// Uploads the remap payload only after revalidating the complete shader
     /// operation contract that selected it. This prevents a caller from
