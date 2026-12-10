@@ -803,15 +803,14 @@ pub(crate) fn bind_legacy_coordinated_graphics(
     bindings: &victory_shader::emit::LegacyShaderBindings,
 ) -> Option<()> {
     if !roots.is_well_formed()
-        || !generation.remaps.is_well_formed(&generation.plan, &super::legacy::LegacyPipelineHeapOperations {
-            operations: Vec::new(), sources: Vec::new(), stage_ranges: Vec::new(),
-        })
+        || !generation.descriptors.is_well_formed()
+        || generation.remaps.resource.gpu == 0
+        || generation.remaps.sampler.gpu == 0
+        || bindings.sampler_operations.is_empty()
+        || bindings.sampler_remap.is_none()
+        || bindings.sampler_table.is_none()
     {
-        // The complete inventory is intentionally validated by the owner
-        // constructor and stage builder; do not attempt to reconstruct it here.
-        if generation.remaps.resource.gpu == 0 || generation.remaps.sampler.gpu == 0 {
-            return None;
-        }
+        return None;
     }
     let sampler_root = roots.sampler.remap_root_srv;
     bind_legacy_graphics_with_sampler(
