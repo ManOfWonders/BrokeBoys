@@ -1379,3 +1379,11 @@ Code commits:
 - Commit: `2379569d478ed2e59d8e8d0e8f3362893b9a70d0` — added `LegacyPairedDescriptorGeneration::stage_bindings` in `crates/victory-gpu/src/descriptor/host.rs`.
 - The bridge accepts the combined six-parameter root allocation, validates it and the paired heap identities/revisions, derives the sampler descriptor-table count from the captured sampler heap, and delegates to the existing resource-generation sampler-pair validator before producing stage-local shader bindings.
 - This removes a caller-controlled table-count mismatch at the stage-binding boundary. It still does not feed the paired bindings through `HostPipeline::new_legacy_generation`, nor does it attach the paired aggregate to a returned PSO or integrate it with the Pending cache/worker. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+## 2026-12-10 — Paired-generation PSO construction bridge
+
+- Commits: `bcc825a3e9a8753ea1b10418d1c25a235738458c` and `3c3c5b7d95d100cf032fd51ac30f07581974ceac` — added `HostPipeline::new_legacy_paired_generation` and explicit paired-generation ownership in `crates/victory-gpu/src/pipeline/host.rs`.
+- The constructor translates each selected stage against the supplied paired descriptor aggregate, checks the translated operation/source provenance against the resource generation's stage inventory, and builds the native PSO through the existing legacy pipeline constructor.
+- Before returning the PSO, it verifies that the resource and sampler root-parameter plans actually installed by root-signature construction exactly equal the caller's combined `LegacyPairedRootParameterPlan`. The pipeline then retains the paired aggregate as one ownership unit.
+- Important boundary: this is a callable construction bridge, not yet active renderer integration. The paired aggregate builder still accepts resource-only operation inventories; it does not yet upload the coordinated mixed resource/sampler operation remap. Consequently this does not yet enable dynamic sampler shader operations or older-GPU Legacy selection. The constructor is currently unused by the live Pending worker/draw path.
+- No build, tests, Windows CI, DXIL translation, or GPU validation was run for these commits. Runtime and hardware readiness remain unverified.
