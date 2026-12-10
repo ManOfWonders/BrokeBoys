@@ -389,6 +389,7 @@ pub(crate) struct LegacyCoordinatedPairedGeneration {
     pub(crate) descriptors: LegacyPairedDescriptorGeneration,
     pub(crate) remaps: LegacyCoordinatedOperationRemapBuffers,
     pub(crate) plan: super::legacy::LegacyCoordinatedShaderOperationPlan,
+    pub(crate) operations: super::legacy::LegacyPipelineHeapOperations,
 }
 
 impl LegacyCoordinatedPairedGeneration {
@@ -405,6 +406,8 @@ impl LegacyCoordinatedPairedGeneration {
             || descriptors.resource.source_revision != snapshot.resource_revision
             || descriptors.sampler.source_heap_id != snapshot.sampler_heap_id
             || descriptors.sampler.source_revision != snapshot.sampler_revision
+            || descriptors.resource.plan.source_count != snapshot.plan.resource.source_count
+            || descriptors.resource.resources.layout != snapshot.plan.resource.generation.resources.layout
         {
             return None;
         }
@@ -412,6 +415,7 @@ impl LegacyCoordinatedPairedGeneration {
             descriptors,
             remaps,
             plan: snapshot.plan.clone(),
+            operations: operations.clone(),
         })
     }
 
@@ -427,23 +431,33 @@ impl LegacyCoordinatedPairedGeneration {
         sampler_remap_register: u32,
         sampler_remap_space: u32,
         sampler_table_register: u32,
+        sampler_table_space: u32,
     ) -> Option<victory_shader::emit::LegacyShaderBindings> {
         if !roots.is_well_formed()
+            || !self.plan.is_well_formed(&self.operations)
+            || !self.remaps.is_well_formed(&self.plan, &self.operations)
             || self.remaps.resource.gpu == 0
             || self.remaps.sampler.gpu == 0
             || self.remaps.resource.source_count != self.plan.resource.source_count
             || self.remaps.sampler.source_count != self.plan.sampler.source_count
+            || self.descriptors.resource.source_heap_id == 0
+            || self.descriptors.sampler.count == 0
+            || self.descriptors.sampler.count > 2048
         {
             return None;
         }
-        let mut bindings = self.descriptors.stage_bindings(
+        let sampler_table = victory_shader::emit::LegacyDescriptorTable {
+            register: sampler_table_register,
+            count: self.descriptors.sampler.count,
+            space: sampler_table_space,
+        };
+        let bindings = self.operations.shader_bindings_for_stage_with_sampler(
             stage_index,
-            roots,
+            &self.plan.resource,
             resource_remap_register,
             resource_remap_space,
-            sampler_remap_register,
-            sampler_remap_space,
-            sampler_table_register,
+            Some((sampler_remap_register, sampler_remap_space)),
+            Some(sampler_table),
         )?;
         if bindings.sampler_operations.is_empty()
             || bindings.sampler_remap != Some((sampler_remap_register, sampler_remap_space))
@@ -451,8 +465,6 @@ impl LegacyCoordinatedPairedGeneration {
         {
             return None;
         }
-        // The emitter consumes register/space metadata; the command-list
-        // binder below consumes this same aggregate's sampler GPU address.
         Some(bindings)
     }
 }
