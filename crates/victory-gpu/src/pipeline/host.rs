@@ -397,6 +397,10 @@ pub(crate) struct HostPipeline {
     /// Paired resource/sampler native generation retained by sampler-aware PSOs.
     #[allow(dead_code)]
     pub(crate) legacy_paired_generation: Option<Arc<crate::descriptor::host::LegacyPairedDescriptorGeneration>>,
+    /// Coordinated mixed-operation descriptor/remap owner, when the PSO was
+    /// constructed from its stage contracts. Retained for the PSO lifetime.
+    #[allow(dead_code)]
+    pub(crate) legacy_coordinated_generation: Option<Arc<crate::descriptor::host::LegacyCoordinatedPairedGeneration>>,
     /// Vertex, then pixel stage, or the compute stage.
     pub(crate) stages: Vec<Stage>,
     /// The vertex buffer slots it reads (bit per slot).
@@ -651,6 +655,7 @@ impl HostPipeline {
             return refuse("paired legacy root allocation differs from the compiled root signature", shaders);
         }
         pipeline.legacy_paired_generation = Some(generation);
+        pipeline.legacy_coordinated_generation = None;
         Some(pipeline)
     }
 
@@ -966,6 +971,7 @@ impl HostPipeline {
                 legacy_sampler_root,
                 legacy_generation: None,
                 legacy_paired_generation: None,
+                legacy_coordinated_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
@@ -1024,6 +1030,7 @@ impl HostPipeline {
                 legacy_sampler_root,
                 legacy_generation: None,
                 legacy_paired_generation: None,
+                legacy_coordinated_generation: None,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
@@ -1152,6 +1159,7 @@ impl HostPipeline {
             legacy_sampler_root,
             legacy_generation: None,
             legacy_paired_generation: None,
+                legacy_coordinated_generation: None,
             stages: bound,
             name: format!("{shaders:?}"),
             slots: g.slots(),
