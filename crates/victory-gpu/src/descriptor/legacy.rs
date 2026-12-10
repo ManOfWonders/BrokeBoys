@@ -2276,6 +2276,55 @@ impl LegacySamplerRootParameterPlan {
     }
 }
 
+/// One non-overlapping root-parameter allocation for both legacy
+/// descriptor namespaces. The sampler parameters must immediately follow the
+/// four resource parameters, and the combined DWORD cost must fit D3D12's
+/// 64-DWORD root-signature limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LegacyPairedRootParameterPlan {
+    pub(crate) resource: LegacyRootParameterPlan,
+    pub(crate) sampler: LegacySamplerRootParameterPlan,
+    pub(crate) parameter_count: u32,
+    pub(crate) dword_cost: u32,
+}
+
+impl LegacyPairedRootParameterPlan {
+    pub(crate) const PARAMETER_COUNT: u32 =
+        LegacyRootParameterPlan::PARAMETER_COUNT + LegacySamplerRootParameterPlan::PARAMETER_COUNT;
+    pub(crate) const DWORD_COST: u32 =
+        LegacyRootParameterPlan::DWORD_COST + LegacySamplerRootParameterPlan::DWORD_COST;
+    pub(crate) const MAX_ROOT_DWORDS: u32 = 64;
+
+    pub(crate) fn checked(
+        first_parameter: u32,
+        existing_dword_cost: u32,
+    ) -> Option<Self> {
+        if existing_dword_cost.checked_add(Self::DWORD_COST)? > Self::MAX_ROOT_DWORDS {
+            return None;
+        }
+        let resource = LegacyRootParameterPlan::checked(first_parameter, existing_dword_cost)?;
+        let sampler_first = resource.uav_table.checked_add(1)?;
+        let sampler_cost = existing_dword_cost.checked_add(resource.dword_cost)?;
+        let sampler = LegacySamplerRootParameterPlan::checked(sampler_first, sampler_cost)?;
+        let plan = Self {
+            resource,
+            sampler,
+            parameter_count: Self::PARAMETER_COUNT,
+            dword_cost: Self::DWORD_COST,
+        };
+        plan.is_well_formed().then_some(plan)
+    }
+
+    pub(crate) fn is_well_formed(self) -> bool {
+        self.resource.is_well_formed()
+            && self.sampler.is_well_formed()
+            && self.parameter_count == Self::PARAMETER_COUNT
+            && self.dword_cost == Self::DWORD_COST
+            && self.resource.uav_table.checked_add(1) == Some(self.sampler.remap_root_srv)
+            && self.sampler.sampler_table.checked_add(1).is_some()
+    }
+}
+
 /// Layout of the one shader-visible CBV/SRV/UAV heap used by a legacy
 /// descriptor-table root signature. D3D12 binds only one resource heap at a
 /// time, so the three typed ranges occupy disjoint regions in that heap.
@@ -3914,6 +3963,30 @@ mod tests {
         assert!(empty_stage_bindings.operations.is_empty());
         assert!(empty_stage_bindings.is_well_formed(&[]));
     }
+    #[test]
+    fn paired_root_parameter_plan_is_contiguous_and_respects_combined_budget() {
+        let plan = super::LegacyPairedRootParameterPlan::checked(7, 20).unwrap();
+        assert_eq!(plan.resource.remap_root_srv, 7);
+        assert_eq!(plan.resource.uav_table, 10);
+        assert_eq!(plan.sampler.remap_root_srv, 11);
+        assert_eq!(plan.sampler.sampler_table, 12);
+        assert_eq!(plan.parameter_count, 6);
+        assert_eq!(plan.dword_cost, 8);
+        assert!(plan.is_well_formed());
+        assert!(super::LegacyPairedRootParameterPlan::checked(7, 57).is_none());
+        assert!(super::LegacyPairedRootParameterPlan::checked(u32::MAX - 3, 0).is_none());
+
+        let mut aliased = plan;
+        aliased.sampler.remap_root_srv = aliased.resource.uav_table;
+        assert!(!aliased.is_well_formed());
+        let mut truncated = plan;
+        truncated.parameter_count -= 1;
+        assert!(!truncated.is_well_formed());
+        let mut bad_cost = plan;
+        bad_cost.dword_cost -= 1;
+        assert!(!bad_cost.is_well_formed());
+    }
+
     #[test]
     fn legacy_sampler_root_parameter_plan_checks_indices_and_dword_budget() {
         let plan = super::LegacySamplerRootParameterPlan::checked(12, 61).unwrap();
