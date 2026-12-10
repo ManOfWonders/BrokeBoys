@@ -380,6 +380,83 @@ impl LegacyPairedDescriptorGeneration {
     }
 }
 
+/// One immutable owner for mixed resource/sampler descriptor generations and
+/// the two operation-remap uploads derived from the same coordinated plan.
+/// Construction checks exact source heap identities/revisions before the
+/// aggregate can be used by translation or command-list binding.
+#[allow(dead_code)]
+pub(crate) struct LegacyCoordinatedPairedGeneration {
+    pub(crate) descriptors: LegacyPairedDescriptorGeneration,
+    pub(crate) remaps: LegacyCoordinatedOperationRemapBuffers,
+    pub(crate) plan: super::legacy::LegacyCoordinatedShaderOperationPlan,
+}
+
+impl LegacyCoordinatedPairedGeneration {
+    pub(crate) fn new(
+        descriptors: LegacyPairedDescriptorGeneration,
+        snapshot: &LegacyCoordinatedShaderOperationSnapshot,
+        remaps: LegacyCoordinatedOperationRemapBuffers,
+        operations: &super::legacy::LegacyPipelineHeapOperations,
+    ) -> Option<Self> {
+        if !descriptors.is_well_formed()
+            || !snapshot.plan.is_well_formed(operations)
+            || !remaps.is_well_formed(&snapshot.plan, operations)
+            || descriptors.resource.source_heap_id != snapshot.resource_heap_id
+            || descriptors.resource.source_revision != snapshot.resource_revision
+            || descriptors.sampler.source_heap_id != snapshot.sampler_heap_id
+            || descriptors.sampler.source_revision != snapshot.sampler_revision
+        {
+            return None;
+        }
+        Some(Self {
+            descriptors,
+            remaps,
+            plan: snapshot.plan.clone(),
+        })
+    }
+
+    /// Builds the stage contract from the same coordinated plan that produced
+    /// the retained uploads. The sampler remap binding metadata is explicitly
+    /// checked against the coordinated upload's source domain.
+    pub(crate) fn stage_bindings(
+        &self,
+        stage_index: usize,
+        roots: super::legacy::LegacyPairedRootParameterPlan,
+        resource_remap_register: u32,
+        resource_remap_space: u32,
+        sampler_remap_register: u32,
+        sampler_remap_space: u32,
+        sampler_table_register: u32,
+    ) -> Option<victory_shader::emit::LegacyShaderBindings> {
+        if !roots.is_well_formed()
+            || self.remaps.resource.gpu == 0
+            || self.remaps.sampler.gpu == 0
+            || self.remaps.resource.source_count != self.plan.resource.source_count
+            || self.remaps.sampler.source_count != self.plan.sampler.source_count
+        {
+            return None;
+        }
+        let mut bindings = self.descriptors.stage_bindings(
+            stage_index,
+            roots,
+            resource_remap_register,
+            resource_remap_space,
+            sampler_remap_register,
+            sampler_remap_space,
+            sampler_table_register,
+        )?;
+        if bindings.sampler_operations.is_empty()
+            || bindings.sampler_remap != Some((sampler_remap_register, sampler_remap_space))
+            || bindings.source_count != self.remaps.sampler.source_count
+        {
+            return None;
+        }
+        // The emitter consumes register/space metadata; the command-list
+        // binder below consumes this same aggregate's sampler GPU address.
+        Some(bindings)
+    }
+}
+
 pub(crate) struct LegacySamplerGeneration {
     /// Identity of the exact title sampler heap captured for this generation.
     pub(crate) source_heap_id: usize,
