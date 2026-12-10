@@ -1405,3 +1405,11 @@ Code commits:
 - The next integration must select one canonical sampler remap buffer and use that exact GPU address in all three places: stage-local LegacyShaderBindings, the paired command-list root-SRV binder, and the retained generation owner. It must also ensure the buffer's words were produced from the same coordinated plan and the same resource/sampler heap ID+revision pair as the native descriptor heaps.
 - Do not simply replace sampler.remap_gpu with the coordinated upload address in the binder: the current paired builder rejects sampler operations, and the resource shader generation's operation plan is still resource-only. First extend the generation builder to accept and validate the mixed coordinated inventory, then make the canonical remap owner part of the paired aggregate and retain it through submission retirement.
 - This audit changes no runtime behavior. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-10 — Coordinated remap upload validation
+
+- Commit: `d6efb90a09e7fbd0f7e6592db49bccfaf7f5e5f2` — added `LegacyCoordinatedOperationRemapBuffers::is_well_formed` in `crates/victory-gpu/src/descriptor/host.rs`.
+- The validator checks both GPU addresses, source-slot domains, exact uploaded word/byte lengths against the coordinated CPU plan, and the sampler operation count against the pipeline inventory. This prevents a stale, truncated, or unrelated remap-upload owner from being treated as the upload for a coordinated plan.
+- This is an integrity check only. It does not yet build mixed-operation native resource generations, bind the coordinated sampler-remap GPU address in the shader/root path, or connect the owner to Pending/PSO construction and submission retirement. Source heap revision checks remain a separate required publication guard.
+- No build, tests, Windows CI, DXIL translation, or GPU validation was run.
