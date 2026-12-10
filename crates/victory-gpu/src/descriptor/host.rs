@@ -211,6 +211,40 @@ impl LegacyOperationRemapBuffer {
     }
 }
 
+/// Native resource and sampler descriptor generations that passed the
+/// cross-heap identity/revision check. Keep this aggregate alive until every
+/// submission binding either generation has retired.
+#[allow(dead_code)]
+pub(crate) struct LegacyPairedDescriptorGeneration {
+    pub(crate) resource: LegacyShaderGeneration,
+    pub(crate) sampler: LegacySamplerGeneration,
+}
+
+impl LegacyPairedDescriptorGeneration {
+    /// Revalidates the exact resource/sampler source relationship and the
+    /// minimum native handles needed by the paired command-list binders.
+    #[allow(dead_code)]
+    pub(crate) fn is_well_formed(&self) -> bool {
+        self.resource.source_heap_id != 0
+            && self.resource.source_revision != 0
+            && self.sampler.source_heap_id != 0
+            && self.sampler.source_revision != 0
+            && super::legacy::legacy_sampler_pair_is_well_formed(
+                self.resource.source_heap_id,
+                self.resource.source_revision,
+                self.sampler.source_heap_id,
+                self.sampler.source_revision,
+                self.sampler.paired_resource_source,
+                self.sampler.remap_gpu,
+                self.sampler.count,
+                self.sampler.count,
+            )
+            && self.resource.resources.gpu.ptr != 0
+            && self.sampler.gpu.ptr != 0
+            && self.sampler.remap_gpu != 0
+    }
+}
+
 pub(crate) struct LegacySamplerGeneration {
     /// Identity of the exact title sampler heap captured for this generation.
     pub(crate) source_heap_id: usize,
@@ -4367,6 +4401,46 @@ impl HostHeap {
                 })
             },
         )?
+    }
+
+    /// Builds and returns the native resource/sampler descriptor heaps as one
+    /// paired object. Resource descriptors are captured first; sampler capture
+    /// then holds both title-heap write barriers and rejects the pair unless the
+    /// resource heap identity and revision are still exact. If sampler creation
+    /// fails, the unpublished resource generation is dropped with this call.
+    ///
+    /// This is a paired native descriptor-generation boundary, not yet a full
+    /// mixed-operation pipeline: `pipeline_operations` must contain resource
+    /// operations only. Sampler shader translation/root-signature integration
+    /// remains a separate step.
+    #[allow(dead_code)]
+    pub(crate) fn build_legacy_paired_descriptor_generations(
+        &self,
+        sampler_heap: &Self,
+        pipeline_operations: &super::legacy::LegacyPipelineHeapOperations,
+        contract_hints: &[super::legacy::LegacyOperationContractHint],
+        register_spaces: [u32; 3],
+        reserved_spaces: &[u32],
+        remap_register: u32,
+        remap_space: u32,
+    ) -> Option<LegacyPairedDescriptorGeneration> {
+        if self.sampler || !sampler_heap.sampler || std::ptr::eq(self, sampler_heap)
+            || pipeline_operations.operations.is_empty()
+            || pipeline_operations.operations.iter().any(|operation| operation.sampler)
+        {
+            return None;
+        }
+        let resource = self.build_legacy_shader_generation(
+            pipeline_operations,
+            contract_hints,
+            register_spaces,
+            reserved_spaces,
+            remap_register,
+            remap_space,
+        )?;
+        let sampler = sampler_heap.build_legacy_sampler_generation_for_resource(self, &resource)?;
+        let paired = LegacyPairedDescriptorGeneration { resource, sampler };
+        paired.is_well_formed().then_some(paired)
     }
 
     /// Builds a sampler generation only when the already-built resource
