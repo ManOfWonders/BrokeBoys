@@ -1326,3 +1326,11 @@ Code commits:
 - The helper projects one stage's pipeline-global resource and sampler operation IDs through the validated forward maps and returns compact namespace-local indices in the original per-namespace stage order. It returns `None` for an invalid stage or an unmapped operation.
 - Extended the partition unit test to assert the compact resource/sampler indices for both stages and reject an out-of-range stage index.
 - This gives generation-planning consumers a direct stage-local bridge without renumbering the shader's original stage-local operation sequence. It does not yet construct or bind a mixed generation. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-10 — Coordinated resource/sampler operation plan
+
+- Commit: `ba0513da7d0bf7f798ca2afeca6cb1d6e8d8eebf` — added `LegacyCoordinatedShaderOperationPlan` in `crates/victory-gpu/src/descriptor/legacy.rs`.
+- The constructor joins an already-validated resource operation plan with a sampler-only dense remap plan and the pipeline-global namespace partition. It checks source-slot domain equality, namespace exclusivity for every operation, and that resource/sampler word offsets are present only in their corresponding namespace.
+- The joined plan exposes the validated per-stage compact namespace indices. It is CPU planning/validation only: it does not capture native heaps, construct a mixed native generation, enable sampler operations in `Pending`, or bind command lists.
+- This is a narrow integration bridge; the existing fail-closed sampler rejection remains in place until native generation and pipeline wiring are completed. No build, tests, Windows CI, DXIL translation, or GPU validation was run.
