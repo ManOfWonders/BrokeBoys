@@ -1518,3 +1518,11 @@ Code commits:
 - A stage with no dynamic sampler operations may now bind the coordinated resource tables without being rejected merely because its stage-local sampler remap/table fields are absent. The paired sampler heap remains installed alongside the resource heap; sampler root parameters are written only for stages that actually carry sampler bindings.
 - Stages with sampler operations still require a complete sampler remap/table pair whose table count matches the retained sampler heap. Malformed partial pairs fail closed.
 - This removes a stage-local binding restriction; it does not complete the mixed native-generation builder or connect coordinated generations to the normal pipeline worker/draw path. No build, tests, Windows CI, or GPU validation was run.
+
+
+## 2026-12-11 — Corrected stage-local validation scope
+
+- Follow-up review found that the coordinated command-list binders were passing the pipeline-wide operation inventory to `LegacyShaderBindings::is_well_formed`. That validator expects operation indices and descriptors for one translated shader stage, while coordinated stage bindings intentionally rebase operation indices to stage-local numbering.
+- Removed that mismatched global-inventory call from the graphics and compute binders. The coordinated stage-binding builder still derives each binding from the exact pipeline plan and stage range, and shader translation performs the operation-level binding validation against that stage's own operation list. The binders continue to enforce native generation pairing, source-slot count, remap handles, and sampler table consistency.
+- This avoids rejecting valid multi-stage pipelines because a local operation index was interpreted as a pipeline-global index. It does not relax the provenance checks in the coordinated PSO constructor.
+- No build or test suite was run; compile/runtime behavior remains unverified.
