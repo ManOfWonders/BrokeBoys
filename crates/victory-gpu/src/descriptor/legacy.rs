@@ -509,7 +509,14 @@ impl LegacySamplerOperationPlan {
         map: &LegacyDescriptorMap,
         operations: &[victory_shader::emit::HostHeapOperation],
     ) -> Option<Self> {
-        if operations.is_empty() || !operations.iter().any(|operation| operation.sampler) {
+        if operations.is_empty()
+            || !operations.iter().any(|operation| operation.sampler)
+            // A sampler remap is indexed in the sampler heap's own source
+            // domain. Accepting a resource descriptor map here would turn
+            // non-sampler source slots into silent null sampler entries and
+            // conceal a mismatched heap snapshot at the planning boundary.
+            || map.slots.iter().flatten().any(|address| address.kind != DescriptorKind::Sampler)
+        {
             return None;
         }
         let source_count = u32::try_from(map.source_count()).ok()?;
@@ -2421,6 +2428,28 @@ mod tests {
         assert_eq!(plan.source_count, 5);
         assert_eq!(plan.words.len(), 5);
         assert!(plan.is_well_formed(&operations));
+    }
+
+    #[test]
+    fn sampler_operation_plan_rejects_a_resource_descriptor_map() {
+        use super::{DescriptorKind, LegacyDescriptorMap, LegacySamplerOperationPlan};
+        use victory_shader::emit::HostHeapOperation;
+
+        let resource_map = LegacyDescriptorMap::new(&[
+            Some(DescriptorKind::Sampler),
+            Some(DescriptorKind::Srv),
+            None,
+        ]);
+        let operations = [HostHeapOperation {
+            sampler: true,
+            nonuniform: true,
+            bounded: true,
+            props: (0, 0),
+        }];
+
+        // Even though the dense words could encode the sampler slot, the
+        // map came from the wrong heap namespace and must not be accepted.
+        assert!(LegacySamplerOperationPlan::build(&resource_map, &operations).is_none());
     }
 
     #[test]
