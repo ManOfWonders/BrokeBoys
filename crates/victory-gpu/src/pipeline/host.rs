@@ -675,11 +675,7 @@ impl HostPipeline {
         sampler_table_register: u32,
         sampler_table_space: u32,
     ) -> Option<HostPipeline> {
-        if !roots.is_well_formed()
-            || !generation.plan.is_well_formed(&generation.operations)
-            || !generation.remaps.is_well_formed(&generation.plan, &generation.operations)
-            || !generation.descriptors.is_well_formed()
-        {
+        if !roots.is_well_formed() || !generation.is_well_formed() {
             return refuse("coordinated legacy generation or root plan is malformed", shaders);
         }
         let find = |stage| shaders.iter().find(|shader| shader.stage == stage);
