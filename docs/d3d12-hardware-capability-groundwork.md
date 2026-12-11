@@ -1537,3 +1537,9 @@ Code commits:
 
 - Added a focused unit test proving the sampler remap plan retains its own five-slot source domain, including empty source slots, rather than inheriting a resource-heap size assumption.
 - This covers the sampler planner's local invariant. The coordinated mixed-generation builder and full GPU submission path remain outstanding; no claim of end-to-end validation is made.
+
+### Sampler planner rejects resource-heap maps (2026-12-11)
+
+- Commit `3a7f534ad904046bc0a68292a09cb7a82b2091b3` hardens `LegacySamplerOperationPlan::build`: every populated source slot must be a sampler descriptor. A CBV/SRV/UAV map can no longer be accidentally passed into the sampler planner and silently turn its non-sampler entries into null sampler remaps.
+- Added a regression test that supplies a mixed sampler/resource map and confirms the sampler planner rejects it. This protects the namespace boundary before native heap construction; it does not implement the still-missing same-snapshot mixed native-generation builder or connect coordinated generations to Pending/live draws.
+- No build, tests, CI, DXIL translation, or GPU validation was run.
