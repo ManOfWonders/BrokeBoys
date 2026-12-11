@@ -1532,3 +1532,8 @@ Code commits:
 - Removed an invalid equality requirement between the resource-heap and sampler-heap source-slot counts in coordinated planning and remap upload. D3D12 resource and sampler heaps are separate objects with independent capacities; their source-slot domains do not need matching lengths.
 - Kept the safety checks that matter: each namespace validates its own nonzero source count, dense remap length, operation offsets, and pipeline partition. Resource remap upload still verifies its own source count against its resource plan, while sampler upload verifies its own word count against its sampler source count.
 - This fixes false rejection of valid mixed pipelines whose title resource and sampler heaps have different sizes. It does not complete native mixed-generation construction or live pipeline publication, and it does not enable the legacy renderer.
+
+### Independent sampler-domain regression coverage (2026-12-11)
+
+- Added a focused unit test proving the sampler remap plan retains its own five-slot source domain, including empty source slots, rather than inheriting a resource-heap size assumption.
+- This covers the sampler planner's local invariant. The coordinated mixed-generation builder and full GPU submission path remain outstanding; no claim of end-to-end validation is made.
