@@ -1929,6 +1929,20 @@ pub(crate) struct LegacyCoordinatedShaderOperationPlan {
     pub(crate) partition: LegacyPipelineHeapOperationPartition,
 }
 
+/// Validates the source-slot domain carried by a translated resource stage
+/// against the resource heap only. Sampler capacity is independently required
+/// to be nonzero, but must never be compared for equality with resource capacity.
+pub(crate) fn legacy_resource_binding_domain_matches(
+    binding_source_count: u32,
+    resource_source_count: u32,
+    sampler_source_count: u32,
+) -> bool {
+    binding_source_count != 0
+        && resource_source_count != 0
+        && sampler_source_count != 0
+        && binding_source_count == resource_source_count
+}
+
 impl LegacyCoordinatedShaderOperationPlan {
     pub(crate) fn build(
         operations: &LegacyPipelineHeapOperations,
@@ -2403,6 +2417,18 @@ impl LegacyResourceHeapLayout {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn resource_stage_domain_is_checked_independently_of_sampler_capacity() {
+        use super::legacy_resource_binding_domain_matches;
+
+        // Separate D3D12 heaps can have unrelated source-slot capacities.
+        assert!(legacy_resource_binding_domain_matches(9, 9, 3));
+        assert!(legacy_resource_binding_domain_matches(3, 3, 9));
+        assert!(!legacy_resource_binding_domain_matches(8, 9, 3));
+        assert!(!legacy_resource_binding_domain_matches(9, 9, 0));
+        assert!(!legacy_resource_binding_domain_matches(0, 0, 3));
+    }
+
     #[test]
     fn sampler_remap_preserves_its_independent_source_slot_domain() {
         use super::{DescriptorKind, LegacyDescriptorMap, LegacySamplerOperationPlan};
