@@ -1,5 +1,14 @@
 # Recent Developments
 
+### Regression guard for independent resource/sampler stage domains (2026-12-11)
+
+- Extracted the coordinated stage source-domain invariant into `legacy_resource_binding_domain_matches`. It requires the translated stage source count to match the resource remap's count, and independently requires both resource and sampler domains to be nonzero; it deliberately does not require their capacities to be equal.
+- Routed `LegacyCoordinatedPairedGeneration::stage_bindings` through this shared predicate so the runtime validation and regression test exercise the same rule.
+- Added unit coverage for unequal valid capacities in both directions, a resource-stage count mismatch, and zero-sized domains.
+- Code commits: `8dc366d4a8f0bd901ab3f44b0107d9666a7d559c`, `1e291cd7b4a25b83df8552cc4f74a26d78d8b5c2`.
+- Tests are authored but have not been executed. No Rust build, Windows CI, DXIL validation, runtime launch, or GPU validation was performed.
+
+
 ### Coordinated stage binding uses the resource remap domain (2026-12-11)
 
 - Fixed a namespace mix-up in `LegacyCoordinatedPairedGeneration::stage_bindings`: the translated resource binding's `source_count` was being compared with the sampler remap upload's source count.
