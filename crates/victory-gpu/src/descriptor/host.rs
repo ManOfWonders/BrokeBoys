@@ -509,7 +509,11 @@ impl LegacyCoordinatedPairedGeneration {
             Some((sampler_remap_register, sampler_remap_space)),
             Some(sampler_table),
         )?;
-        if bindings.source_count != self.remaps.resource.source_count
+        if !super::legacy::legacy_resource_binding_domain_matches(
+            bindings.source_count,
+            self.remaps.resource.source_count,
+            self.remaps.sampler.source_count,
+        )
             || (!bindings.sampler_operations.is_empty()
                 && bindings.sampler_remap != Some((sampler_remap_register, sampler_remap_space)))
             || (bindings.sampler_operations.is_empty()
