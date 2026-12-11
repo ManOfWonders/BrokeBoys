@@ -1502,3 +1502,11 @@ Code commits:
 - These are still callable infrastructure entry points only. The normal pipeline worker/draw path does not yet publish or bind the coordinated owner, and the constructor currently has no live source-heap handles with which to call `LegacyCoordinatedPairedGeneration::is_current`. Therefore the new currentness guard is not a publication or draw-time guarantee yet.
 - The remaining native-builder blocker is unchanged and explicit: the resource descriptor heap, sampler descriptor heap, resource remap, and sampler remap must all be created from one `with_legacy_resource_sampler_sources` callback. The callback must derive the resource plan from the mixed pipeline inventory, copy both descriptor heaps while both write barriers are held, and attach the exact source heap IDs/revisions to the returned owner. Reusing the resource-only builder and attaching mixed remaps remains rejected by the exact-plan checks.
 - No renderer selection behavior was changed. Legacy remains opt-in and unvalidated; no build, tests, Windows CI, DXIL translation, or GPU validation was run.
+
+
+## 2026-12-11 — Shared coordinated-generation validation
+
+- Added one immutable `LegacyCoordinatedPairedGeneration::is_well_formed` gate. It verifies exact resource-plan equivalence, exact pipeline-operation inventory, both coordinated remap uploads, and the sampler generation's paired resource heap identity/revision.
+- Both coordinated graphics and compute command-list binders now call that same gate before binding. Previously the graphics binder checked only the paired descriptor owner while the compute binder did not perform the same aggregate check; both now reject a malformed or mismatched coordinated owner consistently.
+- The coordinated PSO constructor also uses the shared validator rather than maintaining a weaker duplicate set of checks. Live heap revision validation remains a separate requirement: `is_current(resource_heap, sampler_heap)` must still be called by the future publication/draw integration.
+- This is validation hardening only. The coordinated native-generation builder and normal Pending/draw-path integration remain unfinished; no build, tests, CI, or GPU validation was run.
