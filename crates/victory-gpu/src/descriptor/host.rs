@@ -168,8 +168,8 @@ impl LegacyCoordinatedOperationRemapBuffers {
         operations: &super::legacy::LegacyPipelineHeapOperations,
     ) -> Option<Self> {
         if !plan.is_well_formed(operations)
-            || plan.resource.source_count != plan.sampler.source_count
             || plan.resource.source_count == 0
+            || plan.sampler.source_count == 0
             || plan.resource.generation.remaps.source_count() != plan.resource.source_count
         {
             return None;
