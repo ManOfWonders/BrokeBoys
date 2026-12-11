@@ -870,20 +870,22 @@ pub(crate) fn bind_legacy_coordinated_graphics(
         || !generation.is_well_formed()
         || generation.remaps.resource.gpu == 0
         || generation.remaps.sampler.gpu == 0
-        || bindings.sampler_operations.is_empty()
-        || bindings.sampler_remap.is_none()
-        || bindings.sampler_table.is_none()
+        || !bindings.is_well_formed(&generation.operations.operations)
     {
         return None;
     }
     let resource = &generation.descriptors.resource;
     let sampler = &generation.descriptors.sampler;
-    let table = bindings.sampler_table?;
-    if table.count != sampler.count
-        || table.count == 0
-        || table.count > 2048
-        || table.register.checked_add(table.count - 1).is_none()
-        || resource.remap.source_count != bindings.source_count
+    let sampler_table = match (bindings.sampler_operations.is_empty(), bindings.sampler_remap, bindings.sampler_table) {
+        (true, None, None) => None,
+        (false, Some(_), Some(table))
+            if table.count == sampler.count
+                && table.count > 0
+                && table.count <= 2048
+                && table.register.checked_add(table.count - 1).is_some() => Some(table),
+        _ => return None,
+    };
+    if resource.remap.source_count != bindings.source_count
         || !super::legacy::legacy_sampler_pair_is_well_formed(
             resource.source_heap_id,
             resource.source_revision,
@@ -892,15 +894,16 @@ pub(crate) fn bind_legacy_coordinated_graphics(
             sampler.paired_resource_source,
             sampler.remap_gpu,
             sampler.count,
-            table.count,
+            sampler.count,
         )
     {
         return None;
     }
     let resource_tables = legacy_table_handles(resource)?;
     unsafe {
-        // Bind the coordinated remap uploads directly. Do not first record
-        // root-SRV addresses belonging to the older, resource-only remaps.
+        // Both heaps are installed together even when this shader stage has
+        // no sampler operations; the root parameters unused by that stage
+        // remain untouched, while its resource tables are still complete.
         list.SetDescriptorHeaps(&[
             Some(resource.resources.heap.clone()),
             Some(sampler.heap.clone()),
@@ -909,8 +912,10 @@ pub(crate) fn bind_legacy_coordinated_graphics(
         list.SetGraphicsRootDescriptorTable(roots.resource.cbv_table, resource_tables[0]);
         list.SetGraphicsRootDescriptorTable(roots.resource.srv_table, resource_tables[1]);
         list.SetGraphicsRootDescriptorTable(roots.resource.uav_table, resource_tables[2]);
-        list.SetGraphicsRootShaderResourceView(roots.sampler.remap_root_srv, generation.remaps.sampler.gpu);
-        list.SetGraphicsRootDescriptorTable(roots.sampler.sampler_table, sampler.gpu);
+        if sampler_table.is_some() {
+            list.SetGraphicsRootShaderResourceView(roots.sampler.remap_root_srv, generation.remaps.sampler.gpu);
+            list.SetGraphicsRootDescriptorTable(roots.sampler.sampler_table, sampler.gpu);
+        }
     }
     Some(())
 }
@@ -927,20 +932,22 @@ pub(crate) fn bind_legacy_coordinated_compute(
         || !generation.is_well_formed()
         || generation.remaps.resource.gpu == 0
         || generation.remaps.sampler.gpu == 0
-        || bindings.sampler_operations.is_empty()
-        || bindings.sampler_remap.is_none()
-        || bindings.sampler_table.is_none()
+        || !bindings.is_well_formed(&generation.operations.operations)
     {
         return None;
     }
     let resource = &generation.descriptors.resource;
     let sampler = &generation.descriptors.sampler;
-    let table = bindings.sampler_table?;
-    if table.count != sampler.count
-        || table.count == 0
-        || table.count > 2048
-        || table.register.checked_add(table.count - 1).is_none()
-        || resource.remap.source_count != bindings.source_count
+    let sampler_table = match (bindings.sampler_operations.is_empty(), bindings.sampler_remap, bindings.sampler_table) {
+        (true, None, None) => None,
+        (false, Some(_), Some(table))
+            if table.count == sampler.count
+                && table.count > 0
+                && table.count <= 2048
+                && table.register.checked_add(table.count - 1).is_some() => Some(table),
+        _ => return None,
+    };
+    if resource.remap.source_count != bindings.source_count
         || !super::legacy::legacy_sampler_pair_is_well_formed(
             resource.source_heap_id,
             resource.source_revision,
@@ -949,7 +956,7 @@ pub(crate) fn bind_legacy_coordinated_compute(
             sampler.paired_resource_source,
             sampler.remap_gpu,
             sampler.count,
-            table.count,
+            sampler.count,
         )
     {
         return None;
@@ -964,8 +971,10 @@ pub(crate) fn bind_legacy_coordinated_compute(
         list.SetComputeRootDescriptorTable(roots.resource.cbv_table, resource_tables[0]);
         list.SetComputeRootDescriptorTable(roots.resource.srv_table, resource_tables[1]);
         list.SetComputeRootDescriptorTable(roots.resource.uav_table, resource_tables[2]);
-        list.SetComputeRootShaderResourceView(roots.sampler.remap_root_srv, generation.remaps.sampler.gpu);
-        list.SetComputeRootDescriptorTable(roots.sampler.sampler_table, sampler.gpu);
+        if sampler_table.is_some() {
+            list.SetComputeRootShaderResourceView(roots.sampler.remap_root_srv, generation.remaps.sampler.gpu);
+            list.SetComputeRootDescriptorTable(roots.sampler.sampler_table, sampler.gpu);
+        }
     }
     Some(())
 }
