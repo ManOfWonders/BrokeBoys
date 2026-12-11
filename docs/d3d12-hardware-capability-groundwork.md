@@ -1,5 +1,14 @@
 # Recent Developments
 
+### Coordinated stage binding uses the resource remap domain (2026-12-11)
+
+- Fixed a namespace mix-up in `LegacyCoordinatedPairedGeneration::stage_bindings`: the translated resource binding's `source_count` was being compared with the sampler remap upload's source count.
+- The binding contract's `source_count` comes from the resource operation plan, so it must be checked against `remaps.resource.source_count`. The sampler upload retains its independent source domain and is validated separately by the coordinated remap and sampler-table checks.
+- This prevents valid mixed pipelines with different resource-heap and sampler-heap capacities from being rejected at stage-binding construction, while preserving fail-closed validation.
+- Code commit: `3e856db8046abd07015048d232df6297693bde75`.
+- No Rust build, unit tests, Windows CI, DXIL translation, runtime launch, or GPU validation was run. This is a source-level correction, not proof of a working legacy renderer.
+
+
 ### HostList paired-generation lifetime retention (2026-12-09)
 
 - Extended `HostList` with a separate Arc-retention collection for `LegacySamplerGeneration`, alongside its existing `LegacyShaderGeneration` collection. Both collections are cleared only in `HostList::reset`, whose contract is that every submission using the list has completed.
