@@ -2397,6 +2397,33 @@ impl LegacyResourceHeapLayout {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn sampler_remap_preserves_its_independent_source_slot_domain() {
+        use super::{DescriptorKind, LegacyDescriptorMap, LegacySamplerOperationPlan};
+        use victory_shader::emit::HostHeapOperation;
+
+        let sampler_map = LegacyDescriptorMap::new(&[
+            Some(DescriptorKind::Sampler),
+            None,
+            Some(DescriptorKind::Sampler),
+            None,
+            Some(DescriptorKind::Sampler),
+        ]);
+        let operations = [HostHeapOperation {
+            sampler: true,
+            nonuniform: true,
+            bounded: true,
+            props: (0, 0),
+        }];
+        let plan = LegacySamplerOperationPlan::build(&sampler_map, &operations).unwrap();
+
+        // The sampler namespace has five source slots regardless of how many
+        // slots the separate resource heap happens to contain.
+        assert_eq!(plan.source_count, 5);
+        assert_eq!(plan.words.len(), 5);
+        assert!(plan.is_well_formed(&operations));
+    }
+
+    #[test]
     fn paired_sampler_generation_requires_exact_resource_identity_and_matching_table() {
         use super::legacy_sampler_pair_is_well_formed as valid;
         let good = (7usize, 11u64, 9usize, 13u64, Some((7usize, 11u64)), 0x1000u64, 64u32, 64u32);
