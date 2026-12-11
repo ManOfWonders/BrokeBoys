@@ -870,7 +870,6 @@ pub(crate) fn bind_legacy_coordinated_graphics(
         || !generation.is_well_formed()
         || generation.remaps.resource.gpu == 0
         || generation.remaps.sampler.gpu == 0
-        || !bindings.is_well_formed(&generation.operations.operations)
     {
         return None;
     }
@@ -932,7 +931,6 @@ pub(crate) fn bind_legacy_coordinated_compute(
         || !generation.is_well_formed()
         || generation.remaps.resource.gpu == 0
         || generation.remaps.sampler.gpu == 0
-        || !bindings.is_well_formed(&generation.operations.operations)
     {
         return None;
     }
