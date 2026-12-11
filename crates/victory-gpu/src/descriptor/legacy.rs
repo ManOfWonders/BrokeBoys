@@ -1936,9 +1936,11 @@ impl LegacyCoordinatedShaderOperationPlan {
             return None;
         }
         let sampler = LegacySamplerOperationPlan::build(sampler_map, &operations.operations)?;
-        if !sampler.is_well_formed(&operations.operations)
-            || sampler.source_count != resource.source_count
-        {
+        // Resource and sampler heaps are independent D3D12 objects and
+        // need not contain the same number of source slots. Each namespace
+        // validates its own dense remap domain above and below; only the
+        // pipeline operation partition couples their operation IDs.
+        if !sampler.is_well_formed(&operations.operations) {
             return None;
         }
         for (index, operation) in operations.operations.iter().enumerate() {
