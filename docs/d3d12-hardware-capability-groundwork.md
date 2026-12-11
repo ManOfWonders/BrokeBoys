@@ -1510,3 +1510,11 @@ Code commits:
 - Both coordinated graphics and compute command-list binders now call that same gate before binding. Previously the graphics binder checked only the paired descriptor owner while the compute binder did not perform the same aggregate check; both now reject a malformed or mismatched coordinated owner consistently.
 - The coordinated PSO constructor also uses the shared validator rather than maintaining a weaker duplicate set of checks. Live heap revision validation remains a separate requirement: `is_current(resource_heap, sampler_heap)` must still be called by the future publication/draw integration.
 - This is validation hardening only. The coordinated native-generation builder and normal Pending/draw-path integration remain unfinished; no build, tests, CI, or GPU validation was run.
+
+
+## 2026-12-11 — Sampler-free stage binding
+
+- Coordinated graphics and compute command-list binders now validate each supplied `LegacyShaderBindings` against the coordinated pipeline-wide operation inventory using the shader binding contract's own well-formedness check.
+- A stage with no dynamic sampler operations may now bind the coordinated resource tables without being rejected merely because its stage-local sampler remap/table fields are absent. The paired sampler heap remains installed alongside the resource heap; sampler root parameters are written only for stages that actually carry sampler bindings.
+- Stages with sampler operations still require a complete sampler remap/table pair whose table count matches the retained sampler heap. Malformed partial pairs fail closed.
+- This removes a stage-local binding restriction; it does not complete the mixed native-generation builder or connect coordinated generations to the normal pipeline worker/draw path. No build, tests, Windows CI, or GPU validation was run.
