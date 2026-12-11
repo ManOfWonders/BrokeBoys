@@ -1526,3 +1526,9 @@ Code commits:
 - Removed that mismatched global-inventory call from the graphics and compute binders. The coordinated stage-binding builder still derives each binding from the exact pipeline plan and stage range, and shader translation performs the operation-level binding validation against that stage's own operation list. The binders continue to enforce native generation pairing, source-slot count, remap handles, and sampler table consistency.
 - This avoids rejecting valid multi-stage pipelines because a local operation index was interpreted as a pipeline-global index. It does not relax the provenance checks in the coordinated PSO constructor.
 - No build or test suite was run; compile/runtime behavior remains unverified.
+
+### Independent legacy resource and sampler heap domains (2026-12-11)
+
+- Removed an invalid equality requirement between the resource-heap and sampler-heap source-slot counts in coordinated planning and remap upload. D3D12 resource and sampler heaps are separate objects with independent capacities; their source-slot domains do not need matching lengths.
+- Kept the safety checks that matter: each namespace validates its own nonzero source count, dense remap length, operation offsets, and pipeline partition. Resource remap upload still verifies its own source count against its resource plan, while sampler upload verifies its own word count against its sampler source count.
+- This fixes false rejection of valid mixed pipelines whose title resource and sampler heaps have different sizes. It does not complete native mixed-generation construction or live pipeline publication, and it does not enable the legacy renderer.
