@@ -1430,14 +1430,16 @@ impl LegacyTypedNullPlan {
         {
             return None;
         }
-        // Keep resource and sampler remap namespaces distinct. Samplers
-        // share one dense source-slot map, while resource operations retain
-        // their operation-specific typed descriptor remaps.
-        let sampler_operation_word_offsets = if operations.iter().any(|operation| operation.sampler) {
-            LegacySamplerOperationPlan::build(self, operations)?.operation_word_offsets
-        } else {
-            vec![None; operations.len()]
-        };
+        // This method is invoked on the resource-heap map. It must not
+        // attempt to construct the sampler remap from that map: the sampler
+        // namespace belongs to a different D3D12 heap and is planned by
+        // LegacyCoordinatedShaderOperationPlan::build using its own snapshot.
+        // Preserve only the pipeline-global marker here so this resource plan
+        // can be joined with the independently validated sampler plan.
+        let sampler_operation_word_offsets = operations
+            .iter()
+            .map(|operation| operation.sampler.then_some(0))
+            .collect::<Vec<_>>();
         for ((operation, resource_offset), sampler_offset) in operations.iter()
             .zip(&operation_word_offsets)
             .zip(&sampler_operation_word_offsets)
