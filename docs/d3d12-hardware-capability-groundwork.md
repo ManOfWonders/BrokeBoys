@@ -1579,3 +1579,10 @@ Code commits:
 - Commit `a78d5bef31bb1c28c686bf830fc92fd140c843c2` hardens `LegacySamplerOperationPlan::build`: in addition to checking that the dense map belongs to the sampler namespace and covers the sampler source-slot domain, it now checks every remap target against the sampler descriptor range captured by that same map.
 - A malformed or stale class-local target is rejected during CPU planning rather than being allowed to reach shader descriptor indexing beyond the native sampler heap. Null target zero remains valid because the sampler range includes its initialized null descriptor.
 - This is a planning-time bounds guard only. It does not implement the same-snapshot mixed native-generation builder, connect coordinated generations to the Pending worker/draw path, or establish runtime compatibility. No Rust tests, Windows build/CI, DXIL translation, or GPU validation was run.
+
+
+### Mixed planner namespace correction (2026-12-14)
+
+- Commit `a5ff4911580c012b6b7dfddba02ff44b3dec684f` corrects the resource-side complete operation planner: it now records sampler operation markers without trying to build the sampler remap from the resource heap's descriptor map. The coordinated planner remains responsible for validating the separate sampler map and joining both namespaces.
+- Commit `c5a14a1880d6ca3cb05a60c0cde8180c8595e8e5` makes the existing resource-only native generation builder reject mixed resource/sampler operation inventories. Mixed inventories must use the coordinated paired-generation path; silently routing them through the resource-only builder would omit the sampler heap and bindings.
+- This removes a planning-boundary contradiction and closes an unsafe fallback, but the coordinated native mixed-generation builder and Pending/draw integration are still not implemented. No tests/build/CI/GPU validation was run.
