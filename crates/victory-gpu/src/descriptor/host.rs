@@ -4996,7 +4996,14 @@ impl HostHeap {
         remap_register: u32,
         remap_space: u32,
     ) -> Option<LegacyShaderGeneration> {
-        if self.sampler || pipeline_operations.operations.is_empty() || reserved_spaces.contains(&remap_space) {
+        if self.sampler
+            || pipeline_operations.operations.is_empty()
+            // Mixed inventories must use the coordinated resource+sampler
+            // builder. This resource-only path has no sampler heap snapshot
+            // and cannot safely manufacture sampler bindings by itself.
+            || pipeline_operations.operations.iter().any(|operation| operation.sampler)
+            || reserved_spaces.contains(&remap_space)
+        {
             return None;
         }
         let mut occupied_spaces = reserved_spaces.to_vec();
