@@ -1572,3 +1572,10 @@ Code commits:
 - The next implementation must add a sampler-aware Pending variant key containing both heap identities/revisions and the full shader/root contract; build outside the variant-cache lock; construct the coordinated PSO; then reacquire the exact paired heap registry entry and call `is_current(resource_heap, sampler_heap)` immediately before caching. Any missing heap, changed revision, unsupported stage, failed translation, or failed allocation must leave the ordinary pipeline path unchanged.
 - Command-list binders already retain the coordinated aggregate through submission retirement. This is necessary but not sufficient: until the paired builder and Pending publication route exist, ordinary draws/dispatches do not acquire coordinated variants.
 - This commit records the verified integration boundary only. It does not change renderer selection or enable the legacy path. No build, tests, CI, DXIL translation, or GPU validation was run.
+
+
+### Sampler remap target bounds (2026-12-14)
+
+- Commit `a78d5bef31bb1c28c686bf830fc92fd140c843c2` hardens `LegacySamplerOperationPlan::build`: in addition to checking that the dense map belongs to the sampler namespace and covers the sampler source-slot domain, it now checks every remap target against the sampler descriptor range captured by that same map.
+- A malformed or stale class-local target is rejected during CPU planning rather than being allowed to reach shader descriptor indexing beyond the native sampler heap. Null target zero remains valid because the sampler range includes its initialized null descriptor.
+- This is a planning-time bounds guard only. It does not implement the same-snapshot mixed native-generation builder, connect coordinated generations to the Pending worker/draw path, or establish runtime compatibility. No Rust tests, Windows build/CI, DXIL translation, or GPU validation was run.
