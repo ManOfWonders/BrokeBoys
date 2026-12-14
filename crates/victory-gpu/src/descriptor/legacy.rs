@@ -521,7 +521,15 @@ impl LegacySamplerOperationPlan {
         }
         let source_count = u32::try_from(map.source_count()).ok()?;
         let words = map.sampler_operation_words();
-        if words.len() != usize::try_from(source_count).ok()? {
+        let sampler_descriptor_count = map.range_counts()[3];
+        if words.len() != usize::try_from(source_count).ok()?
+            || sampler_descriptor_count == 0
+            // Every dense remap target must address the sampler heap that
+            // will actually be materialized. A stale/corrupt class-local
+            // index must fail planning rather than reach shader descriptor
+            // indexing beyond the native heap's descriptor count.
+            || words.iter().any(|index| *index >= sampler_descriptor_count)
+        {
             return None;
         }
         let mut operation_word_offsets = Vec::with_capacity(operations.len());
