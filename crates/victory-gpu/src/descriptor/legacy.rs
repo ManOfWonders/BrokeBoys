@@ -2504,6 +2504,10 @@ mod tests {
             props: (0, 0),
         }];
 
+        // The complete three-entry range (null plus two samplers) accepts
+        // the generated class-local indices before we simulate truncation.
+        assert!(LegacySamplerOperationPlan::build(&map, &operations).is_some());
+
         // The first populated sampler is assigned class-local index one.
         // If the captured native range is truncated to its null descriptor,
         // planning must reject that now-out-of-range remap target.
