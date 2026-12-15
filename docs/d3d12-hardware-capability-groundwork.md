@@ -1,3 +1,10 @@
+### Sampler remap heap-bound regression coverage (2026-12-15)
+
+- Added a focused regression test for the sampler planner's native-heap bounds guard. It creates valid sampler source slots, then simulates a truncated/empty sampler descriptor range and verifies that planning rejects remap indices that would address beyond that range.
+- This covers the CPU planning boundary only; it does not create native D3D12 heaps or validate shader indexing at runtime.
+- Code commit: `84e1046c7d1c8986a238feb29ac438dc182c7083`.
+- The test has been authored but not executed. No Rust build, Windows CI, DXIL translation, runtime launch, or GPU validation was performed.
+
 # Recent Developments
 
 ### Regression guard for independent resource/sampler stage domains (2026-12-11)
