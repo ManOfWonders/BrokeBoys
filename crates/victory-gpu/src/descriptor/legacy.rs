@@ -2489,6 +2489,32 @@ mod tests {
     }
 
     #[test]
+    fn sampler_operation_plan_rejects_remap_targets_outside_native_heap() {
+        use super::{DescriptorKind, LegacyDescriptorMap, LegacySamplerOperationPlan};
+        use victory_shader::emit::HostHeapOperation;
+
+        let mut map = LegacyDescriptorMap::new(&[
+            Some(DescriptorKind::Sampler),
+            Some(DescriptorKind::Sampler),
+        ]);
+        let operations = [HostHeapOperation {
+            sampler: true,
+            nonuniform: false,
+            bounded: true,
+            props: (0, 0),
+        }];
+
+        // The first populated sampler is assigned class-local index one.
+        // If the captured native range is truncated to its null descriptor,
+        // planning must reject that now-out-of-range remap target.
+        map.counts[3] = 1;
+        assert!(LegacySamplerOperationPlan::build(&map, &operations).is_none());
+
+        map.counts[3] = 0;
+        assert!(LegacySamplerOperationPlan::build(&map, &operations).is_none());
+    }
+
+    #[test]
     fn paired_sampler_generation_requires_exact_resource_identity_and_matching_table() {
         use super::legacy_sampler_pair_is_well_formed as valid;
         let good = (7usize, 11u64, 9usize, 13u64, Some((7usize, 11u64)), 0x1000u64, 64u32, 64u32);
